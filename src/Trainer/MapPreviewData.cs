@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -28,21 +28,21 @@ namespace ONITrainer
         public byte R;
         public byte G;
         public byte B;
-        public byte State;
+        public byte State; // 0 vacuum, 1 gas, 2 liquid, 3 solid
         public string Name;
     }
 
     public class MapPoiItem
     {
         public string PrefabId;
-        public string Category;
+        public string Category; // start, metal_volcano, volcano, water_geyser, gas_geyser, oil, story, poi
         public string DisplayName;
         public int X;
         public int Y;
         public bool IsRandomGeyser;
         public int DistFromStart;
 
-
+        // ONIP v2 geyser/volcano physical metrics
         public bool HasGeyserStats;
         public float AvgYieldGps;
         public float EruptRateGps;
@@ -51,8 +51,8 @@ namespace ONITrainer
         public float IdleSec;
         public float ActiveCycles;
         public float DormantCycles;
-        public byte Grade;
-        public float Percentile;
+        public byte Grade;       // 0=None, 1=S, 2=A, 3=B, 4=C
+        public float Percentile; // 0..100
 
         public string GradeText()
         {
@@ -119,10 +119,10 @@ namespace ONITrainer
         public string Category;
         public string DisplayName;
         public int MinCount;
-        public bool CompareAtMost;
-        public int MaxDist;
-        public float MinYieldGps;
-        public byte MinGrade;
+        public bool CompareAtMost; // false: >= MinCount, true: <= MinCount
+        public int MaxDist;        // 0 = 不限
+        public float MinYieldGps;  // 0 = 不限
+        public byte MinGrade;      // 0 = 不限, 1 = 仅S级, 2 = A级+, 3 = B级+
 
         public override string ToString()
         {
@@ -162,66 +162,66 @@ namespace ONITrainer
 
         static readonly string[] s_zoneNames =
         {
-            "苔原生态",
-            "水晶生态",
-            "湿地生态",
-            "砂岩生态",
-            "丛林生态",
-            "岩浆生态",
-            "油质生态",
-            "太空生态",
-            "海洋生态",
-            "铁锈生态",
-            "森林生态",
-            "辐射生态",
-            "沼泽生态",
-            "荒地生态",
-            "火箭内部",
-            "金属生态",
-            "岩漠生态",
-            "海牛生态",
-            "冰窟生态",
-            "冷池生态",
-            "花蜜生态",
-            "花园生态",
-            "寒羽生态",
-            "险沼生态",
-            "藻林生态",
-            "珊瑚生态",
-            "深渊生态",
-            "沙滩生态"
+            "苔原生态",       // 0 FrozenWastes
+            "水晶生态",       // 1 CrystalCaverns
+            "湿地生态",       // 2 BoggyMarsh
+            "砂岩生态",       // 3 Sandstone
+            "丛林生态",       // 4 ToxicJungle
+            "岩浆生态",       // 5 MagmaCore
+            "油质生态",       // 6 OilField
+            "太空生态",       // 7 Space
+            "海洋生态",       // 8 Ocean
+            "铁锈生态",       // 9 Rust
+            "森林生态",       // 10 Forest
+            "辐射生态",       // 11 Radioactive
+            "沼泽生态",       // 12 Swamp
+            "荒地生态",       // 13 Wasteland
+            "火箭内部",       // 14 RocketInterior
+            "金属生态",       // 15 Metallic
+            "岩漠生态",       // 16 Barren
+            "海牛生态",       // 17 Moo
+            "冰窟生态",       // 18 IceCaves
+            "冷池生态",       // 19 CarrotQuarry
+            "花蜜生态",       // 20 SugarWoods
+            "花园生态",       // 21 PrehistoricGarden
+            "寒羽生态",       // 22 PrehistoricRaptor
+            "险沼生态",       // 23 PrehistoricWetlands
+            "藻林生态",       // 24 KelpForest
+            "珊瑚生态",       // 25 Reef
+            "深渊生态",       // 26 Abyss
+            "沙滩生态"        // 27 Beach
         };
 
         static readonly int[] s_zoneColors =
         {
-            0x6AB4DF,
-            0x9B72CF,
-            0x5E7A45,
-            0xC8A86C,
-            0x8E4B7C,
-            0xD4492A,
-            0x363646,
-            0x181B24,
-            0x347E9E,
-            0xA8603C,
-            0x4A9658,
-            0x5CC93C,
-            0x628E6E,
-            0xB8824B,
-            0x464B58,
-            0x9A8D5E,
-            0x847A70,
-            0x6E8058,
-            0x79C2E6,
-            0x578696,
-            0xC4748E,
-            0x5BA362,
-            0x6E8B98,
-            0x4F7D5C,
-            0x2D7A6E,
-            0x2E8EB0,
-            0x1F2E4D,
-            0xD9C28B
+            0x6AB4DF, // 0 FrozenWastes
+            0x9B72CF, // 1 CrystalCaverns
+            0x5E7A45, // 2 BoggyMarsh
+            0xC8A86C, // 3 Sandstone
+            0x8E4B7C, // 4 ToxicJungle
+            0xD4492A, // 5 MagmaCore
+            0x363646, // 6 OilField
+            0x181B24, // 7 Space
+            0x347E9E, // 8 Ocean
+            0xA8603C, // 9 Rust
+            0x4A9658, // 10 Forest
+            0x5CC93C, // 11 Radioactive
+            0x628E6E, // 12 Swamp
+            0xB8824B, // 13 Wasteland
+            0x464B58, // 14 RocketInterior
+            0x9A8D5E, // 15 Metallic
+            0x847A70, // 16 Barren
+            0x6E8058, // 17 Moo
+            0x79C2E6, // 18 IceCaves
+            0x578696, // 19 CarrotQuarry
+            0xC4748E, // 20 SugarWoods
+            0x5BA362, // 21 PrehistoricGarden
+            0x6E8B98, // 22 PrehistoricRaptor
+            0x4F7D5C, // 23 PrehistoricWetlands
+            0x2D7A6E, // 24 KelpForest
+            0x2E8EB0, // 25 Reef
+            0x1F2E4D, // 26 Abyss
+            0xD9C28B  // 27 Beach
         };
 
         static readonly Dictionary<string, string> s_poiFallbackNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -670,7 +670,7 @@ namespace ONITrainer
             try
             {
                 int total = w * h;
-                byte[] pixels = new byte[total * 4];
+                byte[] pixels = new byte[total * 4]; // BGRA
                 int elemLen = Elements != null ? Elements.Length : 0;
 
                 for (int y = 0; y < h; y++)
@@ -707,7 +707,7 @@ namespace ONITrainer
                                 else if (st == 2) { r = (byte)Math.Min(255, er + 18); g = (byte)Math.Min(255, eg + 18); b = (byte)Math.Min(255, eb + 18); }
                                 else { r = er; g = eg; b = eb; }
                             }
-                            else
+                            else // BiomeTerrain (default)
                             {
                                 byte z = ZoneType[si];
                                 int zcol = (z < s_zoneColors.Length) ? s_zoneColors[z] : 0x262B38;

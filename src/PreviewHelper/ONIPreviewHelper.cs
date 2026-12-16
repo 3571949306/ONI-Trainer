@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -48,11 +48,23 @@ namespace ONIPreviewHelper
         static Type s_tWorldGen;
         static FieldInfo s_fWgVoidElem, s_fWgVacuumElem, s_fWgIsStarting;
         static MethodInfo s_mWgLoadSettingsInternal, s_mWgSetupDefaultElems;
+        static Type s_tDlcManager;
+        static MethodInfo s_mDlcIsContentSettingEnabled;
+        static FieldInfo s_fDlcSubscribedCache;
+        static Type s_tKPlayerPrefs;
+        static MethodInfo s_mKppGetInstance;
+        static PropertyInfo s_pKppInts;
         static ConstructorInfo s_cWg4;
-        static MethodInfo s_mWgSetSize, s_mWgSetPos, s_mWgSetHiddenY, s_mWgInitialise, s_mWgGenOffline, s_mWgFinalizeStart, s_mWgRenderOffline;
+        static MethodInfo s_mWgSetSize, s_mWgSetPos, s_mWgSetHiddenY, s_mWgInitialise, s_mWgGenOffline, s_mWgFinalizeStart, s_mWgRenderOffline, s_mWgGetClusterLocation;
         static PropertyInfo s_pWgData, s_pWgSettings;
         static Type s_tBestFit;
         static MethodInfo s_mBestFitWorlds;
+        static Type s_tClusterGen, s_tAxialI, s_tWorldPlacement;
+        static ConstructorInfo s_cClusterGen;
+        static MethodInfo s_mClusterInitializeWorlds, s_mClusterAssignLocations, s_mClusterGetLayout;
+        static FieldInfo s_fClusterWorlds, s_fClusterPoiLocations, s_fClusterPoiPlacements, s_fClusterNumRings;
+        static FieldInfo s_fAxialQ, s_fAxialR;
+        static FieldInfo s_fWpWorld, s_fWpX, s_fWpY, s_fWpStart;
         static Type s_tElementLoader;
         static FieldInfo s_fElements;
         static Type s_tSimData;
@@ -68,7 +80,7 @@ namespace ONIPreviewHelper
         static ConstructorInfo s_cKRandomInt;
         static MethodInfo s_mKRandomNext2, s_mKRandomNextDbl;
 
-
+        // Extended preview / geyser / mixing reflection
         static Type s_tGeyserCfg, s_tGeyserInstCfg, s_tGeyserType;
         static MethodInfo s_mGcFindType;
         static FieldInfo s_fGcPresetType, s_fGcPresetMin, s_fGcPresetMax, s_fGcTypesList;
@@ -87,9 +99,11 @@ namespace ONIPreviewHelper
         static Type s_tKCrashReporter, s_tDebug;
         static FieldInfo s_fKcrIgnoreAll, s_fDebugLoggingDisabled;
 
-
-        static MethodInfo s_mWgGenLayout, s_mWgDrawWorldBorder, s_mWgPlaceTemplateSpawners;
-        static FieldInfo s_fWgMyRandom, s_fWgPoiBounds, s_fWgClaimedPoiCells;
+        // FASTPOI & ModifyLayoutTags reflection & caches
+        static MethodInfo s_mWgGenLayout, s_mWgDrawWorldBorder, s_mWgPlaceTemplateSpawners, s_mTsDoesCellMatchFilters, s_mTagSetAdd, s_mTagSetRemove;
+        static FieldInfo s_fWgMyRandom, s_fWgPoiBounds, s_fWgClaimedPoiCells, s_fNodeTags;
+        static PropertyInfo s_pModRuleFilter, s_pModRuleAddTags, s_pModRuleRemoveTags;
+        static readonly Dictionary<string, object> s_tagObjCache = new Dictionary<string, object>(StringComparer.Ordinal);
         static Type s_tTemplateSpawning, s_tTemplateSpawner, s_tSeededRandom, s_tTemplateContainer, s_tPrefab;
         static MethodInfo s_mTsDetermineTemplates, s_mSimDataInit;
         static ConstructorInfo s_cSeededRandomInt;
@@ -99,13 +113,13 @@ namespace ONIPreviewHelper
         static object s_cachedSimData;
         static int s_cachedSimDataCells;
 
-
+        // Biome rasterizer reflection cache
         static bool s_rasterInit;
         static FieldInfo s_fWgOverworldCells, s_fPolyVerts, s_fVec2X, s_fVec2Y;
         static PropertyInfo s_pTcPoly, s_pTcNode, s_pNodeType, s_pSubZoneType, s_pPolyBounds, s_pRectXMax, s_pRectYMax;
         static MethodInfo s_mWgsHasSubworld, s_mWgsGetSubWorld;
 
-
+        // Cached geyser pool per normalized activeDlcCsv
         sealed class CachedGeyserPool
         {
             public List<GeyserPoolEntry> GenericPool;
@@ -115,15 +129,30 @@ namespace ONIPreviewHelper
         static readonly Dictionary<string, CachedGeyserPool> s_geyserPoolCache =
             new Dictionary<string, CachedGeyserPool>(StringComparer.OrdinalIgnoreCase);
 
-
+        // In-save cheat reflection (only resolved inside ExecMainThread / TickMainThread)
         static bool s_inSaveResolved;
         static Type s_tComponents, s_tStudyable, s_tModifiers, s_tAmounts, s_tAttrLevels, s_tTraits;
         static Type s_tAttrMod, s_tPopFX, s_tPlayerCtrl, s_tSimMessages, s_tSaveLoader, s_tUnityObj, s_tSimHashes;
-        static FieldInfo s_fCompLiveMinions, s_fCompGeysers, s_fGeyserStudyable;
+        static FieldInfo s_fCompLiveMinions, s_fCompGeysers, s_fCompPickupables, s_fCompEquipment;
+        static FieldInfo s_fCompBrains, s_fCompRobots, s_fCompAssignableItems;
+        static FieldInfo s_fGeyserStudyable;
         static FieldInfo s_fStudyStudied, s_fStudyMarked, s_fModAmounts, s_fModAttrs;
         static FieldInfo s_fTraitList, s_fTraitPositive, s_fAttrModDesc, s_fTraitDesc, s_fDbTraits;
         static FieldInfo s_fPopInst, s_fPopReady, s_fPopSpritePlus, s_fPcInst;
         static PropertyInfo s_pSaveLoaderInst;
+        static Type s_tImmigration;
+        static FieldInfo s_fImmigrationInst, s_fTimeBeforeSpawn;
+        static PropertyInfo s_pImmigrationInst, s_pTimeBeforeSpawn;
+        static Type s_tGame, s_tConduitFlow, s_tConduitContents, s_tSaveGame;
+        static PropertyInfo s_pGameInstance;
+        static FieldInfo s_fGameInstance, s_fGasConduitFlow, s_fLiquidConduitFlow, s_fGasConduitSys, s_fLiquidConduitSys, s_fGridObjects, s_fGridWorldIdx;
+        static FieldInfo s_fGameDebugWasUsed, s_fSaveSandboxEnabled, s_fSaveGameInstance;
+        static MethodInfo s_mObjectLayerGetItem, s_mSysGetConnections;
+        static Type s_tObjectLayer;
+        static object s_layerBuilding, s_layerFoundation, s_layerMinion, s_layerCritter, s_layerPlant;
+        static FieldInfo s_fConduitSoaInfo, s_fConduitContentsEmpty, s_fConduitContentsElement, s_fSoaCells;
+        static PropertyInfo s_pConduitContentsMass;
+        static MethodInfo s_mSoaGetConduit, s_mFlowGetContents, s_mFlowSetContents, s_mFlowHasConduit;
         static MethodInfo s_mSaveGetPath, s_mStudyCancel, s_mStudyRefresh, s_mStudyTrigger;
         static MethodInfo s_mGetComponent, s_mAmountsGet, s_mAmtGetMax, s_mAmtSetVal;
         static MethodInfo s_mAttrsGet, s_mAttrInstAdd, s_mAttrInstRemove, s_mAttrLevelGet, s_mAttrLevelSet;
@@ -135,16 +164,136 @@ namespace ONIPreviewHelper
         static object s_simVacuumEnum;
         static Type s_tVec3;
 
-
+        // In-save Geyser editor reflection
         static Type s_tGeyser, s_tKPrefabId, s_tKSelectable, s_tClusterMgr, s_tCamCtrl, s_tClusterGridEntity;
-        static FieldInfo s_fGeyserConfig, s_fCamCtrlInst, s_fClusterMgrInst, s_fWorldName, s_fWorldOverrideName, s_fPrefabTag;
+        static FieldInfo s_fGeyserConfig, s_fCamCtrlInst, s_fClusterMgrInst, s_fWorldName, s_fWorldOverrideName, s_fWorldId, s_fPrefabTag;
         static MethodInfo s_mGeyserUpdateMod, s_mGeyserRefreshMeter, s_mGeyserGenName, s_mKSelectGetName;
         static MethodInfo s_mClusterGetWorld, s_mClusterSetActiveWorld, s_mWorldGetOffset, s_mKMonoTrigger;
         static MethodInfo s_mCamSetTargetPos, s_mUtilKInst2, s_mUtilKDest1, s_mGoGetComp, s_mGoSetActive, s_mGetMyWorldId;
-        static PropertyInfo s_pTagName, s_pCompTransform, s_pGoTransform, s_pCgeName;
+        static PropertyInfo s_pTagName, s_pCompTransform, s_pGoTransform, s_pCgeName, s_pWorldIsModuleInterior;
+        static PropertyInfo s_pPickupStorage, s_pPickupWasAbsorbed, s_pPickupPrimaryElem, s_pPickupCachedCell, s_pPickupPreventAbsorb;
+        static FieldInfo s_fPickupAbsorbable, s_fPeElementId;
+        static PropertyInfo s_pPeElement, s_pPeMass, s_pPeDiseaseIdx;
+        static MethodInfo s_mPickupTryAbsorb;
+        static PropertyInfo s_pSoaNumEntries, s_pClusterWorldContainers;
+        static Type s_tPickupable, s_tPrimaryElem, s_tEquipment;
         static MethodInfo s_mTrGetPos;
         static ConstructorInfo s_cVec3F3;
         static List<FieldInfo> s_geyserMemoizerFields;
+
+        // 固定镜头偏移（FixedCameraPan）与喷泉实时状态（GeyserTooltip）反射
+        static PropertyInfo s_pCamTargetPos, s_pCamOrthoSize, s_pCamIsTargetPosSet;
+        static FieldInfo s_fCamFollowTarget, s_fCamFollowTargetPos, s_fVec3X, s_fVec3Y, s_fVec3Z;
+        static FieldInfo s_fCamBaseCamera;
+        static PropertyInfo s_pClusterActiveWorldId;
+        static MethodInfo s_mGeyserLifeTime, s_mGeyserLifeTimeD;
+
+        // M1-③：移民候选重抽与打印舱方案（ImmigrantScreen / CharacterContainer / SkillGroups / MinionResume / DLC3）
+        static Type s_tImmigrantScreen, s_tCharSelCtrl, s_tKScreen;
+        static Type s_tCharContainer, s_tCareContainer, s_tCarePkgInfo, s_tMinionStartingStats, s_tMinionResume;
+        static Type s_tMinionConfig, s_tBionicMinionConfig;
+        static FieldInfo s_fImmigrantScreenInst, s_fCscContainers, s_fCharStats, s_fCareInfo;
+        static FieldInfo s_fCareInfoId, s_fCareInfoQty;
+        static FieldInfo s_fMssName, s_fMssPersonality, s_fMssTraits, s_fMssStressTrait, s_fMssJoyTrait;
+        static FieldInfo s_fMssStartingLevels, s_fMssSkillAptitudes, s_fMssIsValid, s_fPersonalityModel;
+        static FieldInfo s_fDbSkillGroups, s_fSgId, s_fSgName, s_fSgIdHash, s_fSgAllowApt;
+        static FieldInfo s_fMrAptBySg, s_fMinionCfgModel, s_fBionicCfgModel, s_fBionicDefTraits;
+        static FieldInfo s_fImmigAvail, s_fDlc3Id, s_fHsHash;
+        static PropertyInfo s_pCscIsStarter, s_pImmigAvail;
+        static MethodInfo s_mKScreenIsActive, s_mCharSetMinion, s_mCareReshuffle;
+        static MethodInfo s_mMrSetAptitude, s_mGameIsDlcActive, s_mDlcIsContentActive, s_mImmigAvail;
+        static ConstructorInfo s_cMinionStats5;
+        static readonly Dictionary<int, object> s_stagedImmigrants = new Dictionary<int, object>();
+        static int s_stagedScreenHash;
+        static int s_screenEpoch;
+        static bool s_wasImmigrantScreenOpen;
+
+        // M2-①：物流与补给（禁止人力运送 NoManualDelivery + 高效补给 EfficientSupply）
+        static FieldInfo s_fCompBuildingCompletes, s_fGcpInstance, s_fGcpFetchMap;
+        static Type s_tChore, s_tStdChoreBase, s_tFetchChore, s_tChoreType, s_tChorePreconds;
+        static Type s_tChorePrecondInst, s_tChorePrecond, s_tPrioritySetting, s_tChoreDriver;
+        static Type s_tSolidTransferArm, s_tOperational, s_tStorage, s_tManualDelivery, s_tFetchList2;
+        static MethodInfo s_mGoGetComponents, s_mKPrefabHasTag, s_mCpcGetInstance;
+        static MethodInfo s_mChoreGetId, s_mChoreGetType, s_mChoreGetDriver, s_mChoreGetPriMod;
+        static MethodInfo s_mChoreSetPriMod, s_mChoreAddPrecond, s_mChoreCancel, s_mDriverStopChore;
+        static MethodInfo s_mFetchGetDest, s_mFetchGetAmt, s_mFetchGetOrigAmt;
+        static MethodInfo s_mArmIsReachable, s_mOpIsOperational, s_mStorageCap, s_mStorageMass, s_mStorageGetAvailTag;
+        static MethodInfo s_mMdMassStored, s_mFlIsComplete, s_mUnityGetInstId;
+        static PropertyInfo s_pCompGameObject;
+        static FieldInfo s_fCpcDoesntHaveTag, s_fChoreMasterPri, s_fChorePreconds, s_fChorePrecondsDirty;
+        static FieldInfo s_fCpiCond, s_fCpiData, s_fCpId, s_fPriClass, s_fResId, s_fFetchTagsHash;
+        static FieldInfo s_fArmOp, s_fMdStorage, s_fMdReqTag, s_fMdCapacity, s_fMdRefillMass, s_fMdMinMass;
+        static FieldInfo s_fMdPaused, s_fMdUserPaused, s_fMdFetchList, s_fCpcInstField;
+        static object s_tagBaseMinion, s_precondDoesntHaveTag, s_topPriorityEnumVal;
+
+        static bool s_noManualEnabled;
+        static bool s_noManualSweeperOnly = true;
+        static bool s_noManualProtectUrgent = true;
+        static bool s_noManualCancelActive = true;
+        static bool s_noManualBlockAll;
+        static readonly HashSet<string> s_noManualBlocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> s_noManualWhitelist = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly HashSet<string> s_urgentChoreTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "BuildFetch", "RepairFetch", "DoctorFetch", "FetchCritical", "DeliverFood", "FoodFetch"
+        };
+        static readonly List<string> s_noManualEvents = new List<string>();
+        static readonly HashSet<int> s_noManualBlockedChoreIds = new HashSet<int>();
+        static int s_nmStatBlockedChores, s_nmStatCanceledDupes, s_nmStatWhitelistSkipped, s_nmStatOperationalArms;
+
+        sealed class SavedDeliveryState
+        {
+            public object Component;
+            public string PrefabId;
+            public float OrigRefill;
+            public float OrigMinMass;
+        }
+        sealed class SavedPriorityModState
+        {
+            public object Chore;
+            public int OrigPriorityMod;
+            public bool CurrentlyBoosted;
+        }
+        static bool s_effSupplyEnabled;
+        static int s_effRefillPct = 30;
+        static int s_effLowPct = 15;
+        static int s_effHystPct = 10;
+        static int s_effPriorityBoost = 20;
+        static bool s_effMergeDup = true;
+        static readonly HashSet<string> s_effExcluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<int, SavedDeliveryState> s_origDeliveryParams = new Dictionary<int, SavedDeliveryState>();
+        static readonly Dictionary<int, SavedPriorityModState> s_effPriorityStates = new Dictionary<int, SavedPriorityModState>();
+        static readonly Dictionary<int, int> s_effMergeCooldownTick = new Dictionary<int, int>();
+        static readonly List<string> s_effEvents = new List<string>();
+        static int s_effStatTunedMachines, s_effStatBoostedChores, s_effStatMergedTotal;
+
+        // M2-②：只读覆盖层与增强信息卡（BetterInfoCards / GasOverlay / MapOverlay / AutomationOverlay）
+        static Type s_tGameObject, s_tComponent;
+        static FieldInfo s_fGridHeight, s_fGridVisible, s_fGridLightCount, s_fGridRadiation, s_fGridRevealed;
+        static Func<int, ushort> s_fnGridElemIdx;
+        static Func<int, float> s_fnGridMass, s_fnGridTemp, s_fnGridRad;
+        static Func<int, bool> s_fnGridRev;
+        static object s_layerPickupables, s_layerLogicWire, s_layerLogicGate;
+        static PropertyInfo s_pWorldSize;
+        static FieldInfo s_fElemId, s_fElemState, s_fElemSub, s_fSubColour, s_fColR, s_fColG, s_fColB;
+        static MethodInfo s_mElemGetName, s_mDiseaseGetName;
+        static FieldInfo s_fDbDiseases, s_fStorageItems;
+        static Type s_tEnergyConsumer, s_tGenerator, s_tBattery, s_tLogicWire, s_tILogicSender, s_tILogicReceiver;
+        static MethodInfo s_mEcWattsNeeded, s_mEcWattsUsed, s_mEcIsPowered;
+        static MethodInfo s_mGenRating, s_mGenJoules, s_mGenCap;
+        static MethodInfo s_mBatJoules, s_mBatCap, s_mBatPct;
+        static FieldInfo s_fGameLogicSys, s_fGameLogicMgr, s_fNetId, s_fLcnWireGroups, s_fLcnOverloadedWire, s_fLwMaxBitDepth;
+        static MethodInfo s_mLcmGetNetForCell, s_mSysGetNetworks, s_mLcnOutVal, s_mLcnWireCount, s_mLcnSenders, s_mLcnReceivers, s_mLcnBitsUsed;
+        static MethodInfo s_mLwGetNetCell, s_mSenderCell, s_mSenderVal, s_mReceiverCell;
+
+        // 固定镜头偏移运行态（桥接层每帧调用 TickCameraOffset 做幂等校准）
+        static bool s_camOffEnabled;
+        static float s_camOffDx, s_camOffDy;
+        static bool s_camAnchorValid;
+        static float s_camAnchorX, s_camAnchorY;
+        static int s_camAnchorWorld = -1;
+        static string s_camMode = "off";
+        static int s_camErrStreak;
 
         static string s_lastGenError;
         static Delegate s_progressCb;
@@ -167,6 +316,34 @@ namespace ONIPreviewHelper
         {
             "Construction", "Digging", "Machinery", "Athletics"
         };
+
+        sealed class CellUndoEntry
+        {
+            public int Cell;
+            public int ElementHash;
+            public float Mass;
+            public float Temperature;
+            public byte DiseaseIdx;
+            public int DiseaseCount;
+        }
+
+        sealed class ConduitUndoEntry
+        {
+            public object Flow;
+            public object Conduit;
+            public object Contents;
+            public int Cell;
+        }
+
+        sealed class UndoBatch
+        {
+            public string Label;
+            public List<CellUndoEntry> Cells = new List<CellUndoEntry>();
+            public List<ConduitUndoEntry> Conduits = new List<ConduitUndoEntry>();
+        }
+
+        static readonly List<UndoBatch> s_undoStack = new List<UndoBatch>();
+        const int UNDO_LIMIT = 50;
 
         static void LogLastError(object errInfoObj)
         {
@@ -252,6 +429,15 @@ namespace ONIPreviewHelper
                 s_fWgIsStarting = s_tWorldGen.GetField("isStartingWorld", ALL);
                 s_mWgLoadSettingsInternal = s_tWorldGen.GetMethod("LoadSettings_Internal", ALL, null, new Type[] { typeof(bool), typeof(bool) }, null);
                 s_mWgSetupDefaultElems = s_tWorldGen.GetMethod("SetupDefaultElements", ALL);
+                s_tDlcManager = s_asmFp.GetType("DlcManager", true);
+                s_mDlcIsContentSettingEnabled = s_tDlcManager.GetMethod("IsContentSettingEnabled", ALL, null, new Type[] { typeof(string) }, null);
+                s_fDlcSubscribedCache = s_tDlcManager.GetField("dlcSubscribedCache", ALL);
+                s_tKPlayerPrefs = s_asmFp.GetType("KPlayerPrefs", false);
+                if (s_tKPlayerPrefs != null)
+                {
+                    s_mKppGetInstance = s_tKPlayerPrefs.GetMethod("get_instance", ALL, null, Type.EmptyTypes, null);
+                    s_pKppInts = s_tKPlayerPrefs.GetProperty("ints", ALL);
+                }
                 s_cWg4 = s_tWorldGen.GetConstructor(ALL, null, new Type[] { typeof(string), typeof(List<string>), typeof(List<string>), typeof(bool) }, null);
                 s_mWgSetSize = s_tWorldGen.GetMethod("SetWorldSize", ALL, null, new Type[] { typeof(int), typeof(int) }, null);
                 s_mWgSetHiddenY = s_tWorldGen.GetMethod("SetHiddenYOffset", ALL, null, new Type[] { typeof(int) }, null);
@@ -259,11 +445,40 @@ namespace ONIPreviewHelper
                 s_mWgGenOffline = s_tWorldGen.GetMethod("GenerateOffline", ALL);
                 s_mWgFinalizeStart = s_tWorldGen.GetMethod("FinalizeStartLocation", ALL);
                 s_mWgRenderOffline = s_tWorldGen.GetMethod("RenderOffline", ALL);
+                s_mWgGetClusterLocation = s_tWorldGen.GetMethod("GetClusterLocation", ALL, null, Type.EmptyTypes, null);
                 s_pWgData = s_tWorldGen.GetProperty("data", ALL);
                 s_pWgSettings = s_tWorldGen.GetProperty("Settings", ALL);
 
                 s_tBestFit = s_asmCs.GetType("BestFit", true);
                 s_mBestFitWorlds = s_tBestFit.GetMethod("BestFitWorlds", ALL);
+
+                s_tClusterGen = s_asmCs.GetType("ProcGenGame.Cluster", false);
+                if (s_tClusterGen != null)
+                {
+                    s_cClusterGen = s_tClusterGen.GetConstructor(ALL, null,
+                        new Type[] { typeof(string), typeof(int), typeof(List<string>), typeof(bool), typeof(bool), typeof(bool) }, null);
+                    s_mClusterInitializeWorlds = s_tClusterGen.GetMethod("InitializeWorlds", ALL, null, new Type[] { typeof(bool), typeof(bool) }, null);
+                    s_mClusterAssignLocations = s_tClusterGen.GetMethod("AssignClusterLocations", ALL, null, Type.EmptyTypes, null);
+                    s_mClusterGetLayout = s_tClusterGen.GetMethod("get_clusterLayout", ALL, null, Type.EmptyTypes, null);
+                    s_fClusterWorlds = s_tClusterGen.GetField("worlds", ALL);
+                    s_fClusterPoiLocations = s_tClusterGen.GetField("poiLocations", ALL);
+                    s_fClusterPoiPlacements = s_tClusterGen.GetField("poiPlacements", ALL);
+                    s_fClusterNumRings = s_tClusterGen.GetField("numRings", ALL);
+                }
+                s_tAxialI = s_asmFp.GetType("AxialI", false);
+                if (s_tAxialI != null)
+                {
+                    s_fAxialQ = s_tAxialI.GetField("q", ALL);
+                    s_fAxialR = s_tAxialI.GetField("r", ALL);
+                }
+                s_tWorldPlacement = s_asmFp.GetType("ProcGen.WorldPlacement", false);
+                if (s_tWorldPlacement != null)
+                {
+                    s_fWpWorld = s_tWorldPlacement.GetField("<world>k__BackingField", ALL);
+                    s_fWpX = s_tWorldPlacement.GetField("<x>k__BackingField", ALL);
+                    s_fWpY = s_tWorldPlacement.GetField("<y>k__BackingField", ALL);
+                    s_fWpStart = s_tWorldPlacement.GetField("<startWorld>k__BackingField", ALL);
+                }
 
                 s_tElementLoader = s_asmCs.GetType("ElementLoader", true);
                 s_fElements = s_tElementLoader.GetField("elements", ALL);
@@ -292,7 +507,7 @@ namespace ONIPreviewHelper
                 s_mKRandomNext2 = s_tKRandom.GetMethod("Next", ALL, null, new Type[] { typeof(int), typeof(int) }, null);
                 s_mKRandomNextDbl = s_tKRandom.GetMethod("NextDouble", ALL, null, Type.EmptyTypes, null);
 
-
+                // Optional / extended types for Geyser yield stats, Mixing, Story, Prefabs
                 s_tGeyserCfg = s_asmCs.GetType("GeyserConfigurator", false);
                 if (s_tGeyserCfg != null)
                 {
@@ -373,7 +588,7 @@ namespace ONIPreviewHelper
                 if (s_tDebug != null)
                     s_fDebugLoggingDisabled = s_tDebug.GetField("s_loggingDisabled", ALL);
 
-
+                // FASTPOI & ModifyLayoutTags optional reflection members
                 s_mWgGenLayout = s_tWorldGen.GetMethod("GenerateLayout", ALL);
                 s_mWgDrawWorldBorder = s_tWorldGen.GetMethod("DrawWorldBorder", ALL);
                 s_mWgPlaceTemplateSpawners = s_tWorldGen.GetMethod("PlaceTemplateSpawners", ALL);
@@ -382,7 +597,31 @@ namespace ONIPreviewHelper
                 s_fWgClaimedPoiCells = s_tWorldGen.GetField("claimedPOICells", ALL);
                 s_tTemplateSpawning = s_asmCs.GetType("ProcGenGame.TemplateSpawning", false);
                 if (s_tTemplateSpawning != null)
+                {
                     s_mTsDetermineTemplates = s_tTemplateSpawning.GetMethod("DetermineTemplatesForWorld", ALL);
+                    s_mTsDoesCellMatchFilters = s_tTemplateSpawning.GetMethod("DoesCellMatchFilters", ALL);
+                }
+                Type tTerrainCell = s_asmCs.GetType("ProcGenGame.TerrainCell", false);
+                if (tTerrainCell != null)
+                {
+                    s_pTcNode = tTerrainCell.GetProperty("node", ALL);
+                    if (s_pTcNode != null)
+                        s_fNodeTags = s_pTcNode.PropertyType.GetField("tags", ALL);
+                }
+                Type tTagSet = s_asmFp.GetType("TagSet", false);
+                if (tTagSet != null && s_tTag != null)
+                {
+                    s_mTagSetAdd = tTagSet.GetMethod("Add", ALL, null, new Type[] { s_tTag }, null);
+                    s_mTagSetRemove = tTagSet.GetMethod("Remove", ALL, null, new Type[] { s_tTag }, null);
+                }
+                Type tModRule = s_asmFp.GetType("ProcGen.World+ModifyLayoutTagsRule", false)
+                    ?? s_asmFp.GetType("ModifyLayoutTagsRule", false);
+                if (tModRule != null)
+                {
+                    s_pModRuleFilter = tModRule.GetProperty("allowedCellsFilter", ALL);
+                    s_pModRuleAddTags = tModRule.GetProperty("addTags", ALL);
+                    s_pModRuleRemoveTags = tModRule.GetProperty("removeTags", ALL);
+                }
                 s_tTemplateSpawner = s_asmCs.GetType("ProcGenGame.TemplateSpawning+TemplateSpawner", false);
                 if (s_tTemplateSpawner != null)
                 {
@@ -582,7 +821,7 @@ namespace ONIPreviewHelper
             }
         }
 
-
+        // ==================== Menu Commands (Main Menu ONLY) ====================
 
         public static string ExecMenuThread(string cmd)
         {
@@ -647,6 +886,15 @@ namespace ONIPreviewHelper
                         }
                         return "OK otherCode=" + otherCode + "|storyCode=" + storyCode + "|mixingCode=" + mixingCode + "|stories=" + string.Join(",", stories.ToArray());
                     }
+                    if (string.Equals(clean, "GETDLCS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (s_mDlcIsContentSettingEnabled == null) return "ERR no-dlc-api";
+                        string[] ids = { "EXPANSION1_ID", "DLC2_ID", "DLC3_ID", "DLC4_ID", "DLC5_ID" };
+                        string[] values = new string[ids.Length];
+                        for (int i = 0; i < ids.Length; i++)
+                            values[i] = ids[i] + "=" + (Convert.ToBoolean(s_mDlcIsContentSettingEnabled.Invoke(null, new object[] { ids[i] })) ? "1" : "0");
+                        return "OK " + string.Join("|", values);
+                    }
                     if (clean.StartsWith("GETWORKERDATA", StringComparison.OrdinalIgnoreCase))
                     {
                         string path = clean.Length > 13 ? clean.Substring(13).Trim() : "";
@@ -670,7 +918,7 @@ namespace ONIPreviewHelper
             return inst;
         }
 
-
+        // ==================== Map Preview Generator (Main Menu ONLY) ====================
 
         struct SavedPlacementState
         {
@@ -695,7 +943,7 @@ namespace ONIPreviewHelper
             public int X;
             public int Y;
             public byte IsRandomGeyser;
-
+            // v2 geyser stats
             public byte HasGeyserStats;
             public float AvgYieldGps;
             public float EruptRateGps;
@@ -751,8 +999,8 @@ namespace ONIPreviewHelper
                     if (!InitReflection(out initErr)) return "ERR " + initErr;
 
                     bool inSave = (s_fWorldInst != null && s_fWorldInst.GetValue(null) != null);
-
-
+                    // CRITICAL SAFETY GUARD (Step 0): Never mutate Grid / SettingsCache / WorldGen
+                    // inside a live save's game process; in-save preview must run in an isolated worker.
                     if (!s_isHeadlessWorker && inSave)
                         return "ERR in-save-disabled";
 
@@ -784,7 +1032,7 @@ namespace ONIPreviewHelper
                     if (layoutObj == null)
                         return "ERR unknown-cluster:" + clusterPath;
 
-
+                    // Temporarily apply explicit Story / Mixing codes if passed, always restoring in finally.
                     cgs = GetCustomGameSettingsInstance();
                     if (cgs != null)
                     {
@@ -853,7 +1101,7 @@ namespace ONIPreviewHelper
                         };
                     }
 
-
+                    // Snapshots for world lists in case WorldMixing appends additional rules/subworlds to a shared ProcGen.World
                     object mixedSettingsWorld = null;
                     IList listRules = null, listSubworlds = null, listUnknown = null, listSeasons = null;
                     int origRulesCnt = -1, origSubCnt = -1, origUnkCnt = -1, origSeaCnt = -1;
@@ -884,7 +1132,7 @@ namespace ONIPreviewHelper
                             }
                             catch { }
                         }
-
+                        // Apply WorldgenMixing if active in CustomGameSettings
                         if (s_mDoWorldMixing != null && cgs != null && s_mCgsGetActiveWorldMix != null)
                         {
                             try
@@ -940,7 +1188,7 @@ namespace ONIPreviewHelper
                         bool isStart = (worldIndex == startWorldIndex);
                         if (s_fWgIsStarting != null) s_fWgIsStarting.SetValue(wg, isStart);
 
-
+                        // Apply placement.worldMixing overrides onto wg.Settings.world (mirroring Cluster.InitializeWorlds)
                         if (pWpWorldMixing != null && s_pWgSettings != null)
                         {
                             try
@@ -1131,6 +1379,85 @@ namespace ONIPreviewHelper
             }
         }
 
+        static bool CanApplyModifyLayoutTags()
+        {
+            return s_mTsDoesCellMatchFilters != null && s_pTcNode != null && s_fNodeTags != null &&
+                   s_mTagSetAdd != null && s_mTagSetRemove != null && s_cTagStr != null &&
+                   s_pModRuleFilter != null && s_pModRuleAddTags != null && s_pModRuleRemoveTags != null;
+        }
+
+        static object GetOrCreateTagObj(string tagName)
+        {
+            if (string.IsNullOrEmpty(tagName) || s_cTagStr == null) return null;
+            object cached;
+            if (s_tagObjCache.TryGetValue(tagName, out cached)) return cached;
+            object created = s_cTagStr.Invoke(new object[] { tagName });
+            s_tagObjCache[tagName] = created;
+            return created;
+        }
+
+        static void ApplyModifyLayoutTags(object worldObj, IList terrainCells)
+        {
+            if (worldObj == null || terrainCells == null || terrainCells.Count == 0 || !CanApplyModifyLayoutTags())
+                return;
+            PropertyInfo pMod = worldObj.GetType().GetProperty("modifyLayoutTags", ALL);
+            if (pMod == null) return;
+            IList rules = pMod.GetValue(worldObj, null) as IList;
+            if (rules == null || rules.Count == 0) return;
+
+            object[] matchArgs = new object[2];
+            object[] tagArgs = new object[1];
+            for (int ri = 0; ri < rules.Count; ri++)
+            {
+                object rule = rules[ri];
+                if (rule == null) continue;
+                object filters = s_pModRuleFilter.GetValue(rule, null);
+                if (filters == null) continue;
+                IEnumerable addTags = s_pModRuleAddTags.GetValue(rule, null) as IEnumerable;
+                IEnumerable remTags = s_pModRuleRemoveTags.GetValue(rule, null) as IEnumerable;
+
+                for (int ti = 0; ti < terrainCells.Count; ti++)
+                {
+                    object tc = terrainCells[ti];
+                    if (tc == null) continue;
+                    matchArgs[0] = tc;
+                    matchArgs[1] = filters;
+                    if (!(bool)s_mTsDoesCellMatchFilters.Invoke(null, matchArgs))
+                        continue;
+
+                    object node = s_pTcNode.GetValue(tc, null);
+                    if (node == null) continue;
+                    object tagSet = s_fNodeTags.GetValue(node);
+                    if (tagSet == null) continue;
+
+                    if (addTags != null)
+                    {
+                        foreach (object t in addTags)
+                        {
+                            object tagObj = (t is string) ? GetOrCreateTagObj((string)t) : t;
+                            if (tagObj != null)
+                            {
+                                tagArgs[0] = tagObj;
+                                s_mTagSetAdd.Invoke(tagSet, tagArgs);
+                            }
+                        }
+                    }
+                    if (remTags != null)
+                    {
+                        foreach (object t in remTags)
+                        {
+                            object tagObj = (t is string) ? GetOrCreateTagObj((string)t) : t;
+                            if (tagObj != null)
+                            {
+                                tagArgs[0] = tagObj;
+                                s_mTagSetRemove.Invoke(tagSet, tagArgs);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         static bool CanRunFastPoi(object wg)
         {
             if (wg == null ||
@@ -1148,7 +1475,7 @@ namespace ONIPreviewHelper
                     if (pMod != null)
                     {
                         IList rules = pMod.GetValue(worldObj, null) as IList;
-                        if (rules != null && rules.Count > 0) return false;
+                        if (rules != null && rules.Count > 0 && !CanApplyModifyLayoutTags()) return false;
                     }
                 }
             }
@@ -1234,6 +1561,8 @@ namespace ONIPreviewHelper
             }
 
             IList terrainCells = wgData.GetType().GetField("terrainCells", ALL).GetValue(wgData) as IList;
+            object worldObj = wgSettings != null ? wgSettings.GetType().GetProperty("world", ALL).GetValue(wgSettings, null) : null;
+            ApplyModifyLayoutTags(worldObj, terrainCells);
             object myRandom = s_fWgMyRandom.GetValue(wg);
             Type tWorldTrait = s_asmFp.GetType("ProcGen.WorldTrait", true);
             object placedStories = Activator.CreateInstance(typeof(List<>).MakeGenericType(tWorldTrait));
@@ -1282,6 +1611,412 @@ namespace ONIPreviewHelper
             s_fWgClaimedPoiCells.SetValue(wg, claimedPoi);
 
             return ExtractPois(wgData, clusterSeed, wpX, wpY, sizeX, sizeY, activeDlcCsv, out baseStartX, out baseStartY);
+        }
+
+        public static string GenerateStarmap(string args)
+        {
+            if (string.IsNullOrEmpty(args)) return "ERR bad-args";
+            string[] parts = args.Split('|');
+            if (parts.Length < 6) return "ERR bad-args-count";
+            string clusterPath = parts[0].Trim();
+            int seed;
+            if (!int.TryParse(parts[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out seed) || seed <= 0)
+                return "ERR bad-seed";
+            string activeDlcCsv = parts[2].Trim();
+            string storyArg = parts[3].Trim();
+            string mixingCode = parts[4].Trim();
+            string outPath = parts[5].Trim();
+            if (string.IsNullOrEmpty(outPath)) return "ERR bad-outpath";
+            if (!string.IsNullOrEmpty(mixingCode) && !string.Equals(mixingCode, "0", StringComparison.OrdinalIgnoreCase))
+                return "ERR custom-mixing-unsupported";
+
+            lock (s_lock)
+            {
+                CultureInfo prevCulture = Thread.CurrentThread.CurrentCulture;
+                object cgs = null;
+                object prevCgs = null;
+                bool createdCgs = false;
+                string prevStoryCode = null;
+                string prevMixingCode = null;
+                bool touchedStoryCode = false;
+                bool touchedMixingCode = false;
+                IList placements = null;
+                SavedPlacementState[] savedPlacements = null;
+                FieldInfo fWpWidth = null, fWpHeight = null;
+                MethodInfo mWpUndoMix = null;
+                string tmpPath = null;
+                SavedDlcMemState savedDlcSettings = null;
+                bool touchedDlcSettings = false;
+                try
+                {
+                    Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
+                    string initErr;
+                    if (!InitReflection(out initErr)) return "ERR " + initErr;
+                    if (s_tClusterGen == null || s_cClusterGen == null ||
+                        s_mClusterAssignLocations == null || s_mClusterGetLayout == null ||
+                        s_fClusterWorlds == null || s_fClusterPoiPlacements == null || s_fClusterNumRings == null ||
+                        s_mWgGetClusterLocation == null ||
+                        s_tAxialI == null || s_fAxialQ == null || s_fAxialR == null || s_tWorldPlacement == null ||
+                        s_fWpWorld == null || s_fWpX == null || s_fWpY == null || s_fWpStart == null ||
+                        s_tDlcManager == null || s_mDlcIsContentSettingEnabled == null || s_fDlcSubscribedCache == null)
+                        return "ERR no-starmap-api:" + DescribeMissingStarmapApi();
+                    if (!s_isHeadlessWorker && s_fWorldInst != null && s_fWorldInst.GetValue(null) != null)
+                        return "ERR in-save-disabled";
+                    if (!IsSettingsCachePopulated())
+                        s_mWgLoadSettingsInternal.Invoke(null, new object[] { true, false });
+
+                    object clusterLayouts = s_fScClusters.GetValue(null);
+                    if (clusterLayouts == null) return "ERR no-clusterlayouts";
+                    object layout = s_mScGetClusterData.Invoke(clusterLayouts, new object[] { clusterPath });
+                    if (layout == null) layout = FindClusterFallback(clusterLayouts, clusterPath);
+                    if (layout == null) return "ERR unknown-cluster:" + clusterPath;
+
+                    cgs = GetCustomGameSettingsInstance();
+                    if (cgs == null && s_tCgs != null && s_fCgsInstance != null)
+                    {
+                        prevCgs = s_fCgsInstance.GetValue(null);
+                        cgs = Activator.CreateInstance(s_tCgs);
+                        s_fCgsInstance.SetValue(null, cgs);
+                        createdCgs = true;
+                        try
+                        {
+                            MethodInfo onPrefabInit = s_tCgs.GetMethod("OnPrefabInit", ALL, null, Type.EmptyTypes, null);
+                            if (onPrefabInit != null) onPrefabInit.Invoke(cgs, null);
+                            MethodInfo disableMixing = s_tCgs.GetMethod("DisableAllMixing", ALL, null, Type.EmptyTypes, null);
+                            if (disableMixing != null) disableMixing.Invoke(cgs, null);
+                            MethodInfo survivalDefaults = s_tCgs.GetMethod("SetSurvivalDefaults", ALL, null, Type.EmptyTypes, null);
+                            if (survivalDefaults != null) survivalDefaults.Invoke(cgs, null);
+                        }
+                        catch { }
+                    }
+                    if (cgs != null && storyArg.StartsWith("CODE:", StringComparison.OrdinalIgnoreCase) &&
+                        s_mCgsGetStoryCode != null && s_mCgsParseStoryCode != null)
+                    {
+                        prevStoryCode = s_mCgsGetStoryCode.Invoke(cgs, null) as string;
+                        string targetStoryCode = storyArg.Substring(5).Trim();
+                        if (!string.IsNullOrEmpty(targetStoryCode) && !string.Equals(targetStoryCode, prevStoryCode, StringComparison.OrdinalIgnoreCase))
+                        {
+                            s_mCgsParseStoryCode.Invoke(cgs, new object[] { targetStoryCode });
+                            touchedStoryCode = true;
+                        }
+                    }
+
+                    if (cgs != null && s_mCgsGetMixCode != null && s_mCgsParseMixCode != null)
+                    {
+                        prevMixingCode = s_mCgsGetMixCode.Invoke(cgs, null) as string;
+                        if (!string.Equals(prevMixingCode, "0", StringComparison.OrdinalIgnoreCase))
+                        {
+                            s_mCgsParseMixCode.Invoke(cgs, new object[] { "0" });
+                            touchedMixingCode = true;
+                        }
+                    }
+
+                    Type tLayout = layout.GetType();
+                    placements = tLayout.GetProperty("worldPlacements", ALL).GetValue(layout, null) as IList;
+                    if (placements == null || placements.Count == 0) return "ERR empty-layout";
+                    Type placementType = placements[0].GetType();
+                    fWpWidth = placementType.GetField("<width>k__BackingField", ALL);
+                    fWpHeight = placementType.GetField("<height>k__BackingField", ALL);
+                    mWpUndoMix = placementType.GetMethod("UndoWorldMixing", ALL);
+                    savedPlacements = new SavedPlacementState[placements.Count];
+                    for (int i = 0; i < placements.Count; i++)
+                    {
+                        object wp = placements[i];
+                        savedPlacements[i] = new SavedPlacementState
+                        {
+                            WorldPath = s_fWpWorld.GetValue(wp) as string,
+                            X = Convert.ToInt32(s_fWpX.GetValue(wp)),
+                            Y = Convert.ToInt32(s_fWpY.GetValue(wp)),
+                            W = fWpWidth != null ? Convert.ToInt32(fWpWidth.GetValue(wp)) : 0,
+                            H = fWpHeight != null ? Convert.ToInt32(fWpHeight.GetValue(wp)) : 0,
+                            StartWorld = Convert.ToBoolean(s_fWpStart.GetValue(wp))
+                        };
+                    }
+
+                    object cluster = Activator.CreateInstance(s_tClusterGen, new object[]
+                    {
+                        clusterPath, seed, BuildStoryTraitList(storyArg), false, true, false
+                    });
+                    object activeLayout = s_mClusterGetLayout.Invoke(cluster, null) ?? layout;
+                    IList worlds = activeLayout.GetType().GetProperty("worldPlacements", ALL).GetValue(activeLayout, null) as IList;
+                    IDictionary layoutPois = activeLayout.GetType().GetProperty("poiPlacements", ALL).GetValue(activeLayout, null) as IDictionary;
+                    IDictionary clusterPois = s_fClusterPoiPlacements.GetValue(cluster) as IDictionary;
+                    if (clusterPois == null)
+                        return "ERR poi-dict-create:" + (s_fClusterPoiPlacements != null ? s_fClusterPoiPlacements.FieldType.FullName : "null");
+                    clusterPois.Clear();
+                    if (layoutPois != null)
+                        foreach (DictionaryEntry de in layoutPois) clusterPois[de.Key] = de.Value;
+                    s_fClusterPoiPlacements.SetValue(cluster, clusterPois);
+
+                    savedDlcSettings = ApplyTemporaryDlcSettings(activeDlcCsv);
+                    touchedDlcSettings = savedDlcSettings != null && savedDlcSettings.HasChanges;
+                    bool assigned = Convert.ToBoolean(s_mClusterAssignLocations.Invoke(cluster, null));
+                    if (!assigned) return "ERR assign-starmap";
+
+                    int rings = s_fClusterNumRings != null ? Convert.ToInt32(s_fClusterNumRings.GetValue(cluster)) : 0;
+                    IList generatedWorlds = s_fClusterWorlds.GetValue(cluster) as IList;
+                    IDictionary poiPlacements = s_fClusterPoiPlacements.GetValue(cluster) as IDictionary;
+                    if (worlds == null || generatedWorlds == null || generatedWorlds.Count == 0 ||
+                        generatedWorlds.Count != worlds.Count || poiPlacements == null)
+                        return "ERR empty-starmap";
+
+                    HashSet<string> poiCells = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (DictionaryEntry de in poiPlacements)
+                    {
+                        object axial = de.Key;
+                        string prefab = de.Value as string;
+                        if (axial == null || string.IsNullOrEmpty(prefab)) continue;
+                        int q = Convert.ToInt32(s_fAxialQ.GetValue(axial));
+                        int r = Convert.ToInt32(s_fAxialR.GetValue(axial));
+                        poiCells.Add(q + "," + r);
+                    }
+
+                    string dir = Path.GetDirectoryName(outPath);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    string tmp = outPath + ".tmp";
+                    tmpPath = tmp;
+                    using (StreamWriter sw = new StreamWriter(tmp, false, new UTF8Encoding(false)))
+                    {
+                        sw.WriteLine("ONIS1");
+                        sw.WriteLine("CLUSTER\t" + CleanCell(clusterPath));
+                        sw.WriteLine("SEED\t" + seed.ToString(CultureInfo.InvariantCulture));
+                        sw.WriteLine("DLC\t" + CleanCell(activeDlcCsv));
+                        sw.WriteLine("RINGS\t" + rings.ToString(CultureInfo.InvariantCulture));
+                        sw.WriteLine("WORLDS\t" + generatedWorlds.Count.ToString(CultureInfo.InvariantCulture));
+                        object worldsObj = s_fScWorlds.GetValue(null);
+                        for (int i = 0; i < generatedWorlds.Count; i++)
+                        {
+                            object wp = worlds[i];
+                            object wg = generatedWorlds[i];
+                            object axial = s_mWgGetClusterLocation.Invoke(wg, null);
+                            if (axial == null) return "ERR missing-cluster-location";
+                            string worldId = s_fWpWorld.GetValue(wp) as string ?? "";
+                            string worldName = ResolveWorldName(worldsObj, worldId);
+                            int q = Convert.ToInt32(s_fAxialQ.GetValue(axial));
+                            int r = Convert.ToInt32(s_fAxialR.GetValue(axial));
+                            bool start = Convert.ToBoolean(s_fWpStart.GetValue(wp));
+                            sw.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                                "WORLD\t{0}\t{1}\t{2}\t{3}\t{4}\t{5}",
+                                i, q, r, start ? 1 : 0, CleanCell(worldId), CleanCell(worldName)));
+                        }
+                        sw.WriteLine("POICELLS\t" + poiCells.Count.ToString(CultureInfo.InvariantCulture));
+                        foreach (DictionaryEntry de in poiPlacements)
+                        {
+                            object axial = de.Key;
+                            string prefab = de.Value as string;
+                            if (axial == null || string.IsNullOrEmpty(prefab)) continue;
+                            int q = Convert.ToInt32(s_fAxialQ.GetValue(axial));
+                            int r = Convert.ToInt32(s_fAxialR.GetValue(axial));
+                            sw.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                                "POI\t{0}\t{1}\t{2}\t{3}",
+                                q, r, CleanCell(prefab), CleanCell(ResolvePoiName(prefab))));
+                        }
+                    }
+                    if (File.Exists(outPath)) File.Delete(outPath);
+                    File.Move(tmp, outPath);
+                    return "OK starmap:" + generatedWorlds.Count + ":" + poiPlacements.Count;
+                }
+                catch (Exception e)
+                {
+                    Exception inner = e;
+                    while (inner.InnerException != null) inner = inner.InnerException;
+                    return "ERR starmap:" + inner.GetType().Name + ":" + SanitizeSingleLine(inner.Message);
+                }
+                finally
+                {
+                    if (savedPlacements != null && placements != null)
+                    {
+                        for (int i = 0; i < savedPlacements.Length && i < placements.Count; i++)
+                        {
+                            object wp = placements[i];
+                            try
+                            {
+                                if (mWpUndoMix != null) mWpUndoMix.Invoke(wp, null);
+                                s_fWpWorld.SetValue(wp, savedPlacements[i].WorldPath);
+                                s_fWpX.SetValue(wp, savedPlacements[i].X);
+                                s_fWpY.SetValue(wp, savedPlacements[i].Y);
+                                if (fWpWidth != null) fWpWidth.SetValue(wp, savedPlacements[i].W);
+                                if (fWpHeight != null) fWpHeight.SetValue(wp, savedPlacements[i].H);
+                                s_fWpStart.SetValue(wp, savedPlacements[i].StartWorld);
+                            }
+                            catch { }
+                        }
+                    }
+                    if (touchedStoryCode && cgs != null && prevStoryCode != null && s_mCgsParseStoryCode != null)
+                    {
+                        try { s_mCgsParseStoryCode.Invoke(cgs, new object[] { prevStoryCode }); } catch { }
+                    }
+                    if (touchedMixingCode && cgs != null && prevMixingCode != null && s_mCgsParseMixCode != null)
+                    {
+                        try { s_mCgsParseMixCode.Invoke(cgs, new object[] { prevMixingCode }); } catch { }
+                    }
+                    if (createdCgs && s_fCgsInstance != null)
+                    {
+                        try { s_fCgsInstance.SetValue(null, prevCgs); } catch { }
+                    }
+                    if (touchedDlcSettings)
+                    {
+                        try { RestoreTemporaryDlcSettings(savedDlcSettings); } catch { }
+                    }
+                    if (!string.IsNullOrEmpty(tmpPath))
+                    {
+                        try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                    }
+                    Thread.CurrentThread.CurrentCulture = prevCulture;
+                }
+            }
+        }
+
+        sealed class SavedDlcMemState
+        {
+            public IDictionary SubCache;
+            public Dictionary<string, bool> SubHadKey = new Dictionary<string, bool>(StringComparer.Ordinal);
+            public Dictionary<string, bool> SubOldVal = new Dictionary<string, bool>(StringComparer.Ordinal);
+            public IDictionary KppInts;
+            public Dictionary<string, int> IntsOldVal = new Dictionary<string, int>(StringComparer.Ordinal);
+            public bool HasChanges { get { return SubHadKey.Count > 0 || IntsOldVal.Count > 0; } }
+        }
+
+        // Pure in-memory temporary DLC override for starmap generation: never calls
+        // DlcManager.SetContentSettingEnabled (which writes kplayerprefs.yaml & restarts App).
+        static SavedDlcMemState ApplyTemporaryDlcSettings(string activeDlcCsv)
+        {
+            IDictionary subCache = s_fDlcSubscribedCache != null ? (s_fDlcSubscribedCache.GetValue(null) as IDictionary) : null;
+            IDictionary kppInts = null;
+            if (s_mKppGetInstance != null && s_pKppInts != null)
+            {
+                try
+                {
+                    object kpp = s_mKppGetInstance.Invoke(null, null);
+                    if (kpp != null) kppInts = s_pKppInts.GetValue(kpp, null) as IDictionary;
+                }
+                catch { }
+            }
+
+            SavedDlcMemState state = new SavedDlcMemState { SubCache = subCache, KppInts = kppInts };
+            try
+            {
+                HashSet<string> active = ParseDlcCsv(activeDlcCsv);
+                string[] ids = { "EXPANSION1_ID", "DLC2_ID", "DLC3_ID", "DLC4_ID", "DLC5_ID" };
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    string id = ids[i];
+                    bool target = active.Contains(id);
+                    if (subCache != null)
+                    {
+                        bool had = subCache.Contains(id);
+                        bool oldVal = had && Convert.ToBoolean(subCache[id]);
+                        if (!had || oldVal != target)
+                        {
+                            state.SubHadKey[id] = had;
+                            if (had) state.SubOldVal[id] = oldVal;
+                            subCache[id] = target;
+                        }
+                    }
+                    if (target && kppInts != null)
+                    {
+                        string prefKey = id + ".ENABLED";
+                        if (kppInts.Contains(prefKey) && Convert.ToInt32(kppInts[prefKey]) == 0)
+                        {
+                            state.IntsOldVal[prefKey] = 0;
+                            kppInts[prefKey] = 1;
+                        }
+                    }
+                }
+                return state;
+            }
+            catch
+            {
+                try { RestoreTemporaryDlcSettings(state); } catch { }
+                throw;
+            }
+        }
+
+        static void RestoreTemporaryDlcSettings(SavedDlcMemState state)
+        {
+            if (state == null) return;
+            if (state.KppInts != null)
+            {
+                foreach (KeyValuePair<string, int> kv in state.IntsOldVal)
+                {
+                    try { state.KppInts[kv.Key] = kv.Value; }
+                    catch { }
+                }
+            }
+            if (state.SubCache != null)
+            {
+                foreach (KeyValuePair<string, bool> kv in state.SubHadKey)
+                {
+                    try
+                    {
+                        if (kv.Value) state.SubCache[kv.Key] = state.SubOldVal[kv.Key];
+                        else state.SubCache.Remove(kv.Key);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        static string DescribeMissingStarmapApi()
+        {
+            StringBuilder sb = new StringBuilder();
+            if (s_tClusterGen == null) sb.Append("cluster-type,");
+            if (s_cClusterGen == null) sb.Append("cluster-ctor,");
+            if (s_mClusterInitializeWorlds == null) sb.Append("initialize-worlds,");
+            if (s_mClusterAssignLocations == null) sb.Append("assign-locations,");
+            if (s_mClusterGetLayout == null) sb.Append("cluster-layout,");
+            if (s_fClusterWorlds == null) sb.Append("cluster-worlds,");
+            if (s_fClusterPoiLocations == null) sb.Append("cluster-pois,");
+            if (s_fClusterPoiPlacements == null) sb.Append("cluster-poi-placements,");
+            if (s_fClusterNumRings == null) sb.Append("cluster-rings,");
+            if (s_mWgGetClusterLocation == null) sb.Append("world-cluster-location,");
+            if (s_tDlcManager == null) sb.Append("dlc-type,");
+            if (s_mDlcIsContentSettingEnabled == null) sb.Append("dlc-get,");
+            if (s_fDlcSubscribedCache == null) sb.Append("dlc-subcache,");
+            if (s_tAxialI == null) sb.Append("axial-type,");
+            if (s_fAxialQ == null) sb.Append("axial-q,");
+            if (s_fAxialR == null) sb.Append("axial-r,");
+            if (s_tWorldPlacement == null) sb.Append("placement-type,");
+            if (s_fWpWorld == null) sb.Append("placement-world,");
+            if (s_fWpX == null) sb.Append("placement-x,");
+            if (s_fWpY == null) sb.Append("placement-y,");
+            if (s_fWpStart == null) sb.Append("placement-start,");
+            if (s_mBestFitWorlds == null) sb.Append("best-fit,");
+            if (sb.Length > 0) sb.Length--;
+            return sb.ToString();
+        }
+
+        static string CleanCell(string s)
+        {
+            return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+
+        static string ResolveWorldName(object worldsObj, string worldId)
+        {
+            if (worldsObj == null || string.IsNullOrEmpty(worldId) || s_mScGetWorldData == null) return worldId;
+            try
+            {
+                object world = s_mScGetWorldData.Invoke(worldsObj, new object[] { worldId });
+                if (world == null) return worldId;
+                PropertyInfo name = world.GetType().GetProperty("name", ALL);
+                string key = name != null ? name.GetValue(world, null) as string : null;
+                string localized = TryGetString(key);
+                return !string.IsNullOrEmpty(localized) ? localized : worldId.Substring(worldId.LastIndexOf('/') + 1);
+            }
+            catch { return worldId; }
+        }
+
+        static string ResolvePoiName(string prefab)
+        {
+            string key = null;
+            if (prefab.StartsWith("HarvestableSpacePOI_", StringComparison.Ordinal))
+                key = "STRINGS.UI.SPACEDESTINATIONS.HARVESTABLE_POI." + prefab.Substring("HarvestableSpacePOI_".Length).ToUpperInvariant() + ".NAME";
+            else if (prefab.StartsWith("ArtifactSpacePOI_", StringComparison.Ordinal))
+                key = "STRINGS.UI.SPACEDESTINATIONS.ARTIFACT_POI." + prefab.Substring("ArtifactSpacePOI_".Length).ToUpperInvariant() + ".NAME";
+            else if (string.Equals(prefab, "TemporalTear", StringComparison.OrdinalIgnoreCase))
+                key = "STRINGS.UI.SPACEDESTINATIONS.WORMHOLE.NAME";
+            string localized = TryGetString(key);
+            return !string.IsNullOrEmpty(localized) ? localized : prefab;
         }
 
         sealed class BatchRule
@@ -1362,8 +2097,52 @@ namespace ONIPreviewHelper
             if (!int.TryParse(worldIndexStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out worldIndex) || worldIndex < 0)
                 return "ERR bad-world-index";
             List<BatchRule> rules = ParseBatchRules(rulesSpec);
-            if (rules.Count == 0 || string.IsNullOrEmpty(seedsCsv))
+            if (rules.Count == 0) return "ERR batch-fallback";
+            return RunPoiBatchCore(
+                clusterPath, new int[] { worldIndex }, activeDlcCsv, storyArg, mixingCode,
+                rules, seedsCsv, recordOutPath, false);
+        }
+
+        static string RunMineBatch(
+            string clusterPath,
+            string worldIndicesCsv,
+            string activeDlcCsv,
+            string storyArg,
+            string seedsCsv,
+            string outPath)
+        {
+            if (string.IsNullOrEmpty(outPath)) return "ERR bad-mine-out";
+            List<int> wIndices = new List<int>();
+            string[] wParts = (worldIndicesCsv ?? "").Split(',');
+            for (int i = 0; i < wParts.Length; i++)
+            {
+                int wi;
+                if (int.TryParse(wParts[i].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out wi) && wi >= 0 && !wIndices.Contains(wi))
+                    wIndices.Add(wi);
+            }
+            if (wIndices.Count == 0) return "ERR bad-world-index";
+            return RunPoiBatchCore(
+                clusterPath, wIndices.ToArray(), activeDlcCsv, storyArg, "",
+                null, seedsCsv, outPath, true);
+        }
+
+        static string RunPoiBatchCore(
+            string clusterPath,
+            int[] worldIndices,
+            string activeDlcCsv,
+            string storyArg,
+            string mixingCode,
+            List<BatchRule> rules,
+            string seedsCsv,
+            string recordOutPath,
+            bool mineMode)
+        {
+            if (worldIndices == null || worldIndices.Length == 0)
+                return "ERR bad-world-index";
+            if (!mineMode && (rules == null || rules.Count == 0))
                 return "ERR batch-fallback";
+            if (string.IsNullOrEmpty(seedsCsv))
+                return mineMode ? "ERR bad-mine-seeds" : "ERR batch-fallback";
 
             string[] seedStrs = seedsCsv.Split(',');
             List<int> candSeeds = new List<int>(seedStrs.Length);
@@ -1373,7 +2152,8 @@ namespace ONIPreviewHelper
                 if (int.TryParse(seedStrs[i].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out s) && s > 0)
                     candSeeds.Add(s);
             }
-            if (candSeeds.Count == 0) return "ERR batch-fallback";
+            if (candSeeds.Count == 0)
+                return mineMode ? "ERR bad-mine-seeds" : "ERR batch-fallback";
 
             lock (s_lock)
             {
@@ -1391,12 +2171,12 @@ namespace ONIPreviewHelper
                     if (!s_isHeadlessWorker && s_fWorldInst != null && s_fWorldInst.GetValue(null) != null)
                         return "ERR in-save-disabled";
                     if (s_fWorldInst != null && s_fWorldInst.GetValue(null) != null)
-                        return "ERR batch-fallback";
+                        return mineMode ? "ERR in-save-disabled" : "ERR batch-fallback";
 
                     if (s_mWgGenLayout == null || s_fWgMyRandom == null || s_fWgPoiBounds == null ||
                         s_mTsDetermineTemplates == null || s_fTspPos == null || s_fTspContainer == null ||
                         s_tTemplateContainer == null || s_pPrefabId == null || s_pPrefabX == null || s_pPrefabY == null)
-                        return "ERR batch-fallback";
+                        return mineMode ? "ERR missing-fastpoi-api" : "ERR batch-fallback";
 
                     if (!IsSettingsCachePopulated())
                         s_mWgLoadSettingsInternal.Invoke(null, new object[] { true, false });
@@ -1441,7 +2221,7 @@ namespace ONIPreviewHelper
                                 touchedMixingCode = true;
                             }
                         }
-                        if (s_mCgsGetActiveWorldMix != null)
+                        if (!mineMode && s_mCgsGetActiveWorldMix != null)
                         {
                             try
                             {
@@ -1455,8 +2235,12 @@ namespace ONIPreviewHelper
 
                     Type tLayout = layoutObj.GetType();
                     IList placements = tLayout.GetProperty("worldPlacements", ALL).GetValue(layoutObj, null) as IList;
-                    if (placements == null || worldIndex >= placements.Count)
-                        return "ERR bad-world-idx:" + worldIndex;
+                    if (placements == null) return "ERR empty-placements";
+                    for (int wi = 0; wi < worldIndices.Length; wi++)
+                    {
+                        if (worldIndices[wi] < 0 || worldIndices[wi] >= placements.Count)
+                            return "ERR bad-world-idx:" + worldIndices[wi];
+                    }
 
                     int startWorldIndex = (int)tLayout.GetProperty("startWorldIndex", ALL).GetValue(layoutObj, null);
                     object worldsObj = s_fScWorlds.GetValue(null);
@@ -1500,32 +2284,7 @@ namespace ONIPreviewHelper
 
                     s_mBestFitWorlds.Invoke(null, new object[] { placements, false });
 
-                    object targetWp = placements[worldIndex];
-                    int wpX = (int)fWpX.GetValue(targetWp);
-                    int wpY = (int)fWpY.GetValue(targetWp);
-                    string targetWorldId = pWpWorld.GetValue(targetWp, null) as string;
-                    object targetWorld = s_mScGetWorldData.Invoke(worldsObj, new object[] { targetWorldId });
-                    try
-                    {
-                        PropertyInfo pMod = targetWorld.GetType().GetProperty("modifyLayoutTags", ALL);
-                        if (pMod != null)
-                        {
-                            IList modRules = pMod.GetValue(targetWorld, null) as IList;
-                            if (modRules != null && modRules.Count > 0)
-                                return "ERR batch-fallback";
-                        }
-                    }
-                    catch { }
-
-                    Type tWorldDef = targetWorld.GetType();
-                    object targetSize = tWorldDef.GetProperty("worldsize", ALL).GetValue(targetWorld, null);
-                    int sizeX = (int)s_fV2ix.GetValue(targetSize);
-                    int sizeY = (int)s_fV2iy.GetValue(targetSize);
-                    int hiddenY = (int)tWorldDef.GetProperty("hiddenY", ALL).GetValue(targetWorld, null);
-                    bool isStart = (worldIndex == startWorldIndex);
-                    object posObj = s_cVector2I.Invoke(new object[] { wpX, wpY });
                     List<string> storyTraits = BuildStoryTraitList(storyArg);
-
                     CachedGeyserPool pool = GetOrBuildGeyserPool(activeDlcCsv);
                     List<GeyserPoolEntry> geyserPool = pool.GenericPool;
                     Dictionary<string, GeyserPoolEntry> allByPrefab = pool.AllByPrefab;
@@ -1538,14 +2297,6 @@ namespace ONIPreviewHelper
 
                     try
                     {
-                        s_fGridW.SetValue(null, sizeX);
-                        s_fGridH.SetValue(null, sizeY);
-                        s_fGridC.SetValue(null, sizeX * sizeY);
-                        if (s_fGridWm != null) s_fGridWm.SetValue(null, (float)sizeX);
-                        if (s_fGridHm != null) s_fGridHm.SetValue(null, (float)sizeY);
-                        if (s_fGridCellSize != null) s_fGridCellSize.SetValue(null, 1f);
-                        if (s_fGridHalfCellSize != null) s_fGridHalfCellSize.SetValue(null, 0.5f);
-
                         if (s_fKcrIgnoreAll != null && s_fKcrIgnoreAll.IsStatic)
                         {
                             try { prevKcrIgnoreAll = (bool)s_fKcrIgnoreAll.GetValue(null); hasKcrIgnoreAll = true; s_fKcrIgnoreAll.SetValue(null, true); } catch { }
@@ -1562,201 +2313,270 @@ namespace ONIPreviewHelper
                         MethodInfo mWlGetStart = null;
                         List<BatchPoi> tmpPois = new List<BatchPoi>(32);
                         HashSet<string> dedup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        HashSet<int> borderCells = new HashSet<int>();
                         bool doRecord = !string.IsNullOrEmpty(recordOutPath);
-                        StringBuilder recSb = doRecord ? new StringBuilder(2048) : null;
+                        StringBuilder recSb = doRecord ? new StringBuilder(mineMode ? 4096 : 2048) : null;
 
-                        for (int ci = 0; ci < candSeeds.Count; ci++)
+                        for (int wi = 0; wi < worldIndices.Length; wi++)
                         {
-                            int candSeed = candSeeds[ci];
-                            int geyserGlobalSeed = unchecked(candSeed + Math.Max(0, placements.Count - 1));
-                            int wSeed = unchecked(candSeed + worldIndex);
-
-                            List<string> chosenTraits = s_mScGetRandomTraits.Invoke(null, new object[] { wSeed, targetWorld }) as List<string>;
-                            if (chosenTraits == null) chosenTraits = new List<string>();
-
-                            object wg = s_cWg4.Invoke(new object[] { targetWorldId, chosenTraits, storyTraits, false });
-                            s_mWgSetSize.Invoke(wg, new object[] { sizeX, sizeY });
-                            s_mWgSetPos.Invoke(wg, new object[] { posObj });
-                            s_mWgSetHiddenY.Invoke(wg, new object[] { hiddenY });
-                            if (s_fWgIsStarting != null) s_fWgIsStarting.SetValue(wg, isStart);
-
-                            s_lastGenError = null;
-                            s_mWgInitialise.Invoke(wg, new object[] { s_progressCb, s_errorCb, wSeed, wSeed, wSeed, wSeed, false, false });
-
-                            bool okLayout = (bool)s_mWgGenLayout.Invoke(wg, new object[] { s_progressCb });
-                            if (!okLayout) { skippedCount++; continue; }
-
-                            s_mWgFinalizeStart.Invoke(wg, null);
-
-                            object wgData = s_pWgData.GetValue(wg, null);
-                            object wgSettings = s_pWgSettings.GetValue(wg, null);
-                            object poiBounds = Activator.CreateInstance(s_fWgPoiBounds.FieldType);
-                            s_fWgPoiBounds.SetValue(wg, poiBounds);
-
-                            bool drawBorder = false;
-                            if (wgSettings != null)
-                            {
-                                if (mGetBoolSetting == null)
-                                    mGetBoolSetting = wgSettings.GetType().GetMethod("GetBoolSetting", ALL, null, new Type[] { typeof(string) }, null);
-                                if (mGetBoolSetting != null)
-                                    try { drawBorder = (bool)mGetBoolSetting.Invoke(wgSettings, new object[] { "DrawWorldBorder" }); } catch { }
-                            }
-
-                            if (drawBorder && s_mWgDrawWorldBorder != null && s_cSeededRandomInt != null && s_mSimDataInit != null)
-                            {
-                                PrepareFastSimDataForBorder(sizeX * sizeY);
-                                if (fDataWorld == null) fDataWorld = wgData.GetType().GetField("world", ALL);
-                                object chunkWorld = fDataWorld.GetValue(wgData);
-                                object borderRng = s_cSeededRandomInt.Invoke(new object[] { 0 });
-                                HashSet<int> borderCells = new HashSet<int>();
-                                object[] bArgs = new object[] { s_cachedSimData, chunkWorld, borderRng, borderCells, poiBounds, s_progressCb };
-                                s_mWgDrawWorldBorder.Invoke(wg, bArgs);
-                                poiBounds = bArgs[4];
-                                s_fWgPoiBounds.SetValue(wg, poiBounds);
-                            }
-
-                            int baseStartX = sizeX / 2, baseStartY = sizeY / 2;
-                            if (fDataLayout == null) fDataLayout = wgData.GetType().GetField("worldLayout", ALL);
-                            object worldLayout = fDataLayout != null ? fDataLayout.GetValue(wgData) : null;
-                            if (worldLayout != null)
-                            {
-                                if (mWlGetStart == null) mWlGetStart = worldLayout.GetType().GetMethod("GetStartLocation", ALL);
-                                if (mWlGetStart != null)
-                                {
-                                    object startPos = mWlGetStart.Invoke(worldLayout, null);
-                                    if (startPos != null)
-                                    {
-                                        baseStartX = (int)s_fV2ix.GetValue(startPos);
-                                        baseStartY = (int)s_fV2iy.GetValue(startPos);
-                                    }
-                                }
-                            }
-
-                            if (fDataTerrainCells == null) fDataTerrainCells = wgData.GetType().GetField("terrainCells", ALL);
-                            IList terrainCells = fDataTerrainCells.GetValue(wgData) as IList;
-                            object myRandom = s_fWgMyRandom.GetValue(wg);
-                            object placedStories = Activator.CreateInstance(tPlacedStories);
-                            object[] tsArgs = new object[] { wgSettings, terrainCells, myRandom, poiBounds, false, placedStories, s_progressCb };
-
-                            IList spawners = null;
+                            int worldIndex = worldIndices[wi];
+                            object targetWp = placements[worldIndex];
+                            int wpX = (int)fWpX.GetValue(targetWp);
+                            int wpY = (int)fWpY.GetValue(targetWp);
+                            string targetWorldId = pWpWorld.GetValue(targetWp, null) as string;
+                            object targetWorld = s_mScGetWorldData.Invoke(worldsObj, new object[] { targetWorldId });
                             try
                             {
-                                spawners = s_mTsDetermineTemplates.Invoke(null, tsArgs) as IList;
-                            }
-                            catch
-                            {
-                                skippedCount++;
-                                continue;
-                            }
-                            if (spawners == null) { skippedCount++; continue; }
-
-                            checkedCount++;
-
-
-                            tmpPois.Clear();
-                            dedup.Clear();
-                            for (int si = 0; si < spawners.Count; si++)
-                            {
-                                object sp = spawners[si];
-                                object spPos = s_fTspPos.GetValue(sp);
-                                object spCont = s_fTspContainer.GetValue(sp);
-                                if (spPos == null || spCont == null) continue;
-                                int posX = (int)s_fV2ix.GetValue(spPos);
-                                int posY = (int)s_fV2iy.GetValue(spPos);
-
-                                for (int li = 0; li < 3; li++)
+                                PropertyInfo pMod = targetWorld.GetType().GetProperty("modifyLayoutTags", ALL);
+                                if (pMod != null)
                                 {
-                                    PropertyInfo pList = li == 0 ? s_pTcBuildings : (li == 1 ? s_pTcOtherEntities : s_pTcPickupables);
-                                    IList pfs = pList != null ? (pList.GetValue(spCont, null) as IList) : null;
-                                    if (pfs == null) continue;
-                                    for (int pi = 0; pi < pfs.Count; pi++)
+                                    IList modRules = pMod.GetValue(targetWorld, null) as IList;
+                                    if (modRules != null && modRules.Count > 0 && !CanApplyModifyLayoutTags())
+                                        return mineMode ? "ERR missing-modify-layout-api" : "ERR batch-fallback";
+                                }
+                            }
+                            catch { }
+
+                            Type tWorldDef = targetWorld.GetType();
+                            object targetSize = tWorldDef.GetProperty("worldsize", ALL).GetValue(targetWorld, null);
+                            int sizeX = (int)s_fV2ix.GetValue(targetSize);
+                            int sizeY = (int)s_fV2iy.GetValue(targetSize);
+                            int hiddenY = (int)tWorldDef.GetProperty("hiddenY", ALL).GetValue(targetWorld, null);
+                            bool isStart = (worldIndex == startWorldIndex);
+                            object posObj = s_cVector2I.Invoke(new object[] { wpX, wpY });
+
+                            s_fGridW.SetValue(null, sizeX);
+                            s_fGridH.SetValue(null, sizeY);
+                            s_fGridC.SetValue(null, sizeX * sizeY);
+                            if (s_fGridWm != null) s_fGridWm.SetValue(null, (float)sizeX);
+                            if (s_fGridHm != null) s_fGridHm.SetValue(null, (float)sizeY);
+                            if (s_fGridCellSize != null) s_fGridCellSize.SetValue(null, 1f);
+                            if (s_fGridHalfCellSize != null) s_fGridHalfCellSize.SetValue(null, 0.5f);
+
+                            for (int ci = 0; ci < candSeeds.Count; ci++)
+                            {
+                                int candSeed = candSeeds[ci];
+                                int geyserGlobalSeed = unchecked(candSeed + Math.Max(0, placements.Count - 1));
+                                int wSeed = unchecked(candSeed + worldIndex);
+
+                                List<string> chosenTraits;
+                                object wg;
+                                bool okLayout;
+                                try
+                                {
+                                    chosenTraits = s_mScGetRandomTraits.Invoke(null, new object[] { wSeed, targetWorld }) as List<string>;
+                                    if (chosenTraits == null) chosenTraits = new List<string>();
+
+                                    wg = s_cWg4.Invoke(new object[] { targetWorldId, chosenTraits, storyTraits, false });
+                                    s_mWgSetSize.Invoke(wg, new object[] { sizeX, sizeY });
+                                    s_mWgSetPos.Invoke(wg, new object[] { posObj });
+                                    s_mWgSetHiddenY.Invoke(wg, new object[] { hiddenY });
+                                    if (s_fWgIsStarting != null) s_fWgIsStarting.SetValue(wg, isStart);
+
+                                    s_lastGenError = null;
+                                    s_mWgInitialise.Invoke(wg, new object[] { s_progressCb, s_errorCb, wSeed, wSeed, wSeed, wSeed, false, false });
+
+                                    okLayout = (bool)s_mWgGenLayout.Invoke(wg, new object[] { s_progressCb });
+                                }
+                                catch
+                                {
+                                    skippedCount++;
+                                    if (doRecord) recSb.Append("BAD\t").Append(candSeed.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(worldIndex.ToString(CultureInfo.InvariantCulture)).Append("\tlayout-exc\n");
+                                    continue;
+                                }
+                                if (!okLayout)
+                                {
+                                    skippedCount++;
+                                    if (doRecord) recSb.Append("BAD\t").Append(candSeed.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(worldIndex.ToString(CultureInfo.InvariantCulture)).Append("\tlayout-failed\n");
+                                    continue;
+                                }
+
+                                s_mWgFinalizeStart.Invoke(wg, null);
+
+                                object wgData = s_pWgData.GetValue(wg, null);
+                                object wgSettings = s_pWgSettings.GetValue(wg, null);
+                                object poiBounds = Activator.CreateInstance(s_fWgPoiBounds.FieldType);
+                                s_fWgPoiBounds.SetValue(wg, poiBounds);
+
+                                bool drawBorder = false;
+                                if (wgSettings != null)
+                                {
+                                    if (mGetBoolSetting == null)
+                                        mGetBoolSetting = wgSettings.GetType().GetMethod("GetBoolSetting", ALL, null, new Type[] { typeof(string) }, null);
+                                    if (mGetBoolSetting != null)
+                                        try { drawBorder = (bool)mGetBoolSetting.Invoke(wgSettings, new object[] { "DrawWorldBorder" }); } catch { }
+                                }
+
+                                if (drawBorder && s_mWgDrawWorldBorder != null && s_cSeededRandomInt != null && s_mSimDataInit != null)
+                                {
+                                    PrepareFastSimDataForBorder(sizeX * sizeY);
+                                    if (fDataWorld == null) fDataWorld = wgData.GetType().GetField("world", ALL);
+                                    object chunkWorld = fDataWorld.GetValue(wgData);
+                                    object borderRng = s_cSeededRandomInt.Invoke(new object[] { 0 });
+                                    borderCells.Clear();
+                                    object[] bArgs = new object[] { s_cachedSimData, chunkWorld, borderRng, borderCells, poiBounds, s_progressCb };
+                                    s_mWgDrawWorldBorder.Invoke(wg, bArgs);
+                                    poiBounds = bArgs[4];
+                                    s_fWgPoiBounds.SetValue(wg, poiBounds);
+                                }
+
+                                int baseStartX = sizeX / 2, baseStartY = sizeY / 2;
+                                if (fDataLayout == null) fDataLayout = wgData.GetType().GetField("worldLayout", ALL);
+                                object worldLayout = fDataLayout != null ? fDataLayout.GetValue(wgData) : null;
+                                if (worldLayout != null)
+                                {
+                                    if (mWlGetStart == null) mWlGetStart = worldLayout.GetType().GetMethod("GetStartLocation", ALL);
+                                    if (mWlGetStart != null)
                                     {
-                                        object pf = pfs[pi];
-                                        string id = s_pPrefabId.GetValue(pf, null) as string;
-                                        if (string.IsNullOrEmpty(id)) continue;
-                                        int absX = posX + (int)s_pPrefabX.GetValue(pf, null);
-                                        int absY = posY + (int)s_pPrefabY.GetValue(pf, null);
-
-                                        byte isRand = 0;
-                                        GeyserPoolEntry pickedPoolEntry = null;
-                                        if (string.Equals(id, "GeyserGeneric", StringComparison.Ordinal))
+                                        object startPos = mWlGetStart.Invoke(worldLayout, null);
+                                        if (startPos != null)
                                         {
-                                            if (geyserPool.Count > 0)
-                                            {
-                                                int gSeed = unchecked(geyserGlobalSeed + (wpX + absX) + (wpY + absY));
-                                                object pk = s_cKRandomInt.Invoke(new object[] { gSeed });
-                                                int pick = (int)s_mKRandomNext2.Invoke(pk, new object[] { 0, geyserPool.Count });
-                                                if (pick >= 0 && pick < geyserPool.Count)
-                                                {
-                                                    pickedPoolEntry = geyserPool[pick];
-                                                    id = pickedPoolEntry.PrefabId;
-                                                }
-                                            }
-                                            isRand = 1;
+                                            baseStartX = (int)s_fV2ix.GetValue(startPos);
+                                            baseStartY = (int)s_fV2iy.GetValue(startPos);
                                         }
-
-                                        string cat = ClassifyPoi(id);
-                                        if (cat == null) continue;
-                                        if (string.Equals(id, "Headquarters", StringComparison.Ordinal))
-                                        {
-                                            baseStartX = absX;
-                                            baseStartY = absY;
-                                        }
-                                        string dkey = id + "@" + absX + "," + absY;
-                                        if (!dedup.Add(dkey)) continue;
-
-                                        tmpPois.Add(new BatchPoi
-                                        {
-                                            PrefabId = id,
-                                            Category = cat,
-                                            X = absX,
-                                            Y = absY,
-                                            IsRandomGeyser = isRand,
-                                            PickedPoolEntry = pickedPoolEntry
-                                        });
                                     }
                                 }
-                            }
 
-                            bool isMatch = MatchesAllBatchRules(tmpPois, rules, baseStartX, baseStartY, geyserGlobalSeed, wpX, wpY, allByPrefab, allByRaw);
+                                if (fDataTerrainCells == null) fDataTerrainCells = wgData.GetType().GetField("terrainCells", ALL);
+                                IList terrainCells = fDataTerrainCells.GetValue(wgData) as IList;
+                                ApplyModifyLayoutTags(targetWorld, terrainCells);
 
-                            if (doRecord)
-                            {
-                                recSb.Append(candSeed.ToString(CultureInfo.InvariantCulture)).Append('\t')
-                                     .Append(worldIndex.ToString(CultureInfo.InvariantCulture)).Append('\t')
-                                     .Append(targetWorldId ?? "").Append('\t')
-                                     .Append(chosenTraits.Count > 0 ? string.Join(",", chosenTraits.ToArray()) : "").Append('\t');
-                                bool firstPoi = true;
-                                for (int pi = 0; pi < tmpPois.Count; pi++)
+                                object myRandom = s_fWgMyRandom.GetValue(wg);
+                                object placedStories = Activator.CreateInstance(tPlacedStories);
+                                object[] tsArgs = new object[] { wgSettings, terrainCells, myRandom, poiBounds, false, placedStories, s_progressCb };
+
+                                IList spawners = null;
+                                try
                                 {
-                                    BatchPoi bp = tmpPois[pi];
-                                    if (bp.Category == "start") continue;
-                                    EnsureBatchPoiStats(bp, geyserGlobalSeed, wpX, wpY, allByPrefab, allByRaw);
-                                    int dx = bp.X - baseStartX;
-                                    int dy = bp.Y - baseStartY;
-                                    int dist = (int)Math.Round(Math.Sqrt(dx * dx + dy * dy));
-                                    if (!firstPoi) recSb.Append(';');
-                                    firstPoi = false;
-                                    recSb.Append(bp.PrefabId ?? "").Append('~')
-                                         .Append(bp.Category ?? "").Append('~')
-                                         .Append(bp.X.ToString(CultureInfo.InvariantCulture)).Append('~')
-                                         .Append(bp.Y.ToString(CultureInfo.InvariantCulture)).Append('~')
-                                         .Append(dist.ToString(CultureInfo.InvariantCulture)).Append('~')
-                                         .Append(bp.AvgYieldGps.ToString("0.##", CultureInfo.InvariantCulture)).Append('~')
-                                         .Append(bp.Grade.ToString(CultureInfo.InvariantCulture)).Append('~')
-                                         .Append(bp.Percentile.ToString("0.#", CultureInfo.InvariantCulture));
+                                    spawners = s_mTsDetermineTemplates.Invoke(null, tsArgs) as IList;
                                 }
-                                recSb.Append('\n');
-                            }
+                                catch
+                                {
+                                    skippedCount++;
+                                    if (doRecord) recSb.Append("BAD\t").Append(candSeed.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(worldIndex.ToString(CultureInfo.InvariantCulture)).Append("\ttemplate-exc\n");
+                                    continue;
+                                }
+                                if (spawners == null)
+                                {
+                                    skippedCount++;
+                                    if (doRecord) recSb.Append("BAD\t").Append(candSeed.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(worldIndex.ToString(CultureInfo.InvariantCulture)).Append("\ttemplate-null\n");
+                                    continue;
+                                }
 
-                            if (isMatch)
-                            {
-                                FlushBatchRecordFile(recordOutPath, recSb);
-                                return string.Format(CultureInfo.InvariantCulture,
-                                    "OK bmatch:{0}|{1}|{2}", candSeed, checkedCount, skippedCount);
+                                checkedCount++;
+
+                                // Direct in-memory spawner scan (zero PlaceTemplateSpawners / Strings.TryGet / disk I/O)
+                                tmpPois.Clear();
+                                dedup.Clear();
+                                for (int si = 0; si < spawners.Count; si++)
+                                {
+                                    object sp = spawners[si];
+                                    object spPos = s_fTspPos.GetValue(sp);
+                                    object spCont = s_fTspContainer.GetValue(sp);
+                                    if (spPos == null || spCont == null) continue;
+                                    int posX = (int)s_fV2ix.GetValue(spPos);
+                                    int posY = (int)s_fV2iy.GetValue(spPos);
+
+                                    for (int li = 0; li < 3; li++)
+                                    {
+                                        PropertyInfo pList = li == 0 ? s_pTcBuildings : (li == 1 ? s_pTcOtherEntities : s_pTcPickupables);
+                                        IList pfs = pList != null ? (pList.GetValue(spCont, null) as IList) : null;
+                                        if (pfs == null) continue;
+                                        for (int pi = 0; pi < pfs.Count; pi++)
+                                        {
+                                            object pf = pfs[pi];
+                                            string id = s_pPrefabId.GetValue(pf, null) as string;
+                                            if (string.IsNullOrEmpty(id)) continue;
+                                            int absX = posX + (int)s_pPrefabX.GetValue(pf, null);
+                                            int absY = posY + (int)s_pPrefabY.GetValue(pf, null);
+
+                                            byte isRand = 0;
+                                            GeyserPoolEntry pickedPoolEntry = null;
+                                            if (string.Equals(id, "GeyserGeneric", StringComparison.Ordinal))
+                                            {
+                                                if (geyserPool.Count > 0)
+                                                {
+                                                    int gSeed = unchecked(geyserGlobalSeed + (wpX + absX) + (wpY + absY));
+                                                    object pk = s_cKRandomInt.Invoke(new object[] { gSeed });
+                                                    int pick = (int)s_mKRandomNext2.Invoke(pk, new object[] { 0, geyserPool.Count });
+                                                    if (pick >= 0 && pick < geyserPool.Count)
+                                                    {
+                                                        pickedPoolEntry = geyserPool[pick];
+                                                        id = pickedPoolEntry.PrefabId;
+                                                    }
+                                                }
+                                                isRand = 1;
+                                            }
+
+                                            string cat = ClassifyPoi(id);
+                                            if (cat == null) continue;
+                                            if (string.Equals(id, "Headquarters", StringComparison.Ordinal))
+                                            {
+                                                baseStartX = absX;
+                                                baseStartY = absY;
+                                            }
+                                            string dkey = id + "@" + absX + "," + absY;
+                                            if (!dedup.Add(dkey)) continue;
+
+                                            tmpPois.Add(new BatchPoi
+                                            {
+                                                PrefabId = id,
+                                                Category = cat,
+                                                X = absX,
+                                                Y = absY,
+                                                IsRandomGeyser = isRand,
+                                                PickedPoolEntry = pickedPoolEntry
+                                            });
+                                        }
+                                    }
+                                }
+
+                                bool isMatch = !mineMode && MatchesAllBatchRules(tmpPois, rules, baseStartX, baseStartY, geyserGlobalSeed, wpX, wpY, allByPrefab, allByRaw);
+
+                                if (doRecord)
+                                {
+                                    recSb.Append(candSeed.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                                         .Append(worldIndex.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                                         .Append(targetWorldId ?? "").Append('\t')
+                                         .Append(chosenTraits.Count > 0 ? string.Join(",", chosenTraits.ToArray()) : "").Append('\t');
+                                    bool firstPoi = true;
+                                    for (int pi = 0; pi < tmpPois.Count; pi++)
+                                    {
+                                        BatchPoi bp = tmpPois[pi];
+                                        if (bp.Category == "start") continue;
+                                        EnsureBatchPoiStats(bp, geyserGlobalSeed, wpX, wpY, allByPrefab, allByRaw);
+                                        int dx = bp.X - baseStartX;
+                                        int dy = bp.Y - baseStartY;
+                                        int dist = (int)Math.Round(Math.Sqrt(dx * dx + dy * dy));
+                                        if (!firstPoi) recSb.Append(';');
+                                        firstPoi = false;
+                                        recSb.Append(bp.PrefabId ?? "").Append('~')
+                                             .Append(bp.Category ?? "").Append('~')
+                                             .Append(bp.X.ToString(CultureInfo.InvariantCulture)).Append('~')
+                                             .Append(bp.Y.ToString(CultureInfo.InvariantCulture)).Append('~')
+                                             .Append(dist.ToString(CultureInfo.InvariantCulture)).Append('~')
+                                             .Append(bp.AvgYieldGps.ToString("0.##", CultureInfo.InvariantCulture)).Append('~')
+                                             .Append(bp.Grade.ToString(CultureInfo.InvariantCulture)).Append('~')
+                                             .Append(bp.Percentile.ToString("0.#", CultureInfo.InvariantCulture));
+                                    }
+                                    recSb.Append('\n');
+                                }
+
+                                if (isMatch)
+                                {
+                                    FlushBatchRecordFile(recordOutPath, recSb);
+                                    return string.Format(CultureInfo.InvariantCulture,
+                                        "OK bmatch:{0}|{1}|{2}", candSeed, checkedCount, skippedCount);
+                                }
                             }
                         }
 
+                        if (mineMode)
+                        {
+                            WriteBatchRecordFileAtomic(recordOutPath, recSb);
+                            return string.Format(CultureInfo.InvariantCulture,
+                                "OK mine:{0}|{1}", checkedCount, skippedCount);
+                        }
                         FlushBatchRecordFile(recordOutPath, recSb);
                         return string.Format(CultureInfo.InvariantCulture,
                             "OK bmiss:0|{0}|{1}", checkedCount, skippedCount);
@@ -1790,7 +2610,7 @@ namespace ONIPreviewHelper
                 }
                 catch
                 {
-                    return "ERR batch-fallback";
+                    return mineMode ? "ERR mine-exc" : "ERR batch-fallback";
                 }
                 finally
                 {
@@ -1900,6 +2720,18 @@ namespace ONIPreviewHelper
                 File.AppendAllText(path, sb.ToString(), new UTF8Encoding(false));
             }
             catch { }
+        }
+
+        static void WriteBatchRecordFileAtomic(string path, StringBuilder sb)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, sb != null ? sb.ToString() : "", new UTF8Encoding(false));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(tmp, path);
         }
 
         static string SanitizeSingleLine(string s)
@@ -2319,7 +3151,7 @@ namespace ONIPreviewHelper
             presetMin = 0f;
             presetMax = 1f;
 
-
+            // 1) Read real prefab GeyserConfigurator component if Assets is populated
             if (s_mAssetsGetPrefab != null && s_cTagStr != null && s_tGeyserCfg != null)
             {
                 try
@@ -2350,7 +3182,7 @@ namespace ONIPreviewHelper
                 catch { }
             }
 
-
+            // 2) Fallback: match by prefab id / raw geyserType id (used in headless mode & when Assets isn't populated)
             string guessRaw = null;
             if (prefabId.StartsWith("GeyserGeneric_", StringComparison.Ordinal)) guessRaw = prefabId.Substring("GeyserGeneric_".Length);
             else if (string.Equals(prefabId, "Geyser", StringComparison.Ordinal)) { guessRaw = "steam"; presetMin = 0.5f; presetMax = 0.75f; }
@@ -2400,12 +3232,12 @@ namespace ONIPreviewHelper
                 if (krand == null)
                     krand = s_cKRandomInt.Invoke(new object[] { poi.X + poi.Y });
 
-
-
-
-
-
-
+                // Replicate GeyserConfigurator.CreateRandomInstance roll order:
+                // 1) rateRoll(min, max)
+                // 2) iterationLengthRoll(0, 1)
+                // 3) iterationPercentRoll(min, max)
+                // 4) yearLengthRoll(0, 1)
+                // 5) yearPercentRoll(min, max)
                 float rRate = RollGeyser(krand, pMin, pMax);
                 float rIterLen = RollGeyser(krand, 0f, 1f);
                 float rIterPct = RollGeyser(krand, pMin, pMax);
@@ -2447,10 +3279,10 @@ namespace ONIPreviewHelper
 
                 float pct = ComputeAnalyticalPercentile(gt, avgKgS, pMin, pMax);
                 poi.Percentile = pct;
-                if (pct >= 85f) poi.Grade = 1;
-                else if (pct >= 65f) poi.Grade = 2;
-                else if (pct >= 35f) poi.Grade = 3;
-                else poi.Grade = 4;
+                if (pct >= 85f) poi.Grade = 1;      // S
+                else if (pct >= 65f) poi.Grade = 2; // A
+                else if (pct >= 35f) poi.Grade = 3; // B
+                else poi.Grade = 4;                 // C
             }
             catch { }
         }
@@ -2594,9 +3426,9 @@ namespace ONIPreviewHelper
                     {
                         if (isRandom == 1 && pickedPoolEntry != null && pickedPoolEntry.GeyserTypeObj != null)
                         {
-
-
-
+                            // For GeyserGeneric, note KRandom already consumed 1 Next() for prefab pick BEFORE CreateRandomInstance!
+                            // Wait: in actual game spawning, GeyserGenericConfig creates prefab at (wpX+lx, wpY+ly),
+                            // then OnSpawn calls CreateRandomInstance with NEW KRandom(globalWorldSeed + pos.x + pos.y)!
                             int gSeed2 = unchecked(seed + (wpX + lx) + (wpY + ly));
                             object krandStats = s_cKRandomInt.Invoke(new object[] { gSeed2 });
                             object gtHash = s_fGtIdHash.GetValue(pickedPoolEntry.GeyserTypeObj);
@@ -2857,7 +3689,7 @@ namespace ONIPreviewHelper
             using (BinaryWriter bw = new BinaryWriter(fs, Encoding.UTF8))
             {
                 bw.Write((byte)'O'); bw.Write((byte)'N'); bw.Write((byte)'I'); bw.Write((byte)'P');
-                bw.Write(2);
+                bw.Write(2); // version 2
                 bw.Write(clusterPath ?? "");
                 bw.Write(seed);
                 bw.Write(worldIndex);
@@ -2919,7 +3751,7 @@ namespace ONIPreviewHelper
             using (BinaryWriter bw = new BinaryWriter(fs, Encoding.UTF8))
             {
                 bw.Write((byte)'O'); bw.Write((byte)'N'); bw.Write((byte)'I'); bw.Write((byte)'P');
-                bw.Write(3);
+                bw.Write(3); // version 3: POIs-only fast screening
                 bw.Write(clusterPath ?? "");
                 bw.Write(seed);
                 bw.Write(worldIndex);
@@ -2964,7 +3796,7 @@ namespace ONIPreviewHelper
             }
         }
 
-
+        // ==================== In-Save Commands & Tick (Main Thread ONLY) ====================
 
         static bool InitInSaveReflection()
         {
@@ -2976,6 +3808,11 @@ namespace ONIPreviewHelper
                 s_tComponents = s_asmCs.GetType("Components", true);
                 s_fCompLiveMinions = s_tComponents.GetField("LiveMinionIdentities", ALL);
                 s_fCompGeysers = s_tComponents.GetField("Geysers", ALL);
+                s_fCompPickupables = s_tComponents.GetField("Pickupables", ALL);
+                s_fCompEquipment = s_tComponents.GetField("Equipment", ALL);
+                s_fCompBrains = s_tComponents.GetField("Brains", ALL);
+                s_fCompRobots = s_tComponents.GetField("LiveRobotsIdentities", ALL);
+                s_fCompAssignableItems = s_tComponents.GetField("AssignableItems", ALL);
 
                 s_tStudyable = s_asmCs.GetType("Studyable", false);
                 if (s_tStudyable != null)
@@ -2990,7 +3827,7 @@ namespace ONIPreviewHelper
                 Type tGeyser = s_asmCs.GetType("Geyser", false);
                 if (tGeyser != null) s_fGeyserStudyable = tGeyser.GetField("studyable", ALL);
 
-
+                // Resolve shared geyser/preview reflection too so GEYSERLIST/SET/TYPE work without running PREVIEW first
                 string rDummy;
                 InitReflection(out rDummy);
 
@@ -3001,6 +3838,8 @@ namespace ONIPreviewHelper
                     s_mGeyserUpdateMod = s_tGeyser.GetMethod("UpdateModifier", ALL, null, Type.EmptyTypes, null);
                     s_mGeyserRefreshMeter = s_tGeyser.GetMethod("RefreshStudiedMeter", ALL, null, Type.EmptyTypes, null);
                     s_mGeyserGenName = s_tGeyser.GetMethod("GenerateName", ALL, null, Type.EmptyTypes, null);
+                    s_mGeyserLifeTime = s_tGeyser.GetMethod("GetCurrentLifeTime", ALL, null, Type.EmptyTypes, null);
+                    s_mGeyserLifeTimeD = s_tGeyser.GetMethod("GetCurrentLifeTimeAsDouble", ALL, null, Type.EmptyTypes, null);
                     s_geyserMemoizerFields = new List<FieldInfo>();
                     FieldInfo[] gfs = s_tGeyser.GetFields(ALL | BindingFlags.DeclaredOnly);
                     for (int i = 0; i < gfs.Length; i++)
@@ -3012,6 +3851,26 @@ namespace ONIPreviewHelper
                 s_tKPrefabId = s_asmCs.GetType("KPrefabID", false) ?? s_asmFp.GetType("KPrefabID", false);
                 if (s_tKPrefabId != null) s_fPrefabTag = s_tKPrefabId.GetField("PrefabTag", ALL);
                 if (s_tTag != null) s_pTagName = s_tTag.GetProperty("Name", ALL);
+                s_tPickupable = s_asmCs.GetType("Pickupable", false);
+                if (s_tPickupable != null)
+                {
+                    s_pPickupStorage = s_tPickupable.GetProperty("storage", ALL);
+                    s_pPickupWasAbsorbed = s_tPickupable.GetProperty("wasAbsorbed", ALL);
+                    s_pPickupPrimaryElem = s_tPickupable.GetProperty("PrimaryElement", ALL);
+                    s_pPickupCachedCell = s_tPickupable.GetProperty("cachedCell", ALL);
+                    s_pPickupPreventAbsorb = s_tPickupable.GetProperty("prevent_absorb_until_stored", ALL);
+                    s_fPickupAbsorbable = s_tPickupable.GetField("absorbable", ALL);
+                    s_mPickupTryAbsorb = s_tPickupable.GetMethod("TryAbsorb", ALL, null, new Type[] { s_tPickupable, typeof(bool), typeof(bool) }, null);
+                }
+                s_tPrimaryElem = s_asmCs.GetType("PrimaryElement", false);
+                if (s_tPrimaryElem != null)
+                {
+                    s_fPeElementId = s_tPrimaryElem.GetField("ElementID", ALL);
+                    s_pPeElement = s_tPrimaryElem.GetProperty("Element", ALL);
+                    s_pPeMass = s_tPrimaryElem.GetProperty("Mass", ALL);
+                    s_pPeDiseaseIdx = s_tPrimaryElem.GetProperty("DiseaseIdx", ALL);
+                }
+                s_tEquipment = s_asmCs.GetType("Equipment", false);
                 s_tKSelectable = s_asmCs.GetType("KSelectable", false);
                 if (s_tKSelectable != null) s_mKSelectGetName = s_tKSelectable.GetMethod("GetName", ALL, null, Type.EmptyTypes, null);
                 s_tClusterMgr = s_asmCs.GetType("ClusterManager", false);
@@ -3020,6 +3879,8 @@ namespace ONIPreviewHelper
                     s_fClusterMgrInst = s_tClusterMgr.GetField("Instance", ALL);
                     s_mClusterGetWorld = s_tClusterMgr.GetMethod("GetWorld", ALL, null, new Type[] { typeof(int) }, null);
                     s_mClusterSetActiveWorld = s_tClusterMgr.GetMethod("SetActiveWorld", ALL, null, new Type[] { typeof(int) }, null);
+                    s_pClusterWorldContainers = s_tClusterMgr.GetProperty("WorldContainers", ALL);
+                    s_pClusterActiveWorldId = s_tClusterMgr.GetProperty("activeWorldId", ALL);
                 }
                 s_tClusterGridEntity = s_asmCs.GetType("ClusterGridEntity", false);
                 if (s_tClusterGridEntity != null)
@@ -3029,20 +3890,39 @@ namespace ONIPreviewHelper
                 Type tWc = s_asmCs.GetType("WorldContainer", false);
                 if (tWc != null)
                 {
+                    s_fWorldId = tWc.GetField("id", ALL);
                     s_fWorldName = tWc.GetField("worldName", ALL);
                     s_fWorldOverrideName = tWc.GetField("overrideName", ALL);
+                    s_pWorldIsModuleInterior = tWc.GetProperty("IsModuleInterior", ALL);
                     s_mWorldGetOffset = tWc.GetMethod("get_WorldOffset", ALL, null, Type.EmptyTypes, null);
                 }
                 s_tCamCtrl = s_asmCs.GetType("CameraController", false);
                 if (s_tCamCtrl != null)
                 {
                     s_fCamCtrlInst = s_tCamCtrl.GetField("<Instance>k__BackingField", ALL);
+                    s_fCamFollowTarget = s_tCamCtrl.GetField("followTarget", ALL);
+                    s_fCamFollowTargetPos = s_tCamCtrl.GetField("followTargetPos", ALL);
+                    s_fCamBaseCamera = s_tCamCtrl.GetField("baseCamera", ALL);
+                    s_pCamTargetPos = s_tCamCtrl.GetProperty("targetPos", ALL);
+                    s_pCamOrthoSize = s_tCamCtrl.GetProperty("targetOrthographicSize", ALL);
+                    s_pCamIsTargetPosSet = s_tCamCtrl.GetProperty("isTargetPosSet", ALL);
                 }
                 s_tVec3 = s_asmCore.GetType("UnityEngine.Vector3", true);
+                if (s_tVec3 != null)
+                {
+                    s_fVec3X = s_tVec3.GetField("x", ALL);
+                    s_fVec3Y = s_tVec3.GetField("y", ALL);
+                    s_fVec3Z = s_tVec3.GetField("z", ALL);
+                }
                 Type tUtil = s_asmFp.GetType("Util", false);
+                Type tCompHero = s_asmCore.GetType("UnityEngine.Component", false);
+                if (tCompHero != null)
+                    s_pCompGameObject = tCompHero.GetProperty("gameObject", ALL);
                 Type tGo = s_asmCore.GetType("UnityEngine.GameObject", false);
                 Type tTr = s_asmCore.GetType("UnityEngine.Transform", false);
                 Type tCompBase = s_asmCore.GetType("UnityEngine.Component", false);
+                s_tGameObject = tGo;
+                s_tComponent = tCompBase;
                 Type tMono = s_asmFp.GetType("KMonoBehaviour", false);
                 if (tMono != null)
                 {
@@ -3135,6 +4015,7 @@ namespace ONIPreviewHelper
                 s_tDupStats = s_asmCs.GetType("TUNING.DUPLICANTSTATS", false);
 
                 Type tComp = s_asmCore.GetType("UnityEngine.Component", true);
+                s_tComponent = tComp;
                 s_mGetComponent = tComp.GetMethod("GetComponent", ALL, null, new Type[] { typeof(Type) }, null);
                 s_tUnityObj = s_asmCore.GetType("UnityEngine.Object", true);
                 s_mUnityFindObjects = s_tUnityObj.GetMethod("FindObjectsOfType", ALL, null, new Type[] { typeof(Type) }, null);
@@ -3149,6 +4030,19 @@ namespace ONIPreviewHelper
                 s_fGridTemp = s_tGrid.GetField("Temperature", ALL);
                 s_fGridDisIdx = s_tGrid.GetField("DiseaseIdx", ALL);
                 s_fGridDisCnt = s_tGrid.GetField("DiseaseCount", ALL);
+                s_fGridWorldIdx = s_tGrid.GetField("WorldIdx", ALL);
+                s_fGridObjects = s_tGrid.GetField("Objects", ALL);
+                if (s_fGridObjects != null)
+                    s_mObjectLayerGetItem = s_fGridObjects.FieldType.GetMethod("get_Item", ALL);
+                s_tObjectLayer = s_asmCs.GetType("ObjectLayer", false);
+                if (s_tObjectLayer != null)
+                {
+                    s_layerBuilding = Enum.Parse(s_tObjectLayer, "Building");
+                    s_layerFoundation = Enum.Parse(s_tObjectLayer, "FoundationTile");
+                    s_layerMinion = Enum.Parse(s_tObjectLayer, "Minion");
+                    s_layerCritter = Enum.Parse(s_tObjectLayer, "Critter");
+                    s_layerPlant = Enum.Parse(s_tObjectLayer, "Plants");
+                }
                 Type[] oneInt = new Type[] { typeof(int) };
                 if (s_fGridElemIdx != null) s_mGridGetElemIdx = s_fGridElemIdx.FieldType.GetMethod("get_Item", ALL, null, oneInt, null);
                 if (s_fGridMass != null) s_mGridGetMass = s_fGridMass.FieldType.GetMethod("get_Item", ALL, null, oneInt, null);
@@ -3225,6 +4119,176 @@ namespace ONIPreviewHelper
                     s_mSaveGetPath = s_tSaveLoader.GetMethod("GetActiveSaveFilePath", ALL, null, Type.EmptyTypes, null);
                 }
 
+                s_tImmigration = s_asmCs.GetType("Immigration", false);
+                if (s_tImmigration != null)
+                {
+                    s_fImmigrationInst = s_tImmigration.GetField("Instance", ALL)
+                        ?? s_tImmigration.GetField("<Instance>k__BackingField", ALL);
+                    s_pImmigrationInst = s_tImmigration.GetProperty("Instance", ALL);
+                    s_fTimeBeforeSpawn = s_tImmigration.GetField("timeBeforeSpawn", ALL);
+                    s_pTimeBeforeSpawn = s_tImmigration.GetProperty("timeBeforeSpawn", ALL);
+                }
+
+                s_tGame = s_asmCs.GetType("Game", false);
+                if (s_tGame != null)
+                {
+                    s_pGameInstance = s_tGame.GetProperty("Instance", ALL);
+                    s_fGameInstance = s_tGame.GetField("<Instance>k__BackingField", ALL) ?? s_tGame.GetField("Instance", ALL);
+                    s_fGasConduitFlow = s_tGame.GetField("gasConduitFlow", ALL);
+                    s_fLiquidConduitFlow = s_tGame.GetField("liquidConduitFlow", ALL);
+                    s_fGasConduitSys = s_tGame.GetField("gasConduitSystem", ALL);
+                    s_fLiquidConduitSys = s_tGame.GetField("liquidConduitSystem", ALL);
+                    if (s_fLiquidConduitSys != null)
+                        s_mSysGetConnections = s_fLiquidConduitSys.FieldType.GetMethod("GetConnections", ALL, null, new Type[] { typeof(int), typeof(bool) }, null);
+                    s_fGameDebugWasUsed = s_tGame.GetField("debugWasUsed", ALL);
+                }
+                s_tSaveGame = s_asmCs.GetType("SaveGame", false);
+                if (s_tSaveGame != null)
+                {
+                    s_fSaveSandboxEnabled = s_tSaveGame.GetField("sandboxEnabled", ALL);
+                    s_fSaveGameInstance = s_tSaveGame.GetField("Instance", ALL);
+                }
+                s_tConduitFlow = s_asmCs.GetType("ConduitFlow", false);
+                s_tConduitContents = s_tConduitFlow != null
+                    ? (s_tConduitFlow.GetNestedType("ConduitContents", ALL) ?? s_asmCs.GetType("ConduitContents", false))
+                    : s_asmCs.GetType("ConduitContents", false);
+                if (s_tConduitFlow != null)
+                {
+                    s_fConduitSoaInfo = s_tConduitFlow.GetField("soaInfo", ALL);
+                    s_mFlowGetContents = s_tConduitFlow.GetMethod("GetContents", ALL);
+                    s_mFlowSetContents = s_tConduitFlow.GetMethod("SetContents", ALL);
+                    s_mFlowHasConduit = s_tConduitFlow.GetMethod("HasConduit", ALL, null, new Type[] { typeof(int) }, null);
+                }
+                if (s_fConduitSoaInfo != null)
+                {
+                    Type soaType = s_fConduitSoaInfo.FieldType;
+                    s_mSoaGetConduit = soaType.GetMethod("GetConduit", ALL, null, new Type[] { typeof(int) }, null);
+                    s_pSoaNumEntries = soaType.GetProperty("NumEntries", ALL);
+                    s_fSoaCells = soaType.GetField("cells", ALL);
+                }
+                if (s_tConduitContents != null)
+                {
+                    s_fConduitContentsEmpty = s_tConduitContents.GetField("Empty", ALL);
+                    s_fConduitContentsElement = s_tConduitContents.GetField("element", ALL);
+                    s_pConduitContentsMass = s_tConduitContents.GetProperty("mass", ALL);
+                }
+
+                // M1-③：移民候选重抽与打印舱方案（全量 null-safe，缺失时自动降级只读）
+                if (s_tHashedString == null) s_tHashedString = s_asmFp.GetType("HashedString", false);
+                if (s_tHashedString != null) s_fHsHash = s_tHashedString.GetField("hash", ALL);
+                if (s_tTag == null) s_tTag = s_asmFp.GetType("Tag", false);
+                if (s_tTag != null)
+                {
+                    if (s_cTagStr == null) s_cTagStr = s_tTag.GetConstructor(ALL, null, new Type[] { typeof(string) }, null);
+                    if (s_pTagName == null) s_pTagName = s_tTag.GetProperty("Name", ALL);
+                }
+                if (s_tAssets == null) s_tAssets = s_asmCs.GetType("Assets", false);
+                if (s_tAssets != null && s_tTag != null && s_mAssetsGetPrefab == null)
+                    s_mAssetsGetPrefab = s_tAssets.GetMethod("GetPrefab", ALL, null, new Type[] { s_tTag }, null);
+
+                s_tImmigrantScreen = s_asmCs.GetType("ImmigrantScreen", false);
+                if (s_tImmigrantScreen != null)
+                    s_fImmigrantScreenInst = s_tImmigrantScreen.GetField("instance", ALL);
+
+                s_tCharSelCtrl = s_asmCs.GetType("CharacterSelectionController", false);
+                if (s_tCharSelCtrl != null)
+                {
+                    s_fCscContainers = FindFieldChain(s_tCharSelCtrl, "containers");
+                    s_pCscIsStarter = s_tCharSelCtrl.GetProperty("IsStarterMinion", ALL);
+                }
+                if (s_fCscContainers == null && s_tImmigrantScreen != null)
+                    s_fCscContainers = FindFieldChain(s_tImmigrantScreen, "containers");
+
+                s_tKScreen = s_asmFp.GetType("KScreen", false);
+                if (s_tKScreen != null)
+                    s_mKScreenIsActive = s_tKScreen.GetMethod("IsActive", ALL, null, Type.EmptyTypes, null);
+
+                s_tCharContainer = s_asmCs.GetType("CharacterContainer", false);
+                s_tMinionStartingStats = s_asmCs.GetType("MinionStartingStats", false);
+                if (s_tCharContainer != null)
+                {
+                    s_fCharStats = s_tCharContainer.GetField("stats", ALL);
+                    if (s_tMinionStartingStats != null)
+                        s_mCharSetMinion = s_tCharContainer.GetMethod("SetMinion", ALL, null, new Type[] { s_tMinionStartingStats }, null);
+                }
+                if (s_tMinionStartingStats != null)
+                {
+                    s_fMssName = s_tMinionStartingStats.GetField("Name", ALL);
+                    s_fMssPersonality = s_tMinionStartingStats.GetField("personality", ALL);
+                    s_fMssTraits = s_tMinionStartingStats.GetField("Traits", ALL);
+                    s_fMssStressTrait = s_tMinionStartingStats.GetField("stressTrait", ALL);
+                    s_fMssJoyTrait = s_tMinionStartingStats.GetField("joyTrait", ALL);
+                    s_fMssStartingLevels = s_tMinionStartingStats.GetField("StartingLevels", ALL);
+                    s_fMssSkillAptitudes = s_tMinionStartingStats.GetField("skillAptitudes", ALL);
+                    s_fMssIsValid = s_tMinionStartingStats.GetField("IsValid", ALL);
+                    if (s_tTag != null)
+                        s_cMinionStats5 = s_tMinionStartingStats.GetConstructor(ALL, null,
+                            new Type[] { s_tTag, typeof(bool), typeof(string), typeof(string), typeof(bool) }, null);
+                }
+
+                Type tPers = s_asmCs.GetType("Personality", false);
+                if (tPers != null) s_fPersonalityModel = tPers.GetField("model", ALL);
+
+                s_tCareContainer = s_asmCs.GetType("CarePackageContainer", false);
+                if (s_tCareContainer != null)
+                {
+                    s_fCareInfo = s_tCareContainer.GetField("info", ALL);
+                    s_mCareReshuffle = s_tCareContainer.GetMethod("Reshuffle", ALL, null, new Type[] { typeof(bool) }, null);
+                }
+                s_tCarePkgInfo = s_asmCs.GetType("CarePackageInfo", false);
+                if (s_tCarePkgInfo != null)
+                {
+                    s_fCareInfoId = s_tCarePkgInfo.GetField("id", ALL);
+                    s_fCareInfoQty = s_tCarePkgInfo.GetField("quantity", ALL);
+                }
+
+                s_tMinionConfig = s_asmCs.GetType("MinionConfig", false);
+                if (s_tMinionConfig != null) s_fMinionCfgModel = s_tMinionConfig.GetField("MODEL", ALL);
+                s_tBionicMinionConfig = s_asmCs.GetType("BionicMinionConfig", false);
+                if (s_tBionicMinionConfig != null)
+                {
+                    s_fBionicCfgModel = s_tBionicMinionConfig.GetField("MODEL", ALL);
+                    s_fBionicDefTraits = s_tBionicMinionConfig.GetField("DEFAULT_BIONIC_TRAITS", ALL);
+                }
+
+                if (s_tDb != null) s_fDbSkillGroups = s_tDb.GetField("SkillGroups", ALL);
+                Type tSg = s_asmCs.GetType("Database.SkillGroup", false);
+                if (tSg != null)
+                {
+                    s_fSgId = FindFieldChain(tSg, "Id");
+                    s_fSgName = FindFieldChain(tSg, "Name");
+                    s_fSgIdHash = FindFieldChain(tSg, "IdHash");
+                    s_fSgAllowApt = tSg.GetField("allowAsAptitude", ALL);
+                }
+
+                s_tMinionResume = s_asmCs.GetType("MinionResume", false);
+                if (s_tMinionResume != null)
+                {
+                    s_fMrAptBySg = s_tMinionResume.GetField("AptitudeBySkillGroup", ALL);
+                    if (s_tHashedString != null)
+                        s_mMrSetAptitude = s_tMinionResume.GetMethod("SetAptitude", ALL, null,
+                            new Type[] { s_tHashedString, typeof(float) }, null);
+                }
+
+                if (s_tDlcManager == null) s_tDlcManager = s_asmFp.GetType("DlcManager", false);
+                if (s_tDlcManager != null)
+                {
+                    s_fDlc3Id = s_tDlcManager.GetField("DLC3_ID", ALL);
+                    s_mDlcIsContentActive = s_tDlcManager.GetMethod("IsContentActive", ALL, null, new Type[] { typeof(string) }, null);
+                }
+                if (s_tGame != null)
+                    s_mGameIsDlcActive = s_tGame.GetMethod("IsDlcActiveForCurrentSave", ALL, null, new Type[] { typeof(string) }, null);
+
+                if (s_tImmigration != null)
+                {
+                    s_fImmigAvail = s_tImmigration.GetField("bImmigrantAvailable", ALL);
+                    s_pImmigAvail = s_tImmigration.GetProperty("ImmigrantsAvailable", ALL);
+                    s_mImmigAvail = s_tImmigration.GetMethod("get_ImmigrantsAvailable", ALL, null, Type.EmptyTypes, null);
+                }
+
+                InitLogisticsReflection();
+                InitOverlayReflection();
+
                 s_inSaveResolved = true;
                 return true;
             }
@@ -3234,13 +4298,794 @@ namespace ONIPreviewHelper
             }
         }
 
-        static IList GetLiveMinions()
+        static IList GetComponentItems(FieldInfo field)
         {
-            if (s_fCompLiveMinions == null) return null;
-            object compList = s_fCompLiveMinions.GetValue(null);
+            if (field == null) return null;
+            object compList = field.GetValue(null);
             if (compList == null) return null;
             PropertyInfo pItems = compList.GetType().GetProperty("Items", ALL);
             return pItems != null ? (pItems.GetValue(compList, null) as IList) : null;
+        }
+
+        static IList GetLiveMinions()
+        {
+            return GetComponentItems(s_fCompLiveMinions);
+        }
+
+        static object GetUnityComponent(object compOrGo, Type compType)
+        {
+            if (!IsUnityAlive(compOrGo) || compType == null) return null;
+            try
+            {
+                if (s_tGameObject != null && s_tGameObject.IsInstanceOfType(compOrGo))
+                    return s_mGoGetComp != null ? s_mGoGetComp.Invoke(compOrGo, new object[] { compType }) : null;
+                if (s_tComponent != null && s_tComponent.IsInstanceOfType(compOrGo))
+                    return s_mGetComponent != null ? s_mGetComponent.Invoke(compOrGo, new object[] { compType }) : null;
+            }
+            catch { }
+            return null;
+        }
+
+        static string ReadPrefabName(object obj)
+        {
+            if (!IsUnityAlive(obj) || s_tKPrefabId == null) return "";
+            try
+            {
+                object kpid = GetUnityComponent(obj, s_tKPrefabId);
+                if (!IsUnityAlive(kpid) || s_fPrefabTag == null) return "";
+                object tag = s_fPrefabTag.GetValue(kpid);
+                if (tag == null || s_pTagName == null) return "";
+                return s_pTagName.GetValue(tag, null) as string ?? "";
+            }
+            catch { return ""; }
+        }
+
+        static string CmdAchievementState()
+        {
+            bool debug = false, sandbox = false;
+            object game = GetGameInstance();
+            if (game != null && s_fGameDebugWasUsed != null)
+            {
+                try { debug = (bool)s_fGameDebugWasUsed.GetValue(game); } catch { }
+            }
+            if (s_fSaveGameInstance != null && s_fSaveSandboxEnabled != null)
+            {
+                try
+                {
+                    object saveGame = s_fSaveGameInstance.GetValue(null);
+                    if (saveGame != null) sandbox = (bool)s_fSaveSandboxEnabled.GetValue(saveGame);
+                }
+                catch { }
+            }
+            return string.Format(CultureInfo.InvariantCulture, "OK debug:{0} sandbox:{1}", debug ? 1 : 0, sandbox ? 1 : 0);
+        }
+
+        sealed class DiagWorldAcc
+        {
+            public int WorldId;
+            public string Name;
+            public int Loose;
+            public int Critters;
+            public int Dupes;
+            public int Conduits;
+            public int DensestCell = -1;
+            public int DensestCount;
+            public Dictionary<int, int> CellCounts = new Dictionary<int, int>();
+        }
+
+        sealed class DiagDebrisAcc
+        {
+            public string PrefabId;
+            public string DisplayName;
+            public int Count;
+            public float TotalKg;
+        }
+
+        static int ReadObjCell(object obj, int gridW, int gridC)
+        {
+            if (obj == null) return -1;
+            try
+            {
+                if (s_tPickupable != null && s_tPickupable.IsInstanceOfType(obj) && s_pPickupCachedCell != null)
+                {
+                    int cc = Convert.ToInt32(s_pPickupCachedCell.GetValue(obj, null));
+                    if (cc >= 0 && cc < gridC) return cc;
+                }
+                if (s_pCompTransform != null && s_mTrGetPos != null && s_mGridPosToCell != null)
+                {
+                    object tr = s_pCompTransform.GetValue(obj, null);
+                    object pos = tr != null ? s_mTrGetPos.Invoke(tr, null) : null;
+                    if (pos != null)
+                    {
+                        int c = (int)s_mGridPosToCell.Invoke(null, new object[] { pos });
+                        if (c >= 0 && c < gridC) return c;
+                    }
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        static int ReadObjWorldId(object obj, byte[] worldIdx, int gridW, int gridC)
+        {
+            if (obj == null) return -1;
+            if (s_mGetMyWorldId != null)
+            {
+                try
+                {
+                    int w = (int)s_mGetMyWorldId.Invoke(null, new object[] { obj });
+                    if (w >= 0 && w < 255) return w;
+                }
+                catch { }
+            }
+            if (worldIdx != null)
+            {
+                int c = ReadObjCell(obj, gridW, gridC);
+                if (c >= 0 && c < worldIdx.Length && worldIdx[c] != 255) return worldIdx[c];
+            }
+            return -1;
+        }
+
+        static string ReadEntityFriendlyName(object obj, string fallbackId)
+        {
+            try
+            {
+                if (s_tKSelectable != null && s_mGetComponent != null && s_mKSelectGetName != null)
+                {
+                    object ks = s_mGetComponent.Invoke(obj, new object[] { s_tKSelectable });
+                    if (ks != null)
+                    {
+                        string kn = CleanRichText(s_mKSelectGetName.Invoke(ks, null) as string);
+                        if (!string.IsNullOrEmpty(kn) && !string.Equals(kn, fallbackId, StringComparison.OrdinalIgnoreCase))
+                            return kn.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                    }
+                }
+            }
+            catch { }
+            return string.IsNullOrEmpty(fallbackId) ? "未知物品" : fallbackId.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        }
+
+        static string CmdDiagnostics()
+        {
+            int loose = 0, pickupTotal = 0, critters = 0, flyingCritters = 0, jetpacks = 0, dupes = 0;
+            int gridW = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
+            int gridC = s_fGridC != null ? (int)s_fGridC.GetValue(null) : 0;
+            byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+
+            Dictionary<int, DiagWorldAcc> worldsById = new Dictionary<int, DiagWorldAcc>();
+            if (s_fClusterMgrInst != null && s_pClusterWorldContainers != null)
+            {
+                try
+                {
+                    object cm = s_fClusterMgrInst.GetValue(null);
+                    IList wcs = cm != null ? (s_pClusterWorldContainers.GetValue(cm, null) as IList) : null;
+                    if (wcs != null)
+                    {
+                        for (int i = 0; i < wcs.Count; i++)
+                        {
+                            object wc = wcs[i];
+                            if (wc == null) continue;
+                            bool isInterior = false;
+                            if (s_pWorldIsModuleInterior != null)
+                            {
+                                try { isInterior = (bool)s_pWorldIsModuleInterior.GetValue(wc, null); } catch { }
+                            }
+                            if (isInterior) continue;
+                            int wid = s_fWorldId != null ? (int)s_fWorldId.GetValue(wc) : i;
+                            int ox, oy;
+                            string wn = GetWorldDisplayNameSafe(wid, out ox, out oy);
+                            worldsById[wid] = new DiagWorldAcc { WorldId = wid, Name = wn };
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            Dictionary<string, DiagDebrisAcc> debrisByType = new Dictionary<string, DiagDebrisAcc>(StringComparer.OrdinalIgnoreCase);
+
+            IList pickups = GetComponentItems(s_fCompPickupables);
+            if (pickups != null)
+            {
+                for (int i = 0; i < pickups.Count; i++)
+                {
+                    object p = pickups[i];
+                    if (p == null) continue;
+                    pickupTotal++;
+                    bool stored = false, absorbed = false;
+                    if (s_pPickupStorage != null) stored = s_pPickupStorage.GetValue(p, null) != null;
+                    if (s_pPickupWasAbsorbed != null)
+                    {
+                        try { absorbed = (bool)s_pPickupWasAbsorbed.GetValue(p, null); } catch { }
+                    }
+                    if (stored || absorbed) continue;
+
+                    loose++;
+                    int cell = ReadObjCell(p, gridW, gridC);
+                    int wid = (worldIdx != null && cell >= 0 && cell < worldIdx.Length && worldIdx[cell] != 255)
+                        ? (int)worldIdx[cell]
+                        : ReadObjWorldId(p, worldIdx, gridW, gridC);
+                    DiagWorldAcc wacc;
+                    if (wid >= 0 && worldsById.TryGetValue(wid, out wacc))
+                    {
+                        wacc.Loose++;
+                        if (cell >= 0)
+                        {
+                            int prev;
+                            wacc.CellCounts.TryGetValue(cell, out prev);
+                            int next = prev + 1;
+                            wacc.CellCounts[cell] = next;
+                            if (next > wacc.DensestCount)
+                            {
+                                wacc.DensestCount = next;
+                                wacc.DensestCell = cell;
+                            }
+                        }
+                    }
+
+                    string pid = ReadPrefabName(p);
+                    float massKg = 0f;
+                    try
+                    {
+                        if (s_pPickupPrimaryElem != null && s_pPeMass != null)
+                        {
+                            object pe = s_pPickupPrimaryElem.GetValue(p, null);
+                            if (pe != null) massKg = (float)s_pPeMass.GetValue(pe, null);
+                        }
+                    }
+                    catch { }
+
+                    string key = string.IsNullOrEmpty(pid) ? "unknown" : pid;
+                    DiagDebrisAcc dacc;
+                    if (!debrisByType.TryGetValue(key, out dacc))
+                    {
+                        dacc = new DiagDebrisAcc
+                        {
+                            PrefabId = key,
+                            DisplayName = ReadEntityFriendlyName(p, key)
+                        };
+                        debrisByType[key] = dacc;
+                    }
+                    dacc.Count++;
+                    dacc.TotalKg += Math.Max(0f, massKg);
+                }
+            }
+
+            IList brains = GetComponentItems(s_fCompBrains);
+            if (brains != null)
+            {
+                for (int i = 0; i < brains.Count; i++)
+                {
+                    object b = brains[i];
+                    if (b == null) continue;
+                    string prefab = ReadPrefabName(b).ToLowerInvariant();
+                    if (prefab.Contains("minion") || prefab.Contains("robot")) continue;
+                    critters++;
+                    if (prefab.Contains("moo") || prefab.Contains("puft") || prefab.Contains("bee") || prefab.Contains("lightbug"))
+                        flyingCritters++;
+                    int wid = ReadObjWorldId(b, worldIdx, gridW, gridC);
+                    DiagWorldAcc wacc;
+                    if (wid >= 0 && worldsById.TryGetValue(wid, out wacc)) wacc.Critters++;
+                }
+            }
+
+            IList minions = GetLiveMinions();
+            if (minions != null)
+            {
+                dupes = minions.Count;
+                for (int i = 0; i < minions.Count; i++)
+                {
+                    int wid = ReadObjWorldId(minions[i], worldIdx, gridW, gridC);
+                    DiagWorldAcc wacc;
+                    if (wid >= 0 && worldsById.TryGetValue(wid, out wacc)) wacc.Dupes++;
+                }
+            }
+
+            IList assignables = GetComponentItems(s_fCompAssignableItems);
+            if (assignables != null)
+            {
+                for (int i = 0; i < assignables.Count; i++)
+                {
+                    string prefab = ReadPrefabName(assignables[i]).ToLowerInvariant();
+                    if (prefab.Contains("jet_suit") || prefab.Contains("jetsuit") || prefab.Contains("jetpack"))
+                        jetpacks++;
+                }
+            }
+
+            int conduits = 0;
+            object game = GetGameInstance();
+            if (game != null)
+            {
+                FieldInfo[] flowFields = new FieldInfo[] { s_fLiquidConduitFlow, s_fGasConduitFlow };
+                for (int fi = 0; fi < flowFields.Length; fi++)
+                {
+                    if (flowFields[fi] == null) continue;
+                    object flow = flowFields[fi].GetValue(game);
+                    if (flow == null || s_fConduitSoaInfo == null) continue;
+                    object soa = s_fConduitSoaInfo.GetValue(flow);
+                    if (soa == null) continue;
+                    if (s_pSoaNumEntries != null)
+                        conduits += Convert.ToInt32(s_pSoaNumEntries.GetValue(soa, null));
+                    if (s_fSoaCells != null && worldIdx != null)
+                    {
+                        IList cList = s_fSoaCells.GetValue(soa) as IList;
+                        if (cList != null)
+                        {
+                            for (int ci = 0; ci < cList.Count; ci++)
+                            {
+                                int cc = (int)cList[ci];
+                                if (cc >= 0 && cc < worldIdx.Length && worldIdx[cc] != 255)
+                                {
+                                    DiagWorldAcc wacc;
+                                    if (worldsById.TryGetValue(worldIdx[cc], out wacc)) wacc.Conduits++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            float mixRatio = SampleMixingRatio();
+            StringBuilder sb = new StringBuilder(1024);
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "OK diag loose:{0} pickups:{1} critters:{2} flying:{3} jetpacks:{4} dupes:{5} conduits:{6} worlds:{7} mix:{8:0.####}",
+                loose, pickupTotal, critters, flyingCritters, jetpacks, dupes, conduits, worldsById.Count, mixRatio);
+
+            List<DiagWorldAcc> wList = new List<DiagWorldAcc>(worldsById.Values);
+            wList.Sort((a, b) => b.Loose.CompareTo(a.Loose));
+            for (int i = 0; i < wList.Count; i++)
+            {
+                DiagWorldAcc w = wList[i];
+                sb.AppendFormat(CultureInfo.InvariantCulture,
+                    "\nWORLD\t{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}",
+                    w.WorldId, w.Name, w.Loose, w.Critters, w.Dupes, w.Conduits, w.DensestCell, w.DensestCount);
+            }
+
+            List<DiagDebrisAcc> dList = new List<DiagDebrisAcc>(debrisByType.Values);
+            dList.Sort((a, b) => b.Count.CompareTo(a.Count));
+            int topCount = Math.Min(10, dList.Count);
+            for (int i = 0; i < topCount; i++)
+            {
+                DiagDebrisAcc d = dList[i];
+                sb.AppendFormat(CultureInfo.InvariantCulture,
+                    "\nDEBRIS\t{0}\t{1}\t{2}\t{3:0.##}",
+                    d.PrefabId, d.DisplayName, d.Count, d.TotalKg);
+            }
+            return sb.ToString();
+        }
+
+        static string CmdMergeDebris(string arg)
+        {
+            if (s_tPickupable == null || s_mPickupTryAbsorb == null || s_pPickupCachedCell == null ||
+                s_pPickupPrimaryElem == null || s_fPeElementId == null)
+                return "ERR no-pickup-api";
+
+            int filterWorld = -1;
+            if (!string.IsNullOrEmpty(arg)) int.TryParse(arg.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out filterWorld);
+            byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+            int gridW = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
+            int gridC = s_fGridC != null ? (int)s_fGridC.GetValue(null) : 0;
+
+            IList rawPickups = GetComponentItems(s_fCompPickupables);
+            if (rawPickups == null) return "OK merged:0 groups:0 remaining:0";
+
+            // Snapshot list first so TryAbsorb destroying items never invalidates iteration
+            List<object> snapshot = new List<object>(rawPickups.Count);
+            for (int i = 0; i < rawPickups.Count; i++)
+                if (rawPickups[i] != null) snapshot.Add(rawPickups[i]);
+
+            Dictionary<string, List<object>> buckets = new Dictionary<string, List<object>>(StringComparer.Ordinal);
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                object p = snapshot[i];
+                try
+                {
+                    if (s_pPickupStorage != null && s_pPickupStorage.GetValue(p, null) != null) continue;
+                    if (s_pPickupWasAbsorbed != null && (bool)s_pPickupWasAbsorbed.GetValue(p, null)) continue;
+                    if (s_fPickupAbsorbable != null && !(bool)s_fPickupAbsorbable.GetValue(p)) continue;
+                    if (s_pPickupPreventAbsorb != null && (bool)s_pPickupPreventAbsorb.GetValue(p, null)) continue;
+
+                    int cell = ReadObjCell(p, gridW, gridC);
+                    if (cell < 0 || cell >= gridC) continue;
+                    if (filterWorld >= 0 && (worldIdx == null || cell >= worldIdx.Length || worldIdx[cell] != filterWorld))
+                        continue;
+
+                    object pe = s_pPickupPrimaryElem.GetValue(p, null);
+                    if (pe == null) continue;
+                    int elemHash = Convert.ToInt32(s_fPeElementId.GetValue(pe));
+                    string pid = ReadPrefabName(p);
+                    if (string.IsNullOrEmpty(pid)) continue;
+
+                    string key = cell.ToString(CultureInfo.InvariantCulture) + "|" + pid + "|" + elemHash.ToString(CultureInfo.InvariantCulture);
+                    List<object> grp;
+                    if (!buckets.TryGetValue(key, out grp))
+                    {
+                        grp = new List<object>(4);
+                        buckets[key] = grp;
+                    }
+                    grp.Add(p);
+                }
+                catch { }
+            }
+
+            int removed = 0;
+            int groupsMerged = 0;
+            foreach (List<object> grp in buckets.Values)
+            {
+                if (grp.Count < 2) continue;
+                bool thisGroupMerged = false;
+                List<object> anchors = new List<object>(2);
+                anchors.Add(grp[0]);
+                for (int i = 1; i < grp.Count; i++)
+                {
+                    object cand = grp[i];
+                    bool absorbed = false;
+                    for (int a = 0; a < anchors.Count; a++)
+                    {
+                        try
+                        {
+                            object anchor = anchors[a];
+                            if (s_pPickupWasAbsorbed != null && (bool)s_pPickupWasAbsorbed.GetValue(anchor, null)) continue;
+                            bool ok = (bool)s_mPickupTryAbsorb.Invoke(anchor, new object[] { cand, true, false });
+                            if (ok)
+                            {
+                                absorbed = true;
+                                removed++;
+                                thisGroupMerged = true;
+                                break;
+                            }
+                        }
+                        catch { }
+                    }
+                    if (!absorbed) anchors.Add(cand);
+                }
+                if (thisGroupMerged) groupsMerged++;
+            }
+
+            int remaining = 0;
+            IList after = GetComponentItems(s_fCompPickupables);
+            if (after != null)
+            {
+                for (int i = 0; i < after.Count; i++)
+                {
+                    object p = after[i];
+                    if (p == null) continue;
+                    bool stored = s_pPickupStorage != null && s_pPickupStorage.GetValue(p, null) != null;
+                    bool abs = false;
+                    if (s_pPickupWasAbsorbed != null)
+                    {
+                        try { abs = (bool)s_pPickupWasAbsorbed.GetValue(p, null); } catch { }
+                    }
+                    if (!stored && !abs) remaining++;
+                }
+            }
+
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK merged:{0} groups:{1} remaining:{2}", removed, groupsMerged, remaining);
+        }
+
+        static string CmdFocusCell(string arg)
+        {
+            string[] a = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length < 2) return "ERR args";
+            int wid, cell;
+            if (!int.TryParse(a[0], out wid) || !int.TryParse(a[1], out cell)) return "ERR args";
+            if (!IsValidGameCell(cell)) return "ERR bad-cell";
+            if (s_fGridW == null || s_cVec3F3 == null || s_fCamCtrlInst == null || s_mCamSetTargetPos == null)
+                return "ERR no-camera";
+            int width = (int)s_fGridW.GetValue(null);
+            if (width <= 0) return "ERR grid";
+
+            try
+            {
+                if (wid >= 0 && s_fClusterMgrInst != null && s_mClusterSetActiveWorld != null)
+                {
+                    object cm = s_fClusterMgrInst.GetValue(null);
+                    if (cm != null) s_mClusterSetActiveWorld.Invoke(cm, new object[] { wid });
+                }
+            }
+            catch { }
+
+            object cam = s_fCamCtrlInst.GetValue(null);
+            if (cam == null) return "ERR no-camera";
+            object pos = s_cVec3F3.Invoke(new object[] { (cell % width) + 0.5f, (cell / width) + 0.5f, 0f });
+            s_mCamSetTargetPos.Invoke(cam, new object[] { pos, 10f, true });
+            return "OK focus:" + cell;
+        }
+
+        static string CmdFocusXY(string arg)
+        {
+            string[] a = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length < 3) return "ERR args";
+            int wid, lx, ly;
+            if (!int.TryParse(a[0], out wid) || !int.TryParse(a[1], out lx) || !int.TryParse(a[2], out ly))
+                return "ERR args";
+            if (s_fGridW == null) return "ERR grid";
+            int width = (int)s_fGridW.GetValue(null);
+            if (width <= 0) return "ERR grid";
+            int ox = 0, oy = 0;
+            if (wid >= 0) GetWorldDisplayNameSafe(wid, out ox, out oy);
+            int gx = ox + lx;
+            int gy = oy + ly;
+            if (gx < 0 || gy < 0 || gx >= width) return "ERR bad-cell";
+            int cell = gy * width + gx;
+            return CmdFocusCell(string.Format(CultureInfo.InvariantCulture, "{0} {1}", wid, cell));
+        }
+
+        // ==================== 固定镜头偏移（FixedCameraPan，主线程每帧幂等校准） ====================
+
+        static object CamInstance()
+        {
+            if (s_fCamCtrlInst == null) return null;
+            try { return s_fCamCtrlInst.GetValue(null); } catch { return null; }
+        }
+
+        static float ReadCamZoom(object cam)
+        {
+            try
+            {
+                if (cam != null && s_pCamOrthoSize != null)
+                    return (float)s_pCamOrthoSize.GetValue(cam, null);
+            }
+            catch { }
+            return 10f;
+        }
+
+        static bool ReadCamTarget(object cam, out float x, out float y)
+        {
+            x = 0f;
+            y = 0f;
+            try
+            {
+                if (cam == null || s_pCamTargetPos == null || s_fVec3X == null || s_fVec3Y == null) return false;
+                object v = s_pCamTargetPos.GetValue(cam, null);
+                if (v == null) return false;
+                x = (float)s_fVec3X.GetValue(v);
+                y = (float)s_fVec3Y.GetValue(v);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // 相机真实中心：优先读 baseCamera.transform.position（跟随目标时 targetPos 可能是旧值），失败回退 targetPos
+        static bool ReadCamCenter(object cam, out float x, out float y)
+        {
+            x = 0f;
+            y = 0f;
+            try
+            {
+                if (cam != null && s_fCamBaseCamera != null && s_pCompTransform != null && s_mTrGetPos != null &&
+                    s_fVec3X != null && s_fVec3Y != null)
+                {
+                    object camComp = s_fCamBaseCamera.GetValue(cam);
+                    if (camComp != null)
+                    {
+                        object tr = s_pCompTransform.GetValue(camComp, null);
+                        object pos = tr != null ? s_mTrGetPos.Invoke(tr, null) : null;
+                        if (pos != null)
+                        {
+                            x = (float)s_fVec3X.GetValue(pos);
+                            y = (float)s_fVec3Y.GetValue(pos);
+                            // (0,0) 通常是相机尚未初始化；回退到 targetPos，避免把镜头锚到世界原点
+                            if (Math.Abs(x) > 0.0001f || Math.Abs(y) > 0.0001f) return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return ReadCamTarget(cam, out x, out y);
+        }
+
+        static int ReadActiveWorldId()
+        {
+            try
+            {
+                if (s_pClusterActiveWorldId == null || s_fClusterMgrInst == null) return -1;
+                object cm = s_fClusterMgrInst.GetValue(null);
+                if (cm == null) return -1;
+                return (int)s_pClusterActiveWorldId.GetValue(cm, null);
+            }
+            catch { return -1; }
+        }
+
+        // 目标格必须落在当前星球内，避免 SetTargetPos 内部触发 ActiveWorldStarWipe 跨星球过场
+        static bool ResolveActiveCell(float x, float y, out int cell)
+        {
+            cell = -1;
+            try
+            {
+                if (s_cVec3F3 == null || s_mGridPosToCell == null) return false;
+                object pos = s_cVec3F3.Invoke(new object[] { x, y, -100f });
+                cell = (int)s_mGridPosToCell.Invoke(null, new object[] { pos });
+                if (s_mGridIsValidCell != null && !(bool)s_mGridIsValidCell.Invoke(null, new object[] { cell })) return false;
+                int active = ReadActiveWorldId();
+                if (active < 0) return false;
+                byte[] wid = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+                if (wid == null || cell < 0 || cell >= wid.Length) return false;
+                return wid[cell] == (byte)active;
+            }
+            catch { return false; }
+        }
+
+        // 锚点取镜头目标位置；切星球（activeWorldId 变化）时重新锚定，避免把镜头拉回旧星球
+        static string ApplyCamOffsetTick()
+        {
+            if (!s_camOffEnabled) return null;
+            object cam = CamInstance();
+            if (cam == null || s_mCamSetTargetPos == null || s_cVec3F3 == null)
+            {
+                s_camOffEnabled = false;
+                s_camAnchorValid = false;
+                s_camMode = "off";
+                return "ERR no-camera";
+            }
+            int world = ReadActiveWorldId();
+            if (!s_camAnchorValid || (world >= 0 && s_camAnchorWorld >= 0 && world != s_camAnchorWorld))
+            {
+                float tx, ty;
+                if (ReadCamCenter(cam, out tx, out ty))
+                {
+                    s_camAnchorX = tx;
+                    s_camAnchorY = ty;
+                    s_camAnchorValid = true;
+                }
+                s_camAnchorWorld = world;
+            }
+            if (!s_camAnchorValid) return "ERR no-camera";
+
+            float px = s_camAnchorX + s_camOffDx;
+            float py = s_camAnchorY + s_camOffDy;
+            int cell;
+            if (!ResolveActiveCell(px, py, out cell))
+            {
+                // 过场动画/星球切换的过渡帧：静默跳过，等镜头目标位置稳定
+                s_camErrStreak++;
+                return null;
+            }
+            float zoom = ReadCamZoom(cam);
+            object target = s_cVec3F3.Invoke(new object[] { px, py, -100f });
+            // animate 传 false：避免每帧播放镜头音效（该参数只控制音效/过场分支，平滑仍由 NormalCamUpdate 负责）
+            s_mCamSetTargetPos.Invoke(cam, new object[] { target, zoom, false });
+            s_camErrStreak = 0;
+            s_camMode = "anchor";
+            return null;
+        }
+
+        // 由 bridge.cpp 的 game_update_hook 每帧调用（仅开启时）；连续失败自动关闭
+        public static void TickCameraOffset()
+        {
+            if (!s_camOffEnabled) return;
+            try
+            {
+                ApplyCamOffsetTick();
+            }
+            catch
+            {
+                s_camErrStreak += 3;
+            }
+            if (s_camErrStreak > 240)
+            {
+                s_camOffEnabled = false;
+                s_camAnchorValid = false;
+                s_camMode = "off";
+            }
+        }
+
+        // CAMOFFSET <dx> <dy> [1]：dx/dy 为格数；两个都接近 0 时关闭；第三参传 1 可强制开启（锁在当前位置）
+        static string CmdCamOffset(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (ps.Length < 2) return "ERR args";
+            float dx, dy;
+            if (!float.TryParse(ps[0], NumberStyles.Float, CultureInfo.InvariantCulture, out dx) ||
+                !float.TryParse(ps[1], NumberStyles.Float, CultureInfo.InvariantCulture, out dy))
+                return "ERR bad-num";
+            if (dx < -64f) dx = -64f;
+            else if (dx > 64f) dx = 64f;
+            if (dy < -64f) dy = -64f;
+            else if (dy > 64f) dy = 64f;
+            bool force = ps.Length >= 3 && ps[2] == "1";
+
+            object cam = CamInstance();
+            if (cam == null)
+            {
+                ResetCameraOffset();
+                return "ERR no-camera";
+            }
+
+            bool enable = force || Math.Abs(dx) > 0.0005f || Math.Abs(dy) > 0.0005f;
+            bool wasEnabled = s_camOffEnabled;
+            s_camOffDx = dx;
+            s_camOffDy = dy;
+            s_camErrStreak = 0;
+            s_camOffEnabled = enable;
+            s_camMode = enable ? "anchor" : "off";
+            if (!enable)
+            {
+                s_camAnchorValid = false;
+                s_camAnchorWorld = -1;
+                return "OK enabled:0|dx:0|dy:0|mode:off";
+            }
+
+            // 只在「关闭→开启」时重新锚定；已开启时调整偏移不重锚，避免锚点随上次偏移累积漂移
+            if (!wasEnabled || !s_camAnchorValid)
+            {
+                float ax, ay;
+                if (!ReadCamCenter(cam, out ax, out ay))
+                {
+                    ResetCameraOffset();
+                    return "ERR no-camera";
+                }
+                s_camAnchorX = ax;
+                s_camAnchorY = ay;
+                s_camAnchorValid = true;
+                s_camAnchorWorld = ReadActiveWorldId();
+            }
+            string applyErr = ApplyCamOffsetTick();
+            if (applyErr != null)
+            {
+                ResetCameraOffset();
+                return applyErr;
+            }
+            return string.Format(CultureInfo.InvariantCulture, "OK enabled:1|dx:{0:0.###}|dy:{1:0.###}|mode:{2}", dx, dy, s_camMode);
+        }
+
+        static string CmdCamStatus()
+        {
+            object cam = CamInstance();
+            if (cam == null) return "ERR no-camera";
+            float tx, ty;
+            bool hasPos = ReadCamCenter(cam, out tx, out ty);
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK enabled:{0}|dx:{1:0.###}|dy:{2:0.###}|mode:{3}|zoom:{4:0.###}|world:{5}|anchor:{6:0.##},{7:0.##}|pos:{8:0.##},{9:0.##}|errors:{10}",
+                s_camOffEnabled ? 1 : 0, s_camOffDx, s_camOffDy, s_camMode, ReadCamZoom(cam), ReadActiveWorldId(),
+                s_camAnchorX, s_camAnchorY, hasPos ? tx : 0f, hasPos ? ty : 0f, s_camErrStreak);
+        }
+
+        // 关闭偏移并恢复默认跟随（CLEANUP / 换档 / 断线时调用）
+        static void ResetCameraOffset()
+        {
+            s_camOffEnabled = false;
+            s_camOffDx = 0f;
+            s_camOffDy = 0f;
+            s_camAnchorValid = false;
+            s_camAnchorWorld = -1;
+            s_camErrStreak = 0;
+            s_camMode = "off";
+        }
+
+        static float SampleMixingRatio()
+        {
+            if (s_fGridW == null || s_fGridC == null || s_fGridElemIdx == null || s_mGridGetElemIdx == null || s_fElements == null)
+                return 0f;
+            int width = (int)s_fGridW.GetValue(null);
+            int count = (int)s_fGridC.GetValue(null);
+            object idxer = s_fGridElemIdx.GetValue(null);
+            IList elems = s_fElements.GetValue(null) as IList;
+            if (width <= 0 || count <= 0 || idxer == null || elems == null || elems.Count == 0) return 0f;
+            FieldInfo fState = elems[0].GetType().GetField("state", ALL);
+            int[] states = new int[elems.Count];
+            for (int i = 0; i < elems.Count; i++) states[i] = Convert.ToInt32(fState.GetValue(elems[i])) & 3;
+            int stride = Math.Max(1, count / 20000);
+            long edges = 0, mixed = 0;
+            for (int c = 0; c < count; c += stride)
+            {
+                int x = c % width, y = c / width;
+                ushort idx = (ushort)s_mGridGetElemIdx.Invoke(idxer, new object[] { c });
+                if (idx >= states.Length || states[idx] == 3) continue;
+                int[] neighbors = new int[2];
+                neighbors[0] = x + 1 < width ? c + 1 : -1;
+                neighbors[1] = y + 1 < count / width ? c + width : -1;
+                for (int n = 0; n < 2; n++)
+                {
+                    int nc = neighbors[n];
+                    if (nc < 0 || nc >= count) continue;
+                    ushort ni = (ushort)s_mGridGetElemIdx.Invoke(idxer, new object[] { nc });
+                    if (ni >= states.Length || states[ni] == 3) continue;
+                    edges++;
+                    if (ni != idx) mixed++;
+                }
+            }
+            return edges > 0 ? mixed / (float)edges : 0f;
         }
 
         static void SetAmountMaxOrZero(object amounts, string id, bool toMax)
@@ -3255,10 +5100,13 @@ namespace ONIPreviewHelper
 
         public static void TickMainThread(int mask)
         {
-            if (mask == 0) return;
             try
             {
                 if (!InitInSaveReflection()) return;
+                if ((mask & 256) != 0) CmdPrintPod("0");
+                if ((mask & 512) != 0) TickNoManualDelivery();
+                if ((mask & 1024) != 0) TickEfficientSupply();
+                if ((mask & ~(256 | 512 | 1024)) == 0) return;
                 IList minions = GetLiveMinions();
                 if (minions == null) return;
 
@@ -3328,6 +5176,8 @@ namespace ONIPreviewHelper
                     return CmdGeyserType(arg);
                 if (string.Equals(verb, "GEYSERFOCUS", StringComparison.OrdinalIgnoreCase))
                     return CmdGeyserFocus(arg);
+                if (string.Equals(verb, "GEYSERTRACK", StringComparison.OrdinalIgnoreCase))
+                    return CmdGeyserTrack(arg);
                 if (string.Equals(verb, "WORKSPEED", StringComparison.OrdinalIgnoreCase))
                     return CmdWorkSpeed(arg);
                 if (string.Equals(verb, "SURVIVAL_NOW", StringComparison.OrdinalIgnoreCase))
@@ -3335,10 +5185,32 @@ namespace ONIPreviewHelper
                     TickMainThread(31);
                     return "OK survival_now";
                 }
+                if (string.Equals(verb, "PRINTPOD", StringComparison.OrdinalIgnoreCase))
+                    return CmdPrintPod(arg);
                 if (string.Equals(verb, "DUPELIST", StringComparison.OrdinalIgnoreCase))
                     return CmdDupeList();
                 if (string.Equals(verb, "TRAITCATALOG", StringComparison.OrdinalIgnoreCase))
                     return CmdTraitCatalog();
+                if (string.Equals(verb, "SKILLGROUPS", StringComparison.OrdinalIgnoreCase))
+                    return CmdSkillGroups();
+                if (string.Equals(verb, "TRAITRULES", StringComparison.OrdinalIgnoreCase))
+                    return CmdTraitRules();
+                if (string.Equals(verb, "IMMIGRANT_STATE", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantState();
+                if (string.Equals(verb, "IMMIGRANT_REROLL_PREVIEW", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantRerollPreview(arg);
+                if (string.Equals(verb, "IMMIGRANT_COMMIT", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantCommit(arg);
+                if (string.Equals(verb, "IMMIGRANT_DISCARD", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantDiscard(arg);
+                if (string.Equals(verb, "IMMIGRANT_RESHUFFLE_PKG", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantReshufflePkg(arg);
+                if (string.Equals(verb, "IMMIGRANT_APPLY_PROFILE", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantApplyProfile(arg);
+                if (string.Equals(verb, "DUPPROFILE_APPLY_LIVE", StringComparison.OrdinalIgnoreCase))
+                    return CmdDupProfileApplyLive(arg);
+                if (string.Equals(verb, "IMMIGRANT_CLEAR_STAGED", StringComparison.OrdinalIgnoreCase))
+                    return CmdImmigrantClearStaged();
                 if (string.Equals(verb, "SETATTR", StringComparison.OrdinalIgnoreCase))
                     return CmdSetAttr(arg);
                 if (string.Equals(verb, "ADDTRAIT", StringComparison.OrdinalIgnoreCase))
@@ -3349,12 +5221,92 @@ namespace ONIPreviewHelper
                     return CmdCellTemp(arg);
                 if (string.Equals(verb, "CELLVAC", StringComparison.OrdinalIgnoreCase))
                     return CmdCellVac(arg);
+                if (string.Equals(verb, "CELLSPAWN", StringComparison.OrdinalIgnoreCase))
+                    return CmdCellSpawn(arg);
+                if (string.Equals(verb, "CELLSOLID", StringComparison.OrdinalIgnoreCase))
+                    return CmdCellSolid(arg);
+                if (string.Equals(verb, "CONDUITVAC", StringComparison.OrdinalIgnoreCase))
+                    return CmdConduitVac(arg);
+                if (string.Equals(verb, "CELLUNDO", StringComparison.OrdinalIgnoreCase))
+                    return CmdCellUndo();
+                if (string.Equals(verb, "UNDOSTATUS", StringComparison.OrdinalIgnoreCase))
+                {
+                    int uc = GetUndoCount();
+                    string uLbl = uc > 0 ? (s_undoStack[uc - 1].Label ?? "") : "";
+                    return "OK count:" + uc.ToString(CultureInfo.InvariantCulture) + "|" + uLbl;
+                }
+                if (string.Equals(verb, "UNDOCLEAR", StringComparison.OrdinalIgnoreCase))
+                {
+                    s_undoStack.Clear();
+                    return "OK count:0|";
+                }
+                if (string.Equals(verb, "DIAG", StringComparison.OrdinalIgnoreCase))
+                    return CmdDiagnostics();
+                if (string.Equals(verb, "MERGEDEBRIS", StringComparison.OrdinalIgnoreCase))
+                    return CmdMergeDebris(arg);
+                if (string.Equals(verb, "FOCUSCELL", StringComparison.OrdinalIgnoreCase))
+                    return CmdFocusCell(arg);
+                if (string.Equals(verb, "FOCUSXY", StringComparison.OrdinalIgnoreCase))
+                    return CmdFocusXY(arg);
+                if (string.Equals(verb, "CAMOFFSET", StringComparison.OrdinalIgnoreCase))
+                    return CmdCamOffset(arg);
+                if (string.Equals(verb, "CAMSTATUS", StringComparison.OrdinalIgnoreCase))
+                    return CmdCamStatus();
+                if (string.Equals(verb, "ACHIEVEMENTSTATE", StringComparison.OrdinalIgnoreCase))
+                    return CmdAchievementState();
                 if (string.Equals(verb, "POPFX", StringComparison.OrdinalIgnoreCase))
                     return CmdPopFx(arg);
                 if (string.Equals(verb, "SAVEPATH", StringComparison.OrdinalIgnoreCase))
                     return CmdSavePath();
+                if (string.Equals(verb, "LOGISTICS_BUILDINGS", StringComparison.OrdinalIgnoreCase))
+                    return CmdLogisticsBuildings();
+                if (string.Equals(verb, "NOMANUAL_SET", StringComparison.OrdinalIgnoreCase))
+                    return CmdNoManualSet(arg);
+                if (string.Equals(verb, "NOMANUAL_STATUS", StringComparison.OrdinalIgnoreCase))
+                    return CmdNoManualStatus();
+                if (string.Equals(verb, "NOMANUAL_CLEARLOG", StringComparison.OrdinalIgnoreCase))
+                {
+                    s_noManualEvents.Clear();
+                    return "OK cleared";
+                }
+                if (string.Equals(verb, "EFFSUPPLY_SET", StringComparison.OrdinalIgnoreCase))
+                    return CmdEffSupplySet(arg);
+                if (string.Equals(verb, "EFFSUPPLY_STATUS", StringComparison.OrdinalIgnoreCase))
+                    return CmdEffSupplyStatus();
+                if (string.Equals(verb, "EFFSUPPLY_CLEARLOG", StringComparison.OrdinalIgnoreCase))
+                {
+                    s_effEvents.Clear();
+                    return "OK cleared";
+                }
+                if (string.Equals(verb, "LOGISTICS_RESET", StringComparison.OrdinalIgnoreCase))
+                {
+                    RestoreNoManualDelivery();
+                    RestoreEfficientSupply();
+                    s_noManualEnabled = false;
+                    s_effSupplyEnabled = false;
+                    return "OK logistics_reset";
+                }
+                if (string.Equals(verb, "INFOCARD", StringComparison.OrdinalIgnoreCase))
+                    return CmdInfoCard();
+                if (string.Equals(verb, "GASSNAP", StringComparison.OrdinalIgnoreCase))
+                    return CmdGasSnap(arg);
+                if (string.Equals(verb, "MAPSNAP", StringComparison.OrdinalIgnoreCase))
+                    return CmdMapSnap(arg);
+                if (string.Equals(verb, "AUTOSNAP", StringComparison.OrdinalIgnoreCase))
+                    return CmdAutoSnap(arg);
                 if (string.Equals(verb, "CLEANUP", StringComparison.OrdinalIgnoreCase))
+                {
+                    s_undoStack.Clear();
+                    s_stagedImmigrants.Clear();
+                    s_stagedScreenHash = 0;
+                    s_wasImmigrantScreenOpen = false;
+                    RestoreNoManualDelivery();
+                    RestoreEfficientSupply();
+                    s_noManualEnabled = false;
+                    s_effSupplyEnabled = false;
+                    ResetCameraOffset();
                     return CmdWorkSpeed("0");
+                }
 
                 return "ERR unknown-cmd:" + verb;
             }
@@ -3364,6 +5316,32 @@ namespace ONIPreviewHelper
                 while (inner.InnerException != null) inner = inner.InnerException;
                 return "ERR exc:" + inner.Message;
             }
+        }
+
+        static string CmdPrintPod(string arg)
+        {
+            if (s_tImmigration == null) return "ERR no-immigration-type";
+            object inst = null;
+            if (s_fImmigrationInst != null && s_fImmigrationInst.IsStatic)
+                inst = s_fImmigrationInst.GetValue(null);
+            else if (s_pImmigrationInst != null && s_pImmigrationInst.GetGetMethod(true) != null && s_pImmigrationInst.GetGetMethod(true).IsStatic)
+                inst = s_pImmigrationInst.GetValue(null, null);
+            if (inst == null) return "ERR no-immigration-instance";
+            if (s_fTimeBeforeSpawn == null && s_pTimeBeforeSpawn == null)
+                return "ERR no-timeBeforeSpawn";
+
+            float oldValue = 0f;
+            if (s_fTimeBeforeSpawn != null)
+            {
+                oldValue = Convert.ToSingle(s_fTimeBeforeSpawn.GetValue(inst));
+                s_fTimeBeforeSpawn.SetValue(inst, 0f);
+            }
+            else
+            {
+                oldValue = Convert.ToSingle(s_pTimeBeforeSpawn.GetValue(inst, null));
+                s_pTimeBeforeSpawn.SetValue(inst, 0f, null);
+            }
+            return "OK printpod:" + oldValue.ToString("0.0", CultureInfo.InvariantCulture);
         }
 
         static string CmdStudyAll()
@@ -3869,7 +5847,7 @@ namespace ONIPreviewHelper
                 try { appFocused = (bool)s_pAppIsFocused.GetValue(null, null); } catch { }
             }
 
-
+            // 1. If game window currently has focus, live cursor inside ONI is authoritative.
             if (appFocused && s_fPcInst != null && s_mPcGetCursor != null && s_mGridPosToCell != null)
             {
                 object pc = s_fPcInst.GetValue(null);
@@ -3881,7 +5859,7 @@ namespace ONIPreviewHelper
                 }
             }
 
-
+            // 2. When clicking a button in ONI-Trainer (ONI unfocused), prefer the tile/object currently selected in-game!
             if (s_fSelectToolInst != null)
             {
                 try
@@ -3892,10 +5870,10 @@ namespace ONIPreviewHelper
                         object sel = s_fSelectSelected != null ? s_fSelectSelected.GetValue(st) : null;
                         if (sel != null)
                         {
-                            if (s_tCellSelObj != null && s_mGetComponent != null && s_fCsoSelectedCell != null)
+                            if (s_tCellSelObj != null && s_fCsoSelectedCell != null)
                             {
-                                object cso = s_mGetComponent.Invoke(sel, new object[] { s_tCellSelObj });
-                                if (cso != null)
+                                object cso = GetUnityComponent(sel, s_tCellSelObj);
+                                if (IsUnityAlive(cso))
                                 {
                                     int sc = (int)s_fCsoSelectedCell.GetValue(cso);
                                     if (IsValidGameCell(sc)) { cell = sc; s_lastTargetCell = sc; return true; }
@@ -3922,7 +5900,7 @@ namespace ONIPreviewHelper
                 catch { }
             }
 
-
+            // 3. Next, check CellSelectionObject.mouseCell (frozen automatically by ONI when window loses focus).
             if (s_tCellSelObj != null && s_fCsoMouseCell != null && s_mUnityFindObjects != null)
             {
                 try
@@ -3942,7 +5920,7 @@ namespace ONIPreviewHelper
                 catch { }
             }
 
-
+            // 4. Fallback to PlayerController.GetCursorPos or last valid cell.
             if (s_fPcInst != null && s_mPcGetCursor != null && s_mGridPosToCell != null)
             {
                 object pc = s_fPcInst.GetValue(null);
@@ -3955,6 +5933,386 @@ namespace ONIPreviewHelper
             }
             if (IsValidGameCell(s_lastTargetCell)) { cell = s_lastTargetCell; return true; }
             return false;
+        }
+
+        static bool TryCaptureCell(int cell, out CellUndoEntry entry)
+        {
+            entry = null;
+            if (!IsValidGameCell(cell) || s_fGridElemIdx == null || s_mGridGetElemIdx == null ||
+                s_fGridMass == null || s_mGridGetMass == null || s_fGridTemp == null || s_mGridGetTemp == null || s_fElements == null)
+                return false;
+            object idxerElem = s_fGridElemIdx.GetValue(null);
+            object idxerMass = s_fGridMass.GetValue(null);
+            object idxerTemp = s_fGridTemp.GetValue(null);
+            IList elems = s_fElements.GetValue(null) as IList;
+            if (idxerElem == null || idxerMass == null || idxerTemp == null || elems == null) return false;
+            object[] cellArg = new object[] { cell };
+            ushort idx = (ushort)s_mGridGetElemIdx.Invoke(idxerElem, cellArg);
+            if (idx >= elems.Count) return false;
+            object elem = elems[idx];
+            object idObj = elem.GetType().GetField("id", ALL).GetValue(elem);
+            if (idObj == null) return false;
+            entry = new CellUndoEntry
+            {
+                Cell = cell,
+                ElementHash = Convert.ToInt32(idObj),
+                Mass = (float)s_mGridGetMass.Invoke(idxerMass, cellArg),
+                Temperature = (float)s_mGridGetTemp.Invoke(idxerTemp, cellArg),
+                DiseaseIdx = 255,
+                DiseaseCount = 0
+            };
+            if (s_fGridDisIdx != null && s_mGridGetDisIdx != null)
+            {
+                object idxerDi = s_fGridDisIdx.GetValue(null);
+                if (idxerDi != null) entry.DiseaseIdx = (byte)s_mGridGetDisIdx.Invoke(idxerDi, cellArg);
+            }
+            if (s_fGridDisCnt != null && s_mGridGetDisCnt != null)
+            {
+                object idxerDc = s_fGridDisCnt.GetValue(null);
+                if (idxerDc != null) entry.DiseaseCount = (int)s_mGridGetDisCnt.Invoke(idxerDc, cellArg);
+            }
+            return true;
+        }
+
+        static object FindElementByHash(int hash)
+        {
+            if (s_fElements == null) return null;
+            IList elems = s_fElements.GetValue(null) as IList;
+            if (elems == null) return null;
+            for (int i = 0; i < elems.Count; i++)
+            {
+                object elem = elems[i];
+                if (elem == null) continue;
+                object idObj = elem.GetType().GetField("id", ALL).GetValue(elem);
+                if (idObj != null && Convert.ToInt32(idObj) == hash)
+                    return elem.GetType().GetField("id", ALL).GetValue(elem);
+            }
+            return null;
+        }
+
+        static void PushUndo(UndoBatch batch)
+        {
+            if (batch == null || (batch.Cells.Count == 0 && batch.Conduits.Count == 0)) return;
+            s_undoStack.Add(batch);
+            while (s_undoStack.Count > UNDO_LIMIT) s_undoStack.RemoveAt(0);
+        }
+
+        static int GetUndoCount()
+        {
+            return s_undoStack.Count;
+        }
+
+        static string CmdCellUndo()
+        {
+            if (s_undoStack.Count == 0) return "ERR empty-undo";
+            UndoBatch batch = s_undoStack[s_undoStack.Count - 1];
+            s_undoStack.RemoveAt(s_undoStack.Count - 1);
+            int cells = 0, conduits = 0, failed = 0;
+            for (int i = 0; i < batch.Conduits.Count; i++)
+            {
+                try
+                {
+                    ConduitUndoEntry e = batch.Conduits[i];
+                    s_mFlowSetContents.Invoke(e.Flow, new object[] { e.Conduit, e.Contents });
+                    conduits++;
+                }
+                catch { failed++; }
+            }
+            for (int i = 0; i < batch.Cells.Count; i++)
+            {
+                try
+                {
+                    CellUndoEntry e = batch.Cells[i];
+                    object elemId = FindElementByHash(e.ElementHash);
+                    if (elemId == null) { failed++; continue; }
+                    s_mSimReplaceElem.Invoke(null, new object[] { e.Cell, elemId, null, e.Mass, e.Temperature, e.DiseaseIdx, e.DiseaseCount, -1 });
+                    cells++;
+                }
+                catch { failed++; }
+            }
+            return string.Format(CultureInfo.InvariantCulture, "OK restored cells:{0} conduits:{1} failed:{2}", cells, conduits, failed);
+        }
+
+        static string CmdCellSpawn(string arg)
+        {
+            string[] a = arg.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length != 4) return "ERR args";
+            int cell, hash;
+            float mass, tempK;
+            if (!int.TryParse(a[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out cell) ||
+                !int.TryParse(a[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash) ||
+                !float.TryParse(a[2], NumberStyles.Float, CultureInfo.InvariantCulture, out mass) ||
+                !float.TryParse(a[3], NumberStyles.Float, CultureInfo.InvariantCulture, out tempK))
+                return "ERR args";
+            if (!IsValidGameCell(cell)) return "ERR bad-cell";
+            if (mass <= 0f) return "ERR mass";
+            if (tempK < 1.5f || tempK > 9999f) return "ERR temp";
+            object elemId = FindElementByHash(hash);
+            if (elemId == null) return "ERR unknown-element";
+            CellUndoEntry old;
+            if (!TryCaptureCell(cell, out old)) return "ERR grid";
+            if (s_fElements == null) return "ERR grid";
+            IList elems = s_fElements.GetValue(null) as IList;
+            if (elems == null) return "ERR grid";
+            object idxerElem = s_fGridElemIdx.GetValue(null);
+            if (idxerElem == null || s_mGridGetElemIdx == null) return "ERR grid";
+            ushort idx = (ushort)s_mGridGetElemIdx.Invoke(idxerElem, new object[] { cell });
+            if (idx >= elems.Count) return "ERR elem-idx";
+            int st = Convert.ToInt32(elems[idx].GetType().GetField("state", ALL).GetValue(elems[idx])) & 3;
+            if (st == 3) return "ERR solid";
+            s_mSimReplaceElem.Invoke(null, new object[] { cell, elemId, null, mass, tempK, (byte)255, 0, -1 });
+            UndoBatch batch = new UndoBatch { Label = "F8 单格刷资源" };
+            batch.Cells.Add(old);
+            PushUndo(batch);
+            return "OK spawned";
+        }
+
+        static bool HasObjectInLayer(int cell, object layer)
+        {
+            if (cell < 0 || layer == null || s_fGridObjects == null || s_mObjectLayerGetItem == null) return false;
+            try
+            {
+                object indexer = s_fGridObjects.GetValue(null);
+                if (indexer == null) return false;
+                object obj = s_mObjectLayerGetItem.Invoke(indexer, new object[] { cell, layer });
+                return obj != null;
+            }
+            catch { return false; }
+        }
+
+        static bool IsHardProtectedCell(int cell, int currentElementHash)
+        {
+            if (currentElementHash == 1838482828) return true; // Unobtanium / 中子质（永久保护）
+            if (HasObjectInLayer(cell, s_layerBuilding) || HasObjectInLayer(cell, s_layerFoundation) ||
+                HasObjectInLayer(cell, s_layerMinion) || HasObjectInLayer(cell, s_layerCritter) ||
+                HasObjectInLayer(cell, s_layerPlant)) return true;
+            int width = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
+            if (width > 0 && IsValidGameCell(cell - width) &&
+                (HasObjectInLayer(cell - width, s_layerMinion) || HasObjectInLayer(cell - width, s_layerCritter))) return true;
+            return false;
+        }
+
+        static string CmdCellSolid(string arg)
+        {
+            string[] a = arg.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length < 3 || a.Length > 4) return "ERR args";
+            int hash;
+            float mass, tempK;
+            bool force = a.Length == 4 && a[3] == "1";
+            if (!int.TryParse(a[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash) ||
+                !float.TryParse(a[1], NumberStyles.Float, CultureInfo.InvariantCulture, out mass) ||
+                !float.TryParse(a[2], NumberStyles.Float, CultureInfo.InvariantCulture, out tempK))
+                return "ERR args";
+            if (hash == 1838482828) return "ERR protected";
+            int cell;
+            if (!TryGetCursorCell(out cell)) return "ERR bad-cell";
+            if (mass <= 0f || tempK < 1.5f || tempK > 9999f) return "ERR args";
+            object elemId = FindElementByHash(hash);
+            if (elemId == null) return "ERR unknown-element";
+            if (s_fElements == null) return "ERR grid";
+            IList elems = s_fElements.GetValue(null) as IList;
+            if (elems == null) return "ERR grid";
+            object targetElem = null;
+            for (int i = 0; i < elems.Count; i++)
+            {
+                object e = elems[i];
+                if (e == null) continue;
+                object id = e.GetType().GetField("id", ALL).GetValue(e);
+                if (id != null && Convert.ToInt32(id) == hash) { targetElem = e; break; }
+            }
+            if (targetElem == null) return "ERR unknown-element";
+            int targetState = Convert.ToInt32(targetElem.GetType().GetField("state", ALL).GetValue(targetElem)) & 3;
+            if (targetState != 3) return "ERR target-not-solid";
+            CellUndoEntry old;
+            if (!TryCaptureCell(cell, out old)) return "ERR grid";
+            // Buildings, foundation tiles, critters, dupes, plants and Neutronium are ALWAYS protected.
+            if (IsHardProtectedCell(cell, old.ElementHash)) return "ERR protected";
+            object curElemObj = (old.ElementHash != 0) ? FindElementByHash(old.ElementHash) : null;
+            int oldState = 0;
+            object idxerElem = s_fGridElemIdx.GetValue(null);
+            if (idxerElem != null && s_mGridGetElemIdx != null)
+            {
+                ushort idx = (ushort)s_mGridGetElemIdx.Invoke(idxerElem, new object[] { cell });
+                if (idx < elems.Count)
+                    oldState = Convert.ToInt32(elems[idx].GetType().GetField("state", ALL).GetValue(elems[idx])) & 3;
+            }
+            if (!force && oldState == 3) return "ERR solid-exists";
+            s_mSimReplaceElem.Invoke(null, new object[] { cell, elemId, null, mass, tempK, (byte)255, 0, -1 });
+            UndoBatch batch = new UndoBatch { Label = "自然固体块写入" };
+            batch.Cells.Add(old);
+            PushUndo(batch);
+            return "OK solid-placed";
+        }
+
+        static object GetGameInstance()
+        {
+            if (s_tGame == null) return null;
+            if (s_pGameInstance != null && s_pGameInstance.GetGetMethod(true) != null && s_pGameInstance.GetGetMethod(true).IsStatic)
+                return s_pGameInstance.GetValue(null, null);
+            if (s_fGameInstance != null && s_fGameInstance.IsStatic) return s_fGameInstance.GetValue(null);
+            return null;
+        }
+
+        static string CmdConduitVac(string arg)
+        {
+            int center;
+            if (!TryGetCursorCell(out center)) return "ERR bad-cell";
+            if (s_tGame == null || s_tConduitFlow == null || s_tConduitContents == null ||
+                s_fConduitSoaInfo == null || s_mSoaGetConduit == null || s_mFlowGetContents == null ||
+                s_mFlowSetContents == null || s_mFlowHasConduit == null || s_fConduitContentsEmpty == null)
+                return "ERR no-conduit-api";
+            object game = GetGameInstance();
+            if (game == null) return "ERR no-game";
+            string mode = (arg ?? "").Trim().ToLowerInvariant();
+            if (mode.Length == 0) mode = "both";
+
+            string lbl = mode == "mixed" ? "清理杂液/杂气管道" : (mode == "segment" ? "抽空整段连通管道" : "抽空单格管道");
+            UndoBatch batch = new UndoBatch { Label = lbl };
+            int cleared = 0;
+            if (mode == "mixed")
+            {
+                cleared += ClearSegmentConduit(game, s_fLiquidConduitFlow, s_fLiquidConduitSys, center, batch, true);
+                cleared += ClearSegmentConduit(game, s_fGasConduitFlow, s_fGasConduitSys, center, batch, true);
+            }
+            else if (mode == "segment")
+            {
+                cleared += ClearSegmentConduit(game, s_fLiquidConduitFlow, s_fLiquidConduitSys, center, batch, false);
+                cleared += ClearSegmentConduit(game, s_fGasConduitFlow, s_fGasConduitSys, center, batch, false);
+            }
+            else
+            {
+                if (mode == "both" || mode == "liquid")
+                    cleared += ClearSingleConduit(game, s_fLiquidConduitFlow, center, batch);
+                if (mode == "both" || mode == "gas")
+                    cleared += ClearSingleConduit(game, s_fGasConduitFlow, center, batch);
+            }
+            if (cleared == 0) return mode == "mixed" ? "ERR no-mixed-conduit" : "ERR no-conduit";
+            batch.Label = lbl + " (" + cleared + "格)";
+            PushUndo(batch);
+            return "OK cleared:" + cleared;
+        }
+
+        static int ClearSingleConduit(object game, FieldInfo flowField, int cell, UndoBatch batch)
+        {
+            if (flowField == null) return 0;
+            object flow = flowField.GetValue(game);
+            if (flow == null || !(bool)s_mFlowHasConduit.Invoke(flow, new object[] { cell })) return 0;
+            object soa = s_fConduitSoaInfo.GetValue(flow);
+            if (soa == null) return 0;
+            object conduit = s_mSoaGetConduit.Invoke(soa, new object[] { cell });
+            object contents = s_mFlowGetContents.Invoke(flow, new object[] { conduit });
+            if (s_pConduitContentsMass != null && (float)s_pConduitContentsMass.GetValue(contents, null) <= 0f) return 0;
+            object empty = s_fConduitContentsEmpty.GetValue(null);
+            s_mFlowSetContents.Invoke(flow, new object[] { conduit, empty });
+            batch.Conduits.Add(new ConduitUndoEntry { Flow = flow, Conduit = conduit, Contents = contents, Cell = cell });
+            return 1;
+        }
+
+        static List<int> CollectConnectedConduitCells(object game, object flow, FieldInfo sysField, int startCell, int maxCells)
+        {
+            List<int> cells = new List<int>();
+            if (flow == null || s_fGridW == null || s_fGridC == null) return cells;
+            if (!(bool)s_mFlowHasConduit.Invoke(flow, new object[] { startCell })) return cells;
+            int width = (int)s_fGridW.GetValue(null);
+            int count = (int)s_fGridC.GetValue(null);
+            if (width <= 0 || count <= 0) return cells;
+            int height = count / width;
+
+            object sys = sysField != null ? sysField.GetValue(game) : null;
+            HashSet<int> seen = new HashSet<int>();
+            Queue<int> queue = new Queue<int>();
+            seen.Add(startCell);
+            queue.Enqueue(startCell);
+
+            while (queue.Count > 0 && cells.Count < maxCells)
+            {
+                int c = queue.Dequeue();
+                cells.Add(c);
+                int x = c % width, y = c / width;
+
+                int connMask = -1;
+                if (sys != null && s_mSysGetConnections != null)
+                {
+                    try { connMask = Convert.ToInt32(s_mSysGetConnections.Invoke(sys, new object[] { c, true })); }
+                    catch { connMask = -1; }
+                }
+
+                // UtilityConnections: Left=1, Right=2, Up=4, Down=8
+                int[] cand = new int[4];
+                cand[0] = (x > 0 && (connMask < 0 || (connMask & 1) != 0)) ? (c - 1) : -1;
+                cand[1] = (x + 1 < width && (connMask < 0 || (connMask & 2) != 0)) ? (c + 1) : -1;
+                cand[2] = (y + 1 < height && (connMask < 0 || (connMask & 4) != 0)) ? (c + width) : -1;
+                cand[3] = (y > 0 && (connMask < 0 || (connMask & 8) != 0)) ? (c - width) : -1;
+
+                for (int k = 0; k < 4; k++)
+                {
+                    int nc = cand[k];
+                    if (nc < 0 || nc >= count || seen.Contains(nc)) continue;
+                    if ((bool)s_mFlowHasConduit.Invoke(flow, new object[] { nc }))
+                    {
+                        seen.Add(nc);
+                        queue.Enqueue(nc);
+                    }
+                }
+            }
+            return cells;
+        }
+
+        static int ClearSegmentConduit(object game, FieldInfo flowField, FieldInfo sysField, int startCell, UndoBatch batch, bool mixedOnly)
+        {
+            if (flowField == null) return 0;
+            object flow = flowField.GetValue(game);
+            if (flow == null) return 0;
+            object soa = s_fConduitSoaInfo.GetValue(flow);
+            if (soa == null) return 0;
+
+            List<int> cells = CollectConnectedConduitCells(game, flow, sysField, startCell, 4096);
+            if (cells.Count == 0) return 0;
+
+            Dictionary<int, float> massByElement = new Dictionary<int, float>();
+            List<ConduitUndoEntry> samples = new List<ConduitUndoEntry>();
+            for (int i = 0; i < cells.Count; i++)
+            {
+                int c = cells[i];
+                object conduit = s_mSoaGetConduit.Invoke(soa, new object[] { c });
+                object contents = s_mFlowGetContents.Invoke(flow, new object[] { conduit });
+                if (contents == null || s_fConduitContentsElement == null || s_pConduitContentsMass == null) continue;
+                object elemObj = s_fConduitContentsElement.GetValue(contents);
+                if (elemObj == null) continue;
+                int hash = Convert.ToInt32(elemObj);
+                float mass = (float)s_pConduitContentsMass.GetValue(contents, null);
+                if (mass <= 0f) continue;
+                float old;
+                massByElement.TryGetValue(hash, out old);
+                massByElement[hash] = old + mass;
+                samples.Add(new ConduitUndoEntry { Flow = flow, Conduit = conduit, Contents = contents, Cell = c });
+            }
+            if (samples.Count == 0) return 0;
+
+            int dominant = 0;
+            if (mixedOnly)
+            {
+                if (massByElement.Count <= 1) return 0;
+                float dominantMass = -1f;
+                foreach (KeyValuePair<int, float> kv in massByElement)
+                    if (kv.Value > dominantMass) { dominant = kv.Key; dominantMass = kv.Value; }
+            }
+
+            object empty = s_fConduitContentsEmpty.GetValue(null);
+            int cleared = 0;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                ConduitUndoEntry e = samples[i];
+                if (mixedOnly)
+                {
+                    object elemObj = s_fConduitContentsElement.GetValue(e.Contents);
+                    if (elemObj != null && Convert.ToInt32(elemObj) == dominant) continue;
+                }
+                s_mFlowSetContents.Invoke(e.Flow, new object[] { e.Conduit, empty });
+                batch.Conduits.Add(e);
+                cleared++;
+            }
+            return cleared;
         }
 
         static string CmdCellTemp(string arg)
@@ -4009,7 +6367,12 @@ namespace ONIPreviewHelper
                 if (idxerDc != null) dc = (int)s_mGridGetDisCnt.Invoke(idxerDc, cellArg);
             }
 
+            CellUndoEntry oldCell;
+            if (!TryCaptureCell(cell, out oldCell)) return "ERR undo-capture";
             s_mSimReplaceElem.Invoke(null, new object[] { cell, elemIdEnum, null, mass, newK, di, dc, -1 });
+            UndoBatch batch = new UndoBatch { Label = "格子升温/降温" };
+            batch.Cells.Add(oldCell);
+            PushUndo(batch);
             int gw = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
             string coord = gw > 0 ? ("(" + (cell % gw) + "," + (cell / gw) + ") ") : "";
             return string.Format(CultureInfo.InvariantCulture, "OK {0} {1}{2:0.#}℃ → {3:0.#}℃",
@@ -4038,6 +6401,7 @@ namespace ONIPreviewHelper
             int cleared = 0;
             int skippedSolid = 0;
             FieldInfo fState = elems[0].GetType().GetField("state", ALL);
+            UndoBatch batch = new UndoBatch { Label = "格子抽真空" };
 
             for (int dy = -radius; dy <= radius; dy++)
             {
@@ -4051,10 +6415,14 @@ namespace ONIPreviewHelper
                     if (idx >= elems.Count) continue;
                     int st = Convert.ToInt32(fState.GetValue(elems[idx])) & 3;
                     if (st == 3) { skippedSolid++; continue; }
+                    CellUndoEntry oldCell;
+                    if (!TryCaptureCell(c, out oldCell)) continue;
                     s_mSimReplaceElem.Invoke(null, new object[] { c, s_simVacuumEnum, null, 0f, 0f, (byte)255, 0, -1 });
+                    batch.Cells.Add(oldCell);
                     cleared++;
                 }
             }
+            if (cleared > 0) PushUndo(batch);
             if (cleared == 0 && skippedSolid > 0) return "ERR solid";
             return string.Format(CultureInfo.InvariantCulture, "OK 已抽空 ({0},{1}) 共 {2} 格", cx, cy, cleared);
         }
@@ -4102,7 +6470,7 @@ namespace ONIPreviewHelper
             return "OK " + p;
         }
 
-
+        // ==================== Worker Catalog Export (Main Menu OR In-Save, Read-Only) ====================
 
         static string ExportWorkerDataCatalog(string outPath)
         {
@@ -4235,7 +6603,7 @@ namespace ONIPreviewHelper
             }
         }
 
-
+        // ==================== In-Save Geyser / Volcano Editor ====================
 
         static List<object> CollectAllLiveGeysers()
         {
@@ -4611,7 +6979,7 @@ namespace ONIPreviewHelper
                 object gt = tp.GetField("geyserType", ALL).GetValue(p);
                 if (gt == null) continue;
 
-
+                // Ensure this prefab actually exists in Assets (filters inactive DLC prefabs cleanly)
                 if (s_mAssetsGetPrefab != null && s_cTagStr != null)
                 {
                     object tag = s_cTagStr.Invoke(new object[] { prefabId });
@@ -4777,7 +7145,7 @@ namespace ONIPreviewHelper
 
             if (newG != null)
             {
-
+                // Re-apply in case OnSpawn recreated configuration
                 object cfg2 = s_fGeyserConfig.GetValue(newG);
                 if (cfg2 != null)
                 {
@@ -4835,7 +7203,3224 @@ namespace ONIPreviewHelper
             return "OK focus:" + instId;
         }
 
+        // ==================== 喷泉实时追踪（GeyserTooltip，5 Hz 轮询） ====================
 
+        // 由游戏时钟与配置周期推算当前阶段：1=喷发中 / 2=间隔中（活跃期） / 3=休眠中 / 0=未知
+        static void ComputeGeyserPhase(object g, object cfg, out int phase, out float remain)
+        {
+            phase = 0;
+            remain = 0f;
+            if (g == null || cfg == null) return;
+            try
+            {
+                // 优先用 double 版生命周期时间，避免大周期存档里 float 精度损失
+                double lifeD = 0.0;
+                if (s_mGeyserLifeTimeD != null) lifeD = (double)s_mGeyserLifeTimeD.Invoke(g, null);
+                else if (s_mGeyserLifeTime != null) lifeD = (double)(float)s_mGeyserLifeTime.Invoke(g, null);
+                else return;
+                float yearLen = (float)s_mGicGetYearLen.Invoke(cfg, null);
+                float yearOn = (float)s_mGicGetYearOnDur.Invoke(cfg, null);
+                float iterLen = (float)s_mGicGetIterLen.Invoke(cfg, null);
+                float onDur = (float)s_mGicGetOnDur.Invoke(cfg, null);
+                if (yearLen <= 0f || iterLen <= 0f) return;
+                double t = lifeD % (double)yearLen;
+                if (t < 0.0) t += (double)yearLen;
+                if (t >= (double)yearOn)
+                {
+                    phase = 3;
+                    remain = (float)((double)yearLen - t);
+                    return;
+                }
+                double ti = t % (double)iterLen;
+                if (ti < (double)onDur)
+                {
+                    phase = 1;
+                    remain = (float)((double)onDur - ti);
+                }
+                else
+                {
+                    phase = 2;
+                    remain = (float)((double)iterLen - ti);
+                }
+            }
+            catch { }
+        }
+
+        static int GeyserCellSafe(object g)
+        {
+            try
+            {
+                object tr = s_pCompTransform != null ? s_pCompTransform.GetValue(g, null) : null;
+                object pos = (tr != null && s_mTrGetPos != null) ? s_mTrGetPos.Invoke(tr, null) : null;
+                if (pos != null && s_mGridPosToCell != null)
+                    return (int)s_mGridPosToCell.Invoke(null, new object[] { pos });
+            }
+            catch { }
+            return -1;
+        }
+
+        // GEYSERTRACK <instId> <radiusCells>：instId>0 跟踪指定喷泉；=0 取镜头中心 radius 格内最近喷泉
+        static string CmdGeyserTrack(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            int instId = 0;
+            float radius = 3f;
+            if (ps.Length >= 1) int.TryParse(ps[0], out instId);
+            if (ps.Length >= 2) float.TryParse(ps[1], NumberStyles.Float, CultureInfo.InvariantCulture, out radius);
+            if (radius < 1f) radius = 1f;
+            if (radius > 60f) radius = 60f;
+
+            object cam = CamInstance();
+            if (cam == null) return "ERR no-camera";
+            float camX, camY;
+            if (!ReadCamCenter(cam, out camX, out camY)) return "ERR no-camera";
+            int camCell;
+            bool camOk = ResolveActiveCell(camX, camY, out camCell);
+            int camWorld = ReadActiveWorldId();
+            int width = 0;
+            try { if (s_fGridW != null) width = (int)s_fGridW.GetValue(null); } catch { }
+            int camPX = 0, camPY = 0;
+            if (camOk && width > 0)
+            {
+                camPX = camCell % width;
+                camPY = camCell / width;
+            }
+
+            object target = null;
+            int targetWorld = -1;
+            int targetCell = -1;
+            double bestDist = double.MaxValue;
+            float dist = -1f;
+            bool near = false;
+
+            if (instId > 0)
+            {
+                target = FindGeyserByInstId(instId);
+                if (target == null) return "ERR no-geyser";
+                targetCell = GeyserCellSafe(target);
+                try
+                {
+                    if (s_mGetMyWorldId != null)
+                        targetWorld = (int)s_mGetMyWorldId.Invoke(null, new object[] { target });
+                }
+                catch { targetWorld = -1; }
+                if (camOk && width > 0 && targetCell >= 0)
+                {
+                    double dx = (targetCell % width) - camPX;
+                    double dy = (targetCell / width) - camPY;
+                    dist = (float)Math.Sqrt(dx * dx + dy * dy);
+                    near = dist <= radius;
+                }
+            }
+            else
+            {
+                List<object> all = CollectAllLiveGeysers();
+                if (all.Count == 0) return "ERR none";
+                if (width <= 0 || !camOk) return "ERR no-camera";
+                for (int i = 0; i < all.Count; i++)
+                {
+                    object g = all[i];
+                    if (g == null) continue;
+                    int wid = -1;
+                    try
+                    {
+                        if (s_mGetMyWorldId != null)
+                            wid = (int)s_mGetMyWorldId.Invoke(null, new object[] { g });
+                    }
+                    catch { wid = -1; }
+                    if (camWorld >= 0 && wid >= 0 && wid != camWorld) continue;
+                    int gc = GeyserCellSafe(g);
+                    if (gc < 0) continue;
+                    double dx = (gc % width) - camPX;
+                    double dy = (gc / width) - camPY;
+                    double d = Math.Sqrt(dx * dx + dy * dy);
+                    if (d > radius) continue;
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        target = g;
+                        targetWorld = wid;
+                        targetCell = gc;
+                    }
+                }
+                if (target == null) return "ERR none";
+                dist = (float)bestDist;
+                near = true;
+                instId = GetUnityInstanceId(target);
+            }
+
+            object cfg = s_fGeyserConfig != null ? s_fGeyserConfig.GetValue(target) : null;
+            int phase = 0;
+            float remain = 0f;
+            ComputeGeyserPhase(target, cfg, out phase, out remain);
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK inst:{0}|phase:{1}|remain:{2:0.#}|world:{3}|cell:{4}|camcell:{5}|dist:{6:0.##}|inrange:{7}",
+                instId, phase, remain, targetWorld, targetCell, camOk ? camCell : -1, dist, near ? 1 : 0);
+        }
+
+        // ==================== M1-③：移民候选重抽 + 打印舱方案 ====================
+
+        static FieldInfo FindFieldChain(Type t, string name)
+        {
+            for (Type cur = t; cur != null; cur = cur.BaseType)
+            {
+                FieldInfo f = cur.GetField(name, ALL | BindingFlags.DeclaredOnly);
+                if (f != null) return f;
+            }
+            return null;
+        }
+
+        static bool IsUnityAlive(object obj)
+        {
+            if (obj == null) return false;
+            try { return !obj.Equals(null); }
+            catch { return false; }
+        }
+
+        static string SanitizeProtoToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return CleanRichText(s)
+                .Replace('\r', ' ')
+                .Replace('\n', ' ')
+                .Replace('|', '/')
+                .Replace(';', '，')
+                .Replace(':', '：')
+                .Replace(',', '，')
+                .Trim();
+        }
+
+        static int ReadHashedStringHash(object hsObj)
+        {
+            if (hsObj == null) return 0;
+            if (s_fHsHash != null)
+            {
+                try { return Convert.ToInt32(s_fHsHash.GetValue(hsObj)); }
+                catch { }
+            }
+            try { return hsObj.GetHashCode(); }
+            catch { return 0; }
+        }
+
+        static string ReadTagNameStr(object tag)
+        {
+            if (tag == null) return "";
+            try
+            {
+                if (s_pTagName != null) return s_pTagName.GetValue(tag, null) as string ?? "";
+                return tag.ToString() ?? "";
+            }
+            catch { return ""; }
+        }
+
+        static bool IsDlc3ActiveForCurrentSave()
+        {
+            string dlc3 = "DLC3_ID";
+            if (s_fDlc3Id != null)
+            {
+                try
+                {
+                    string v = s_fDlc3Id.GetValue(null) as string;
+                    if (!string.IsNullOrEmpty(v)) dlc3 = v;
+                }
+                catch { }
+            }
+            if (s_mGameIsDlcActive != null)
+            {
+                try { return (bool)s_mGameIsDlcActive.Invoke(null, new object[] { dlc3 }); }
+                catch { }
+            }
+            if (s_mDlcIsContentActive != null)
+            {
+                try { return (bool)s_mDlcIsContentActive.Invoke(null, new object[] { dlc3 }); }
+                catch { }
+            }
+            return false;
+        }
+
+        static object GetImmigrationInstance()
+        {
+            if (s_tImmigration == null) return null;
+            if (s_fImmigrationInst != null && s_fImmigrationInst.IsStatic)
+                return s_fImmigrationInst.GetValue(null);
+            if (s_pImmigrationInst != null && s_pImmigrationInst.GetGetMethod(true) != null && s_pImmigrationInst.GetGetMethod(true).IsStatic)
+                return s_pImmigrationInst.GetValue(null, null);
+            return null;
+        }
+
+        static IList GetSkillGroupResources()
+        {
+            if (s_mDbGet == null || s_fDbSkillGroups == null) return null;
+            object db = s_mDbGet.Invoke(null, null);
+            object sgSet = db != null ? s_fDbSkillGroups.GetValue(db) : null;
+            if (sgSet == null) return null;
+            FieldInfo fr = FindFieldChain(sgSet.GetType(), "resources");
+            return fr != null ? (fr.GetValue(sgSet) as IList) : null;
+        }
+
+        static string ReadSkillGroupId(object sg)
+        {
+            if (sg == null || s_fSgId == null) return "";
+            try { return s_fSgId.GetValue(sg) as string ?? ""; }
+            catch { return ""; }
+        }
+
+        static string ReadSkillGroupName(object sg)
+        {
+            if (sg == null) return "";
+            string raw = null;
+            if (s_fSgName != null)
+            {
+                try { raw = s_fSgName.GetValue(sg) as string; }
+                catch { }
+            }
+            string id = ReadSkillGroupId(sg);
+            if (string.IsNullOrEmpty(raw)) return id;
+            string clean = SanitizeProtoToken(raw);
+            return clean.Length > 0 ? clean : id;
+        }
+
+        static object FindSkillGroupById(string sgId)
+        {
+            if (string.IsNullOrEmpty(sgId)) return null;
+            IList res = GetSkillGroupResources();
+            if (res == null) return null;
+            for (int i = 0; i < res.Count; i++)
+            {
+                object sg = res[i];
+                if (sg != null && string.Equals(ReadSkillGroupId(sg), sgId, StringComparison.OrdinalIgnoreCase))
+                    return sg;
+            }
+            return null;
+        }
+
+        static string CmdSkillGroups()
+        {
+            IList res = GetSkillGroupResources();
+            if (res == null) return "ERR no-skillgroups";
+            List<string> rows = new List<string>();
+            for (int i = 0; i < res.Count; i++)
+            {
+                object sg = res[i];
+                if (sg == null) continue;
+                string id = ReadSkillGroupId(sg);
+                if (string.IsNullOrEmpty(id)) continue;
+                string name = ReadSkillGroupName(sg);
+                bool allow = true;
+                if (s_fSgAllowApt != null)
+                {
+                    try { allow = (bool)s_fSgAllowApt.GetValue(sg); }
+                    catch { }
+                }
+                rows.Add(id + "|" + name + "|" + (allow ? "1" : "0"));
+            }
+            return "OK skillgroups:" + rows.Count + (rows.Count > 0 ? ("\n" + string.Join("\n", rows.ToArray())) : "");
+        }
+
+        static string JoinCsvSafe(IEnumerable items, Dictionary<int, string> hashMap, bool asHashed)
+        {
+            if (items == null) return "";
+            List<string> vals = new List<string>();
+            foreach (object it in items)
+            {
+                if (it == null) continue;
+                string s = null;
+                if (asHashed)
+                {
+                    int h = ReadHashedStringHash(it);
+                    if (hashMap != null) hashMap.TryGetValue(h, out s);
+                }
+                else
+                {
+                    s = it as string;
+                }
+                if (!string.IsNullOrEmpty(s)) vals.Add(s.Replace('|', '/').Replace(',', '，').Trim());
+            }
+            return string.Join(",", vals.ToArray());
+        }
+
+        static string CmdTraitRules()
+        {
+            if (s_tDupStats == null) return "ERR no-dupstats";
+            Dictionary<int, string> sgByHash = new Dictionary<int, string>();
+            IList sgs = GetSkillGroupResources();
+            if (sgs != null && s_fSgIdHash != null)
+            {
+                for (int i = 0; i < sgs.Count; i++)
+                {
+                    object sg = sgs[i];
+                    if (sg == null) continue;
+                    string sgId = ReadSkillGroupId(sg);
+                    if (string.IsNullOrEmpty(sgId)) continue;
+                    object hs = s_fSgIdHash.GetValue(sg);
+                    sgByHash[ReadHashedStringHash(hs)] = sgId;
+                }
+            }
+
+            string[] listNames = new string[]
+            {
+                "GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS",
+                "BIONICBUGTRAITS", "STRESSTRAITS", "JOYTRAITS"
+            };
+            List<string> rows = new List<string>();
+            FieldInfo fId = null, fReq = null, fForb = null, fMutTr = null, fMutApt = null;
+
+            for (int c = 0; c < listNames.Length; c++)
+            {
+                FieldInfo lf = s_tDupStats.GetField(listNames[c], ALL);
+                IEnumerable items = lf != null ? (lf.GetValue(null) as IEnumerable) : null;
+                if (items == null) continue;
+                foreach (object tv in items)
+                {
+                    if (tv == null) continue;
+                    if (fId == null)
+                    {
+                        Type tvt = tv.GetType();
+                        fId = tvt.GetField("id", ALL);
+                        fReq = tvt.GetField("requiredDlcIds", ALL);
+                        fForb = tvt.GetField("forbiddenDlcIds", ALL);
+                        fMutTr = tvt.GetField("mutuallyExclusiveTraits", ALL);
+                        fMutApt = tvt.GetField("mutuallyExclusiveAptitudes", ALL);
+                    }
+                    string tid = fId != null ? (fId.GetValue(tv) as string) : null;
+                    if (string.IsNullOrEmpty(tid)) continue;
+                    string req = fReq != null ? JoinCsvSafe(fReq.GetValue(tv) as IEnumerable, null, false) : "";
+                    string forb = fForb != null ? JoinCsvSafe(fForb.GetValue(tv) as IEnumerable, null, false) : "";
+                    string mutTr = fMutTr != null ? JoinCsvSafe(fMutTr.GetValue(tv) as IEnumerable, null, false) : "";
+                    string mutApt = fMutApt != null ? JoinCsvSafe(fMutApt.GetValue(tv) as IEnumerable, sgByHash, true) : "";
+                    rows.Add(tid + "|" + listNames[c] + "|" + req + "|" + forb + "|" + mutTr + "|" + mutApt);
+                }
+            }
+            return "OK rules:" + rows.Count + (rows.Count > 0 ? ("\n" + string.Join("\n", rows.ToArray())) : "");
+        }
+
+        static HashSet<string> CollectTraitPoolIds(params string[] listNames)
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (s_tDupStats == null || listNames == null) return set;
+            FieldInfo fId = null;
+            for (int c = 0; c < listNames.Length; c++)
+            {
+                FieldInfo lf = s_tDupStats.GetField(listNames[c], ALL);
+                IEnumerable items = lf != null ? (lf.GetValue(null) as IEnumerable) : null;
+                if (items == null) continue;
+                foreach (object tv in items)
+                {
+                    if (tv == null) continue;
+                    if (fId == null) fId = tv.GetType().GetField("id", ALL) ?? tv.GetType().GetField("Id", ALL);
+                    string tid = fId != null ? (fId.GetValue(tv) as string) : (tv as string);
+                    if (!string.IsNullOrEmpty(tid)) set.Add(tid);
+                }
+            }
+            return set;
+        }
+
+        static HashSet<string> GetProtectedBionicTraits()
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (s_fBionicDefTraits != null)
+            {
+                try
+                {
+                    IEnumerable items = s_fBionicDefTraits.GetValue(null) as IEnumerable;
+                    if (items != null)
+                        foreach (object it in items)
+                            if (it is string && !string.IsNullOrEmpty((string)it)) set.Add((string)it);
+                }
+                catch { }
+            }
+            return set;
+        }
+
+        static bool IsImmigrantScreenOpen(out object screen, out IList containers, out bool isStarter, out int screenHash)
+        {
+            screen = null;
+            containers = null;
+            isStarter = false;
+            screenHash = 0;
+            if (s_tImmigrantScreen == null || s_fImmigrantScreenInst == null) return false;
+            screen = s_fImmigrantScreenInst.GetValue(null);
+            if (!IsUnityAlive(screen)) return false;
+
+            bool active = false;
+            if (s_mKScreenIsActive != null)
+            {
+                try { active = (bool)s_mKScreenIsActive.Invoke(screen, null); }
+                catch { active = false; }
+            }
+            if (!active)
+            {
+                if (s_wasImmigrantScreenOpen)
+                {
+                    s_wasImmigrantScreenOpen = false;
+                    s_stagedImmigrants.Clear();
+                    s_stagedScreenHash = 0;
+                }
+                return false;
+            }
+
+            if (s_fCscContainers != null)
+                containers = s_fCscContainers.GetValue(screen) as IList;
+            if (containers == null || containers.Count == 0)
+            {
+                if (s_wasImmigrantScreenOpen)
+                {
+                    s_wasImmigrantScreenOpen = false;
+                    s_stagedImmigrants.Clear();
+                    s_stagedScreenHash = 0;
+                }
+                return false;
+            }
+
+            if (s_pCscIsStarter != null)
+            {
+                try { isStarter = (bool)s_pCscIsStarter.GetValue(screen, null); }
+                catch { }
+            }
+
+            if (!s_wasImmigrantScreenOpen)
+            {
+                s_wasImmigrantScreenOpen = true;
+                s_screenEpoch++;
+            }
+
+            unchecked
+            {
+                int h = 17;
+                h = h * 31 + s_screenEpoch;
+                h = h * 31 + containers.Count;
+                for (int i = 0; i < containers.Count; i++)
+                {
+                    object c = containers[i];
+                    h = h * 31 + (IsUnityAlive(c) ? GetUnityInstanceId(c) : 0);
+                }
+                if (h == 0) h = 1;
+                screenHash = h;
+            }
+            if (s_stagedScreenHash != screenHash)
+            {
+                s_stagedImmigrants.Clear();
+                s_stagedScreenHash = screenHash;
+            }
+            return true;
+        }
+
+        static string ReadStatsModel(object stats)
+        {
+            if (stats == null || s_fMssPersonality == null) return "Minion";
+            object pers = s_fMssPersonality.GetValue(stats);
+            if (pers == null || s_fPersonalityModel == null) return "Minion";
+            string m = ReadTagNameStr(s_fPersonalityModel.GetValue(pers));
+            return string.IsNullOrEmpty(m) ? "Minion" : SanitizeProtoToken(m);
+        }
+
+        static string ReadStatsName(object stats)
+        {
+            if (stats == null) return "";
+            string n = s_fMssName != null ? (s_fMssName.GetValue(stats) as string) : null;
+            return SanitizeProtoToken(n ?? "");
+        }
+
+        static string FormatCharacterSlotLine(int slotIdx, object stats, bool staged, string origName)
+        {
+            string name = ReadStatsName(stats);
+            string model = ReadStatsModel(stats);
+
+            StringBuilder attrSb = new StringBuilder();
+            IDictionary levels = s_fMssStartingLevels != null ? (s_fMssStartingLevels.GetValue(stats) as IDictionary) : null;
+            for (int a = 0; a < s_dupeAttrIds.Length; a++)
+            {
+                string aid = s_dupeAttrIds[a];
+                int val = 0;
+                if (levels != null && levels.Contains(aid))
+                {
+                    try { val = Convert.ToInt32(levels[aid]); }
+                    catch { }
+                }
+                if (attrSb.Length > 0) attrSb.Append(',');
+                attrSb.Append(aid).Append(':').Append(val.ToString(CultureInfo.InvariantCulture));
+            }
+
+            StringBuilder aptSb = new StringBuilder();
+            IDictionary apts = s_fMssSkillAptitudes != null ? (s_fMssSkillAptitudes.GetValue(stats) as IDictionary) : null;
+            if (apts != null)
+            {
+                foreach (DictionaryEntry de in apts)
+                {
+                    if (de.Key == null || de.Value == null) continue;
+                    float fv = 0f;
+                    try { fv = Convert.ToSingle(de.Value); }
+                    catch { }
+                    if (fv <= 0f) continue;
+                    string sgId = ReadSkillGroupId(de.Key);
+                    string sgName = ReadSkillGroupName(de.Key);
+                    if (string.IsNullOrEmpty(sgId)) continue;
+                    if (aptSb.Length > 0) aptSb.Append(',');
+                    aptSb.Append(sgId).Append(':').Append(SanitizeProtoToken(sgName));
+                }
+            }
+
+            StringBuilder trSb = new StringBuilder();
+            IList tlist = s_fMssTraits != null ? (s_fMssTraits.GetValue(stats) as IList) : null;
+            if (tlist != null)
+            {
+                for (int t = 0; t < tlist.Count; t++)
+                {
+                    object tr = tlist[t];
+                    if (tr == null) continue;
+                    string tid = ReadTraitId(tr);
+                    if (string.IsNullOrEmpty(tid)) continue;
+                    string tname = s_mTraitGetName != null ? (s_mTraitGetName.Invoke(tr, null) as string ?? tid) : tid;
+                    bool pos = s_fTraitPositive != null && (bool)s_fTraitPositive.GetValue(tr);
+                    if (trSb.Length > 0) trSb.Append(';');
+                    trSb.Append(tid).Append(':').Append(SanitizeProtoToken(tname)).Append(':').Append(pos ? "1" : "0");
+                }
+            }
+
+            string stressStr = "";
+            object sTr = s_fMssStressTrait != null ? s_fMssStressTrait.GetValue(stats) : null;
+            if (sTr != null)
+            {
+                string sid = ReadTraitId(sTr);
+                string snm = s_mTraitGetName != null ? (s_mTraitGetName.Invoke(sTr, null) as string ?? sid) : sid;
+                if (!string.IsNullOrEmpty(sid)) stressStr = sid + ":" + SanitizeProtoToken(snm);
+            }
+
+            string joyStr = "";
+            object jTr = s_fMssJoyTrait != null ? s_fMssJoyTrait.GetValue(stats) : null;
+            if (jTr != null)
+            {
+                string jid = ReadTraitId(jTr);
+                string jnm = s_mTraitGetName != null ? (s_mTraitGetName.Invoke(jTr, null) as string ?? jid) : jid;
+                if (!string.IsNullOrEmpty(jid)) joyStr = jid + ":" + SanitizeProtoToken(jnm);
+            }
+
+            return "CHAR|" + slotIdx.ToString(CultureInfo.InvariantCulture) + "|"
+                + (staged ? "1" : "0") + "|"
+                + name + "|"
+                + model + "|"
+                + attrSb.ToString() + "|"
+                + aptSb.ToString() + "|"
+                + trSb.ToString() + "|"
+                + stressStr + "|"
+                + joyStr + "|"
+                + SanitizeProtoToken(origName);
+        }
+
+        static string ResolveCarePackageName(string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId)) return "";
+            try
+            {
+                if (s_cTagStr != null && s_mAssetsGetPrefab != null)
+                {
+                    object tag = s_cTagStr.Invoke(new object[] { itemId });
+                    object prefab = tag != null ? s_mAssetsGetPrefab.Invoke(null, new object[] { tag }) : null;
+                    if (IsUnityAlive(prefab))
+                    {
+                        string nm = ReadEntityFriendlyName(prefab, "");
+                        if (!string.IsNullOrEmpty(nm) && !string.Equals(nm, itemId, StringComparison.OrdinalIgnoreCase))
+                            return SanitizeProtoToken(nm);
+                    }
+                }
+            }
+            catch { }
+            string u = itemId.ToUpperInvariant();
+            string[] prefixes = new string[]
+            {
+                "STRINGS.ITEMS.", "STRINGS.ELEMENTS.", "STRINGS.CREATURES.SPECIES.",
+                "STRINGS.CREATURES.SPECIES.SEEDS.", "STRINGS.MISC.TAGS."
+            };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                string s = TryGetString(prefixes[i] + u + ".NAME");
+                if (!string.IsNullOrEmpty(s)) return SanitizeProtoToken(s);
+            }
+            return SanitizeProtoToken(itemId);
+        }
+
+        static string CmdImmigrantState()
+        {
+            bool avail = false;
+            float remain = 0f;
+            object imm = GetImmigrationInstance();
+            if (imm != null)
+            {
+                try
+                {
+                    if (s_mImmigAvail != null) avail = (bool)s_mImmigAvail.Invoke(imm, null);
+                    else if (s_pImmigAvail != null) avail = (bool)s_pImmigAvail.GetValue(imm, null);
+                    else if (s_fImmigAvail != null) avail = (bool)s_fImmigAvail.GetValue(imm);
+                }
+                catch { }
+                try
+                {
+                    if (s_fTimeBeforeSpawn != null) remain = Convert.ToSingle(s_fTimeBeforeSpawn.GetValue(imm));
+                    else if (s_pTimeBeforeSpawn != null) remain = Convert.ToSingle(s_pTimeBeforeSpawn.GetValue(imm, null));
+                }
+                catch { }
+            }
+
+            bool dlc3 = IsDlc3ActiveForCurrentSave();
+            bool canWrite = (s_mCharSetMinion != null && s_cMinionStats5 != null);
+
+            object screen;
+            IList containers;
+            bool isStarter;
+            int screenHash;
+            bool open = IsImmigrantScreenOpen(out screen, out containers, out isStarter, out screenHash);
+            int count = (open && containers != null) ? containers.Count : 0;
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "OK available:{0} time:{1:0.#} open:{2} dlc3:{3} screenHash:{4} canWrite:{5} count:{6}",
+                avail ? 1 : 0, remain, open ? 1 : 0, dlc3 ? 1 : 0, screenHash, canWrite ? 1 : 0, count);
+
+            if (open && containers != null)
+            {
+                for (int i = 0; i < containers.Count; i++)
+                {
+                    object c = containers[i];
+                    if (!IsUnityAlive(c)) continue;
+                    if (s_tCharContainer != null && s_tCharContainer.IsInstanceOfType(c))
+                    {
+                        object liveStats = s_fCharStats != null ? s_fCharStats.GetValue(c) : null;
+                        string origName = ReadStatsName(liveStats);
+                        object stagedObj;
+                        bool isStaged = s_stagedImmigrants.TryGetValue(i, out stagedObj) && stagedObj != null;
+                        object dispStats = isStaged ? stagedObj : liveStats;
+                        if (dispStats != null)
+                            sb.Append('\n').Append(FormatCharacterSlotLine(i, dispStats, isStaged, origName));
+                    }
+                    else if (s_tCareContainer != null && s_tCareContainer.IsInstanceOfType(c))
+                    {
+                        object info = s_fCareInfo != null ? s_fCareInfo.GetValue(c) : null;
+                        string pid = info != null && s_fCareInfoId != null ? (s_fCareInfoId.GetValue(info) as string ?? "") : "";
+                        float qty = info != null && s_fCareInfoQty != null ? Convert.ToSingle(s_fCareInfoQty.GetValue(info)) : 0f;
+                        string pname = ResolveCarePackageName(pid);
+                        sb.Append('\n').Append("PKG|").Append(i.ToString(CultureInfo.InvariantCulture))
+                          .Append("|0|").Append(SanitizeProtoToken(pid)).Append('|').Append(pname)
+                          .Append('|').Append(qty.ToString("0.##", CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
+        static object ResolveTargetModelTag(string modelArg, object fallbackStats, out string err)
+        {
+            err = null;
+            bool wantBio;
+            if (string.Equals(modelArg, "bionic", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!IsDlc3ActiveForCurrentSave()) { err = "ERR dlc3-inactive"; return null; }
+                wantBio = true;
+            }
+            else if (string.Equals(modelArg, "standard", StringComparison.OrdinalIgnoreCase))
+            {
+                wantBio = false;
+            }
+            else
+            {
+                string cur = ReadStatsModel(fallbackStats);
+                wantBio = cur.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (wantBio && !IsDlc3ActiveForCurrentSave()) wantBio = false;
+            }
+
+            if (wantBio && s_fBionicCfgModel != null)
+                return s_fBionicCfgModel.GetValue(null);
+            if (!wantBio && s_fMinionCfgModel != null)
+                return s_fMinionCfgModel.GetValue(null);
+            if (s_cTagStr != null)
+                return s_cTagStr.Invoke(new object[] { wantBio ? "BionicMinion" : "Minion" });
+            err = "ERR no-model-tag";
+            return null;
+        }
+
+        static object ConstructStartingStats(object modelTag, bool isStarter, string guaranteedAptId)
+        {
+            if (s_cMinionStats5 == null || modelTag == null) return null;
+            string apt = string.IsNullOrEmpty(guaranteedAptId) ? null : guaranteedAptId;
+            object best = null;
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                object st = s_cMinionStats5.Invoke(new object[] { modelTag, isStarter, apt, null, false });
+                best = st;
+                bool valid = true;
+                if (s_fMssIsValid != null && st != null)
+                {
+                    try { valid = (bool)s_fMssIsValid.GetValue(st); }
+                    catch { valid = true; }
+                }
+                if (valid) break;
+            }
+            return best;
+        }
+
+        static string CmdImmigrantRerollPreview(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (ps.Length < 1) return "ERR args";
+            int slot;
+            if (!int.TryParse(ps[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out slot)) return "ERR bad-slot";
+            string modelArg = ps.Length > 1 ? ps[1] : "auto";
+            string aptArg = ps.Length > 2 && ps[2] != "-" ? ps[2] : null;
+
+            object screen;
+            IList containers;
+            bool isStarter;
+            int screenHash;
+            if (!IsImmigrantScreenOpen(out screen, out containers, out isStarter, out screenHash))
+                return "ERR screen-closed";
+            if (s_cMinionStats5 == null || s_mCharSetMinion == null)
+                return "ERR readonly-unsupported";
+            if (slot < 0 || slot >= containers.Count)
+                return "ERR bad-slot";
+
+            object c = containers[slot];
+            if (!IsUnityAlive(c) || s_tCharContainer == null || !s_tCharContainer.IsInstanceOfType(c))
+                return "ERR not-char-slot";
+
+            object liveStats = s_fCharStats != null ? s_fCharStats.GetValue(c) : null;
+            object stagedPrev;
+            object fallback = s_stagedImmigrants.TryGetValue(slot, out stagedPrev) ? stagedPrev : liveStats;
+
+            string mErr;
+            object modelTag = ResolveTargetModelTag(modelArg, fallback, out mErr);
+            if (modelTag == null) return mErr ?? "ERR no-model-tag";
+
+            object newStats = ConstructStartingStats(modelTag, isStarter, aptArg);
+            if (newStats == null) return "ERR generate-failed";
+
+            s_stagedImmigrants[slot] = newStats;
+            string origName = ReadStatsName(liveStats);
+            return "OK previewed:" + slot.ToString(CultureInfo.InvariantCulture) + "\n"
+                + FormatCharacterSlotLine(slot, newStats, true, origName);
+        }
+
+        static string CmdImmigrantCommit(string arg)
+        {
+            object screen;
+            IList containers;
+            bool isStarter;
+            int screenHash;
+            if (!IsImmigrantScreenOpen(out screen, out containers, out isStarter, out screenHash))
+                return "ERR screen-closed";
+            if (s_mCharSetMinion == null)
+                return "ERR readonly-unsupported";
+
+            string key = (arg ?? "").Trim();
+            List<int> slots = new List<int>();
+            if (string.Equals(key, "ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (int k in s_stagedImmigrants.Keys) slots.Add(k);
+                slots.Sort();
+            }
+            else
+            {
+                int slot;
+                if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out slot))
+                    return "ERR args";
+                slots.Add(slot);
+            }
+
+            int committed = 0;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                int slot = slots[i];
+                object stagedObj;
+                if (!s_stagedImmigrants.TryGetValue(slot, out stagedObj) || stagedObj == null) continue;
+                if (slot < 0 || slot >= containers.Count) continue;
+                object c = containers[slot];
+                if (!IsUnityAlive(c) || s_tCharContainer == null || !s_tCharContainer.IsInstanceOfType(c)) continue;
+                s_mCharSetMinion.Invoke(c, new object[] { stagedObj });
+                s_stagedImmigrants.Remove(slot);
+                committed++;
+            }
+            if (committed == 0 && !string.Equals(key, "ALL", StringComparison.OrdinalIgnoreCase))
+                return "ERR not-staged";
+            return "OK committed:" + committed.ToString(CultureInfo.InvariantCulture);
+        }
+
+        static string CmdImmigrantDiscard(string arg)
+        {
+            string key = (arg ?? "").Trim();
+            if (string.Equals(key, "ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                int n = s_stagedImmigrants.Count;
+                s_stagedImmigrants.Clear();
+                return "OK discarded:" + n.ToString(CultureInfo.InvariantCulture);
+            }
+            int slot;
+            if (!int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out slot))
+                return "ERR args";
+            bool removed = s_stagedImmigrants.Remove(slot);
+            return "OK discarded:" + (removed ? "1" : "0");
+        }
+
+        static string CmdImmigrantClearStaged()
+        {
+            s_stagedImmigrants.Clear();
+            s_stagedScreenHash = 0;
+            s_wasImmigrantScreenOpen = false;
+            return "OK cleared";
+        }
+
+        static string CmdImmigrantReshufflePkg(string arg)
+        {
+            int slot;
+            if (!int.TryParse((arg ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out slot))
+                return "ERR args";
+            object screen;
+            IList containers;
+            bool isStarter;
+            int screenHash;
+            if (!IsImmigrantScreenOpen(out screen, out containers, out isStarter, out screenHash))
+                return "ERR screen-closed";
+            if (s_mCareReshuffle == null) return "ERR no-reshuffle";
+            if (slot < 0 || slot >= containers.Count) return "ERR bad-slot";
+            object c = containers[slot];
+            if (!IsUnityAlive(c) || s_tCareContainer == null || !s_tCareContainer.IsInstanceOfType(c))
+                return "ERR not-pkg-slot";
+            s_mCareReshuffle.Invoke(c, new object[] { isStarter });
+            return "OK reshuffled:" + slot.ToString(CultureInfo.InvariantCulture);
+        }
+
+        sealed class ParsedProfilePayload
+        {
+            public string Model = "standard";
+            public Dictionary<string, int> Attrs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            public List<string> Apts = new List<string>();
+            public List<string> Traits = new List<string>();
+            public string Stress = "";
+            public string Joy = "";
+        }
+
+        static ParsedProfilePayload ParseProfileBase64(string b64)
+        {
+            byte[] raw = Convert.FromBase64String((b64 ?? "").Trim());
+            string txt = Encoding.UTF8.GetString(raw);
+            ParsedProfilePayload p = new ParsedProfilePayload();
+            string[] lines = txt.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int eq = lines[i].IndexOf('=');
+                if (eq <= 0) continue;
+                string k = lines[i].Substring(0, eq).Trim();
+                string v = lines[i].Substring(eq + 1).Trim();
+                if (k == "m" || k == "model")
+                {
+                    if (!string.IsNullOrEmpty(v)) p.Model = v;
+                }
+                else if (k == "a" || k == "attrs")
+                {
+                    string[] pairs = v.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int j = 0; j < pairs.Length; j++)
+                    {
+                        int c = pairs[j].IndexOf(':');
+                        if (c <= 0) continue;
+                        int lvl;
+                        if (int.TryParse(pairs[j].Substring(c + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out lvl))
+                            p.Attrs[pairs[j].Substring(0, c).Trim()] = Math.Max(0, Math.Min(99, lvl));
+                    }
+                }
+                else if (k == "p" || k == "apts")
+                {
+                    string[] arr = v.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int j = 0; j < arr.Length; j++)
+                    {
+                        string id = arr[j].Trim();
+                        if (id.Length > 0 && !p.Apts.Contains(id)) p.Apts.Add(id);
+                    }
+                }
+                else if (k == "t" || k == "traits")
+                {
+                    string[] arr = v.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int j = 0; j < arr.Length; j++)
+                    {
+                        string id = arr[j].Trim();
+                        if (id.Length > 0 && !p.Traits.Contains(id)) p.Traits.Add(id);
+                    }
+                }
+                else if (k == "s" || k == "stress")
+                {
+                    p.Stress = v;
+                }
+                else if (k == "j" || k == "joy")
+                {
+                    p.Joy = v;
+                }
+            }
+            return p;
+        }
+
+        static string CmdImmigrantApplyProfile(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, 3, StringSplitOptions.RemoveEmptyEntries);
+            if (ps.Length < 3) return "ERR args";
+            int slot, commitFlag;
+            if (!int.TryParse(ps[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out slot)) return "ERR bad-slot";
+            if (!int.TryParse(ps[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out commitFlag)) commitFlag = 1;
+
+            object screen;
+            IList containers;
+            bool isStarter;
+            int screenHash;
+            if (!IsImmigrantScreenOpen(out screen, out containers, out isStarter, out screenHash))
+                return "ERR screen-closed";
+            if (s_cMinionStats5 == null || s_mCharSetMinion == null)
+                return "ERR readonly-unsupported";
+
+            if (slot == -1)
+            {
+                for (int i = 0; i < containers.Count; i++)
+                {
+                    if (IsUnityAlive(containers[i]) && s_tCharContainer != null && s_tCharContainer.IsInstanceOfType(containers[i]))
+                    {
+                        slot = i;
+                        break;
+                    }
+                }
+            }
+            if (slot < 0 || slot >= containers.Count) return "ERR no-char-slot";
+            object container = containers[slot];
+            if (!IsUnityAlive(container) || s_tCharContainer == null || !s_tCharContainer.IsInstanceOfType(container))
+                return "ERR not-char-slot";
+
+            ParsedProfilePayload p = ParseProfileBase64(ps[2]);
+            string mErr;
+            object modelTag = ResolveTargetModelTag(p.Model, null, out mErr);
+            if (modelTag == null) return mErr ?? "ERR no-model-tag";
+
+            string firstApt = p.Apts.Count > 0 ? p.Apts[0] : null;
+            object newStats = ConstructStartingStats(modelTag, isStarter, firstApt);
+            if (newStats == null) return "ERR generate-failed";
+
+            IDictionary levels = s_fMssStartingLevels != null ? (s_fMssStartingLevels.GetValue(newStats) as IDictionary) : null;
+            if (levels != null && p.Attrs.Count > 0)
+            {
+                foreach (KeyValuePair<string, int> kv in p.Attrs)
+                    levels[kv.Key] = kv.Value;
+            }
+
+            if (p.Apts.Count > 0 && s_fMssSkillAptitudes != null)
+            {
+                IDictionary apts = s_fMssSkillAptitudes.GetValue(newStats) as IDictionary;
+                if (apts != null)
+                {
+                    apts.Clear();
+                    for (int i = 0; i < p.Apts.Count; i++)
+                    {
+                        object sg = FindSkillGroupById(p.Apts[i]);
+                        if (sg != null) apts[sg] = 1f;
+                    }
+                }
+            }
+
+            object dbTraits = GetDbTraitsSet();
+            if (p.Traits.Count > 0 && s_fMssTraits != null && dbTraits != null)
+            {
+                IList tlist = s_fMssTraits.GetValue(newStats) as IList;
+                if (tlist != null)
+                {
+                    HashSet<string> pool = CollectTraitPoolIds("GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS", "BIONICBUGTRAITS");
+                    HashSet<string> protectedBionic = GetProtectedBionicTraits();
+                    HashSet<string> kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = tlist.Count - 1; i >= 0; i--)
+                    {
+                        string tid = ReadTraitId(tlist[i]);
+                        bool isBase = string.IsNullOrEmpty(tid)
+                            || tid.IndexOf("BaseTrait", StringComparison.OrdinalIgnoreCase) >= 0
+                            || protectedBionic.Contains(tid)
+                            || !pool.Contains(tid);
+                        if (isBase) kept.Add(tid ?? "");
+                        else tlist.RemoveAt(i);
+                    }
+                    for (int i = 0; i < p.Traits.Count; i++)
+                    {
+                        string tid = p.Traits[i];
+                        if (!kept.Add(tid)) continue;
+                        object trObj = ResolveTraitById(dbTraits, tid);
+                        if (trObj != null) tlist.Add(trObj);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(p.Stress) && s_fMssStressTrait != null && dbTraits != null)
+            {
+                object trObj = ResolveTraitById(dbTraits, p.Stress);
+                if (trObj != null) s_fMssStressTrait.SetValue(newStats, trObj);
+            }
+            if (!string.IsNullOrEmpty(p.Joy) && s_fMssJoyTrait != null && dbTraits != null)
+            {
+                object trObj = ResolveTraitById(dbTraits, p.Joy);
+                if (trObj != null) s_fMssJoyTrait.SetValue(newStats, trObj);
+            }
+
+            if (commitFlag != 0)
+            {
+                s_mCharSetMinion.Invoke(container, new object[] { newStats });
+                s_stagedImmigrants.Remove(slot);
+            }
+            else
+            {
+                s_stagedImmigrants[slot] = newStats;
+            }
+
+            return "OK applied:" + slot.ToString(CultureInfo.InvariantCulture) + "|"
+                + ReadStatsName(newStats) + "|" + ReadStatsModel(newStats);
+        }
+
+        static string CmdDupProfileApplyLive(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (ps.Length < 2) return "ERR args";
+            int instId;
+            if (!int.TryParse(ps[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out instId)) return "ERR bad-id";
+
+            object mi = FindMinionByInstId(instId);
+            if (mi == null) return "ERR no-dupe";
+
+            string curModel;
+            string dupeName = GetDupeNameAndModel(mi, out curModel);
+            ParsedProfilePayload p = ParseProfileBase64(ps[1]);
+            bool curBio = !string.IsNullOrEmpty(curModel) && curModel.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool targetBio = string.Equals(p.Model, "bionic", StringComparison.OrdinalIgnoreCase);
+            if (curBio != targetBio) return "ERR model-mismatch";
+
+            if (p.Attrs.Count > 0 && s_tAttrLevels != null && s_mAttrLevelSet != null)
+            {
+                object attrLvls = s_mGetComponent.Invoke(mi, new object[] { s_tAttrLevels });
+                if (attrLvls != null)
+                {
+                    foreach (KeyValuePair<string, int> kv in p.Attrs)
+                        s_mAttrLevelSet.Invoke(attrLvls, new object[] { kv.Key, kv.Value });
+                }
+            }
+
+            if (p.Apts.Count > 0 && s_tMinionResume != null && s_mMrSetAptitude != null)
+            {
+                object resume = s_mGetComponent.Invoke(mi, new object[] { s_tMinionResume });
+                if (resume != null)
+                {
+                    IDictionary aptMap = s_fMrAptBySg != null ? (s_fMrAptBySg.GetValue(resume) as IDictionary) : null;
+                    if (aptMap != null) aptMap.Clear();
+                    if (s_fSgIdHash != null)
+                    {
+                        for (int i = 0; i < p.Apts.Count; i++)
+                        {
+                            object sg = FindSkillGroupById(p.Apts[i]);
+                            if (sg == null) continue;
+                            object hs = s_fSgIdHash.GetValue(sg);
+                            if (hs != null) s_mMrSetAptitude.Invoke(resume, new object[] { hs, 1f });
+                        }
+                    }
+                }
+            }
+
+            object dbTraits = GetDbTraitsSet();
+            object traitsComp = s_tTraits != null ? s_mGetComponent.Invoke(mi, new object[] { s_tTraits }) : null;
+            if (traitsComp != null && s_fTraitList != null && dbTraits != null)
+            {
+                IList tlist = s_fTraitList.GetValue(traitsComp) as IList;
+                if (tlist != null && s_mTraitsRemove != null && s_mTraitsAdd != null)
+                {
+                    if (p.Traits.Count > 0)
+                    {
+                        HashSet<string> pool = CollectTraitPoolIds("GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS", "BIONICBUGTRAITS");
+                        HashSet<string> protectedBionic = GetProtectedBionicTraits();
+                        for (int i = tlist.Count - 1; i >= 0; i--)
+                        {
+                            object tr = tlist[i];
+                            string tid = ReadTraitId(tr);
+                            if (string.IsNullOrEmpty(tid)) continue;
+                            if (tid.IndexOf("BaseTrait", StringComparison.OrdinalIgnoreCase) >= 0 || protectedBionic.Contains(tid))
+                                continue;
+                            if (pool.Contains(tid))
+                                s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                        }
+                        for (int i = 0; i < p.Traits.Count; i++)
+                        {
+                            object trObj = ResolveTraitById(dbTraits, p.Traits[i]);
+                            if (trObj == null) continue;
+                            bool has = s_mTraitsHasStr != null && (bool)s_mTraitsHasStr.Invoke(traitsComp, new object[] { ReadTraitId(trObj) });
+                            if (!has) s_mTraitsAdd.Invoke(traitsComp, new object[] { trObj });
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(p.Stress))
+                    {
+                        HashSet<string> sPool = CollectTraitPoolIds("STRESSTRAITS");
+                        for (int i = tlist.Count - 1; i >= 0; i--)
+                        {
+                            object tr = tlist[i];
+                            string tid = ReadTraitId(tr);
+                            if (sPool.Contains(tid)) s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                        }
+                        object trObj = ResolveTraitById(dbTraits, p.Stress);
+                        if (trObj != null)
+                        {
+                            bool has = s_mTraitsHasStr != null && (bool)s_mTraitsHasStr.Invoke(traitsComp, new object[] { ReadTraitId(trObj) });
+                            if (!has) s_mTraitsAdd.Invoke(traitsComp, new object[] { trObj });
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(p.Joy))
+                    {
+                        HashSet<string> jPool = CollectTraitPoolIds("JOYTRAITS");
+                        for (int i = tlist.Count - 1; i >= 0; i--)
+                        {
+                            object tr = tlist[i];
+                            string tid = ReadTraitId(tr);
+                            if (jPool.Contains(tid)) s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                        }
+                        object trObj = ResolveTraitById(dbTraits, p.Joy);
+                        if (trObj != null)
+                        {
+                            bool has = s_mTraitsHasStr != null && (bool)s_mTraitsHasStr.Invoke(traitsComp, new object[] { ReadTraitId(trObj) });
+                            if (!has) s_mTraitsAdd.Invoke(traitsComp, new object[] { trObj });
+                        }
+                    }
+                }
+            }
+
+            return "OK applied_live:" + instId.ToString(CultureInfo.InvariantCulture) + "|" + dupeName;
+        }
+
+        // ==================== M2-①：禁止人力运送 + 高效补给 ====================
+
+        static void InitLogisticsReflection()
+        {
+            try
+            {
+                if (s_tComponents != null)
+                    s_fCompBuildingCompletes = s_tComponents.GetField("BuildingCompletes", ALL);
+
+                Type tCompHero = s_asmCore.GetType("UnityEngine.Component", false);
+                if (tCompHero != null)
+                    s_pCompGameObject = tCompHero.GetProperty("gameObject", ALL);
+                Type tGo = s_asmCore.GetType("UnityEngine.GameObject", false);
+                if (tGo != null)
+                    s_mGoGetComponents = tGo.GetMethod("GetComponents", ALL, null, new Type[] { typeof(Type) }, null);
+                if (s_tUnityObj != null)
+                    s_mUnityGetInstId = s_tUnityObj.GetMethod("GetInstanceID", ALL, null, Type.EmptyTypes, null);
+
+                if (s_tKPrefabId != null && s_tTag != null)
+                    s_mKPrefabHasTag = s_tKPrefabId.GetMethod("HasTag", ALL, null, new Type[] { s_tTag }, null);
+
+                Type tGameTags = s_asmCs.GetType("GameTags", false);
+                if (tGameTags != null)
+                {
+                    FieldInfo fBaseMinion = tGameTags.GetField("BaseMinion", ALL);
+                    if (fBaseMinion != null) s_tagBaseMinion = fBaseMinion.GetValue(null);
+                }
+
+                Type tGcp = s_asmCs.GetType("GlobalChoreProvider", false);
+                if (tGcp != null)
+                {
+                    s_fGcpInstance = tGcp.GetField("Instance", ALL);
+                    s_fGcpFetchMap = tGcp.GetField("fetchMap", ALL);
+                }
+
+                s_tChore = s_asmCs.GetType("Chore", false);
+                s_tStdChoreBase = s_asmCs.GetType("StandardChoreBase", false);
+                s_tFetchChore = s_asmCs.GetType("FetchChore", false);
+                s_tChoreType = s_asmCs.GetType("ChoreType", false);
+                s_tChorePreconds = s_asmCs.GetType("ChorePreconditions", false);
+                s_tChoreDriver = s_asmCs.GetType("ChoreDriver", false);
+                s_tPrioritySetting = s_asmCs.GetType("PrioritySetting", false);
+                if (s_tChore != null)
+                {
+                    s_tChorePrecondInst = s_tChore.GetNestedType("PreconditionInstance", ALL);
+                    s_tChorePrecond = s_tChore.GetNestedType("Precondition", ALL);
+                    s_fChoreMasterPri = s_tChore.GetField("masterPriority", ALL);
+                }
+                if (s_tStdChoreBase != null)
+                {
+                    s_mChoreGetId = s_tStdChoreBase.GetMethod("get_id", ALL, null, Type.EmptyTypes, null);
+                    s_mChoreGetType = s_tStdChoreBase.GetMethod("get_choreType", ALL, null, Type.EmptyTypes, null);
+                    s_mChoreGetDriver = s_tStdChoreBase.GetMethod("get_driver", ALL, null, Type.EmptyTypes, null);
+                    s_mChoreGetPriMod = s_tStdChoreBase.GetMethod("get_priorityMod", ALL, null, Type.EmptyTypes, null);
+                    s_mChoreSetPriMod = s_tStdChoreBase.GetMethod("SetPriorityMod", ALL, null, new Type[] { typeof(int) }, null);
+                    if (s_tChorePrecond != null)
+                        s_mChoreAddPrecond = s_tStdChoreBase.GetMethod("AddPrecondition", ALL, null, new Type[] { s_tChorePrecond, typeof(object) }, null);
+                    s_mChoreCancel = s_tStdChoreBase.GetMethod("Cancel", ALL, null, new Type[] { typeof(string) }, null);
+                    s_fChorePreconds = s_tStdChoreBase.GetField("preconditions", ALL);
+                    s_fChorePrecondsDirty = s_tStdChoreBase.GetField("arePreconditionsDirty", ALL);
+                }
+                if (s_tFetchChore != null)
+                {
+                    s_mFetchGetDest = s_tFetchChore.GetMethod("get_destination", ALL, null, Type.EmptyTypes, null);
+                    s_mFetchGetAmt = s_tFetchChore.GetMethod("get_amount", ALL, null, Type.EmptyTypes, null);
+                    s_mFetchGetOrigAmt = s_tFetchChore.GetMethod("get_originalAmount", ALL, null, Type.EmptyTypes, null);
+                    s_fFetchTagsHash = s_tFetchChore.GetField("tagsHash", ALL);
+                }
+                if (s_tChorePreconds != null)
+                {
+                    s_mCpcGetInstance = s_tChorePreconds.GetMethod("get_instance", ALL, null, Type.EmptyTypes, null);
+                    s_fCpcInstField = s_tChorePreconds.GetField("_instance", ALL);
+                    s_fCpcDoesntHaveTag = s_tChorePreconds.GetField("DoesntHaveTag", ALL);
+                }
+                if (s_tChorePrecondInst != null)
+                {
+                    s_fCpiCond = s_tChorePrecondInst.GetField("condition", ALL);
+                    s_fCpiData = s_tChorePrecondInst.GetField("data", ALL);
+                }
+                if (s_tChorePrecond != null)
+                    s_fCpId = s_tChorePrecond.GetField("id", ALL);
+                if (s_tPrioritySetting != null)
+                    s_fPriClass = s_tPrioritySetting.GetField("priority_class", ALL);
+                Type tPriClass = s_asmCs.GetType("PriorityScreen+PriorityClass", false) ?? s_asmCs.GetType("PriorityClass", false);
+                if (tPriClass != null)
+                {
+                    try { s_topPriorityEnumVal = Enum.Parse(tPriClass, "topPriority", true); } catch { }
+                }
+                if (s_tChoreType != null)
+                    s_fResId = FindFieldChain(s_tChoreType, "Id");
+                if (s_tChoreDriver != null)
+                    s_mDriverStopChore = s_tChoreDriver.GetMethod("StopChore", ALL, null, Type.EmptyTypes, null);
+
+                s_tSolidTransferArm = s_asmCs.GetType("SolidTransferArm", false);
+                if (s_tSolidTransferArm != null)
+                {
+                    s_fArmOp = s_tSolidTransferArm.GetField("operational", ALL);
+                    s_mArmIsReachable = s_tSolidTransferArm.GetMethod("IsCellReachable", ALL, null, new Type[] { typeof(int) }, null);
+                }
+                s_tOperational = s_asmCs.GetType("Operational", false);
+                if (s_tOperational != null)
+                    s_mOpIsOperational = s_tOperational.GetMethod("get_IsOperational", ALL, null, Type.EmptyTypes, null);
+
+                s_tStorage = s_asmCs.GetType("Storage", false);
+                if (s_tStorage != null)
+                {
+                    s_mStorageCap = s_tStorage.GetMethod("Capacity", ALL, null, Type.EmptyTypes, null);
+                    s_mStorageMass = s_tStorage.GetMethod("MassStored", ALL, null, Type.EmptyTypes, null);
+                    if (s_tTag != null)
+                        s_mStorageGetAvailTag = s_tStorage.GetMethod("GetMassAvailable", ALL, null, new Type[] { s_tTag }, null);
+                }
+
+                s_tManualDelivery = s_asmCs.GetType("ManualDeliveryKG", false);
+                if (s_tManualDelivery != null)
+                {
+                    s_fMdStorage = s_tManualDelivery.GetField("storage", ALL);
+                    s_fMdReqTag = s_tManualDelivery.GetField("requestedItemTag", ALL);
+                    s_fMdCapacity = s_tManualDelivery.GetField("capacity", ALL);
+                    s_fMdRefillMass = s_tManualDelivery.GetField("refillMass", ALL);
+                    s_fMdMinMass = s_tManualDelivery.GetField("MinimumMass", ALL);
+                    s_fMdPaused = s_tManualDelivery.GetField("paused", ALL);
+                    s_fMdUserPaused = s_tManualDelivery.GetField("userPaused", ALL);
+                    s_fMdFetchList = s_tManualDelivery.GetField("fetchList", ALL);
+                    s_mMdMassStored = s_tManualDelivery.GetMethod("get_MassStored", ALL, null, Type.EmptyTypes, null);
+                }
+
+                s_tFetchList2 = s_asmCs.GetType("FetchList2", false);
+                if (s_tFetchList2 != null)
+                    s_mFlIsComplete = s_tFetchList2.GetMethod("get_IsComplete", ALL, null, Type.EmptyTypes, null);
+            }
+            catch { }
+        }
+
+        static object GetDoesntHaveTagPrecond()
+        {
+            if (s_precondDoesntHaveTag != null) return s_precondDoesntHaveTag;
+            try
+            {
+                object inst = null;
+                if (s_mCpcGetInstance != null) inst = s_mCpcGetInstance.Invoke(null, null);
+                else if (s_fCpcInstField != null) inst = s_fCpcInstField.GetValue(null);
+                if (inst != null && s_fCpcDoesntHaveTag != null)
+                    s_precondDoesntHaveTag = s_fCpcDoesntHaveTag.GetValue(inst);
+            }
+            catch { }
+            return s_precondDoesntHaveTag;
+        }
+
+        static List<object> SnapshotActiveFetchChores()
+        {
+            List<object> list = new List<object>();
+            if (s_fGcpInstance == null || s_fGcpFetchMap == null) return list;
+            try
+            {
+                object gcp = s_fGcpInstance.GetValue(null);
+                if (!IsUnityAlive(gcp)) return list;
+                IDictionary map = s_fGcpFetchMap.GetValue(gcp) as IDictionary;
+                if (map == null) return list;
+                foreach (object val in map.Values)
+                {
+                    IList perWorld = val as IList;
+                    if (perWorld == null) continue;
+                    for (int i = 0; i < perWorld.Count; i++)
+                    {
+                        object fc = perWorld[i];
+                        if (fc != null) list.Add(fc);
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        static List<object> CollectOperationalArms()
+        {
+            List<object> arms = new List<object>();
+            if (s_tSolidTransferArm == null || s_fCompBuildingCompletes == null || s_mGoGetComponents == null || s_pCompTransform == null)
+                return arms;
+            IList blds = GetComponentItems(s_fCompBuildingCompletes);
+            if (blds == null) return arms;
+            for (int i = 0; i < blds.Count; i++)
+            {
+                object b = blds[i];
+                if (!IsUnityAlive(b)) continue;
+                string pid = ReadPrefabName(b);
+                if (!string.Equals(pid, "SolidTransferArm", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                    if (!IsUnityAlive(go)) continue;
+                    Array arr = s_mGoGetComponents.Invoke(go, new object[] { s_tSolidTransferArm }) as Array;
+                    if (arr == null || arr.Length == 0) continue;
+                    object arm = arr.GetValue(0);
+                    if (!IsUnityAlive(arm)) continue;
+                    bool opOk = true;
+                    if (s_fArmOp != null && s_mOpIsOperational != null)
+                    {
+                        object op = s_fArmOp.GetValue(arm);
+                        opOk = IsUnityAlive(op) && (bool)s_mOpIsOperational.Invoke(op, null);
+                    }
+                    if (opOk) arms.Add(arm);
+                }
+                catch { }
+            }
+            return arms;
+        }
+
+        static bool IsCellCoveredByArms(int cell, List<object> arms)
+        {
+            if (cell < 0 || arms == null || arms.Count == 0 || s_mArmIsReachable == null) return false;
+            for (int i = 0; i < arms.Count; i++)
+            {
+                try
+                {
+                    if ((bool)s_mArmIsReachable.Invoke(arms[i], new object[] { cell })) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        static string ReadBuildingDisplayName(object compOrGo, string fallbackPrefabId)
+        {
+            if (IsUnityAlive(compOrGo) && s_tKSelectable != null && s_mKSelectGetName != null)
+            {
+                try
+                {
+                    object ksel = GetUnityComponent(compOrGo, s_tKSelectable);
+                    if (IsUnityAlive(ksel))
+                    {
+                        string n = s_mKSelectGetName.Invoke(ksel, null) as string;
+                        string clean = SanitizeProtoToken(n);
+                        if (!string.IsNullOrEmpty(clean)) return clean;
+                    }
+                }
+                catch { }
+            }
+            return SanitizeProtoToken(fallbackPrefabId);
+        }
+
+        static string ReadLogicEndpointName(object endpointObj, int cell, string fallbackLabel)
+        {
+            string nm = ReadBuildingDisplayName(endpointObj, "");
+            if (!string.IsNullOrEmpty(nm)) return SanitizeFieldToken(nm);
+            object go = ReadGridObjectAt(cell, s_layerBuilding)
+                ?? ReadGridObjectAt(cell, s_layerLogicGate)
+                ?? ReadGridObjectAt(cell, s_layerFoundation);
+            if (IsUnityAlive(go))
+            {
+                string gn = ReadBuildingDisplayName(go, ReadPrefabName(go));
+                if (!string.IsNullOrEmpty(gn)) return SanitizeFieldToken(gn);
+            }
+            return SanitizeFieldToken(fallbackLabel);
+        }
+
+        static bool IsDriverDuplicant(object driver)
+        {
+            if (!IsUnityAlive(driver) || s_tKPrefabId == null || s_mGetComponent == null || s_mKPrefabHasTag == null || s_tagBaseMinion == null)
+                return false;
+            try
+            {
+                object kpid = s_mGetComponent.Invoke(driver, new object[] { s_tKPrefabId });
+                if (!IsUnityAlive(kpid)) return false;
+                return (bool)s_mKPrefabHasTag.Invoke(kpid, new object[] { s_tagBaseMinion });
+            }
+            catch { return false; }
+        }
+
+        static bool HasBaseMinionNoManualPrecond(object chore)
+        {
+            if (chore == null || s_fChorePreconds == null || s_fCpiCond == null || s_fCpiData == null || s_fCpId == null || s_tagBaseMinion == null)
+                return false;
+            try
+            {
+                IList list = s_fChorePreconds.GetValue(chore) as IList;
+                if (list == null) return false;
+                lock (list)
+                {
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        object pi = list[i];
+                        if (pi == null) continue;
+                        object cond = s_fCpiCond.GetValue(pi);
+                        if (cond == null) continue;
+                        string id = s_fCpId.GetValue(cond) as string;
+                        if (!string.Equals(id, "DoesntHaveTag", StringComparison.Ordinal)) continue;
+                        object data = s_fCpiData.GetValue(pi);
+                        if (data != null && data.Equals(s_tagBaseMinion)) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        static bool EnsureBaseMinionNoManualPrecond(object chore)
+        {
+            if (HasBaseMinionNoManualPrecond(chore)) return false;
+            object cond = GetDoesntHaveTagPrecond();
+            if (cond == null || s_tagBaseMinion == null || s_mChoreAddPrecond == null) return false;
+            try
+            {
+                s_mChoreAddPrecond.Invoke(chore, new object[] { cond, s_tagBaseMinion });
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static bool RemoveBaseMinionNoManualPrecond(object chore)
+        {
+            if (chore == null || s_fChorePreconds == null || s_fCpiCond == null || s_fCpiData == null || s_fCpId == null || s_tagBaseMinion == null)
+                return false;
+            try
+            {
+                IList list = s_fChorePreconds.GetValue(chore) as IList;
+                if (list == null) return false;
+                bool removed = false;
+                lock (list)
+                {
+                    for (int i = list.Count - 1; i >= 0; i--)
+                    {
+                        object pi = list[i];
+                        if (pi == null) continue;
+                        object cond = s_fCpiCond.GetValue(pi);
+                        if (cond == null) continue;
+                        string id = s_fCpId.GetValue(cond) as string;
+                        if (!string.Equals(id, "DoesntHaveTag", StringComparison.Ordinal)) continue;
+                        object data = s_fCpiData.GetValue(pi);
+                        if (data != null && data.Equals(s_tagBaseMinion))
+                        {
+                            list.RemoveAt(i);
+                            removed = true;
+                        }
+                    }
+                }
+                if (removed && s_fChorePrecondsDirty != null)
+                    s_fChorePrecondsDirty.SetValue(chore, true);
+                return removed;
+            }
+            catch { return false; }
+        }
+
+        static void ReadGridDims(out int gridW, out int gridC)
+        {
+            gridW = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
+            gridC = s_fGridC != null ? (int)s_fGridC.GetValue(null) : 0;
+        }
+
+        static void AppendRingEvent(List<string> buf, string line)
+        {
+            if (buf == null || string.IsNullOrEmpty(line)) return;
+            buf.Insert(0, line);
+            while (buf.Count > 80) buf.RemoveAt(buf.Count - 1);
+        }
+
+        static string CmdLogisticsBuildings()
+        {
+            if (s_fCompBuildingCompletes == null || s_mGoGetComponents == null)
+                return "ERR no-building-api";
+            IList blds = GetComponentItems(s_fCompBuildingCompletes);
+            if (blds == null) return "OK buildings:0";
+
+            List<object> arms = CollectOperationalArms();
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+
+            Dictionary<string, int[]> statsById = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> namesById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < blds.Count; i++)
+            {
+                object b = blds[i];
+                if (!IsUnityAlive(b)) continue;
+                string pid = ReadPrefabName(b);
+                if (string.IsNullOrEmpty(pid)) continue;
+                if (string.Equals(pid, "SolidTransferArm", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                    if (!IsUnityAlive(go)) continue;
+
+                    bool hasMd = false;
+                    if (s_tManualDelivery != null)
+                    {
+                        Array mds = s_mGoGetComponents.Invoke(go, new object[] { s_tManualDelivery }) as Array;
+                        if (mds != null && mds.Length > 0) hasMd = true;
+                    }
+                    bool hasSt = false;
+                    if (s_tStorage != null)
+                    {
+                        Array sts = s_mGoGetComponents.Invoke(go, new object[] { s_tStorage }) as Array;
+                        if (sts != null && sts.Length > 0) hasSt = true;
+                    }
+                    if (!hasMd && !hasSt) continue;
+
+                    int cell = ReadObjCell(b, gridW, gridC);
+                    bool covered = IsCellCoveredByArms(cell, arms);
+
+                    int[] acc;
+                    if (!statsById.TryGetValue(pid, out acc))
+                    {
+                        acc = new int[4];
+                        statsById[pid] = acc;
+                        namesById[pid] = ReadBuildingDisplayName(b, pid);
+                    }
+                    acc[0]++;
+                    if (hasMd) acc[1] = 1;
+                    if (hasSt) acc[2] = 1;
+                    if (covered) acc[3]++;
+                }
+                catch { }
+            }
+
+            List<string> keys = new List<string>(statsById.Keys);
+            keys.Sort(StringComparer.OrdinalIgnoreCase);
+            StringBuilder sb = new StringBuilder();
+            sb.Append("OK buildings:").Append(keys.Count.ToString(CultureInfo.InvariantCulture));
+            for (int i = 0; i < keys.Count; i++)
+            {
+                string pid = keys[i];
+                int[] acc = statsById[pid];
+                sb.Append('\n')
+                    .Append(pid).Append('|')
+                    .Append(namesById[pid]).Append('|')
+                    .Append(acc[0].ToString(CultureInfo.InvariantCulture)).Append('|')
+                    .Append(acc[1].ToString(CultureInfo.InvariantCulture)).Append('|')
+                    .Append(acc[2].ToString(CultureInfo.InvariantCulture)).Append('|')
+                    .Append(acc[3].ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        static Dictionary<string, string> ParseBase64Kv(string b64)
+        {
+            Dictionary<string, string> map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            byte[] raw = Convert.FromBase64String((b64 ?? "").Trim());
+            string txt = Encoding.UTF8.GetString(raw);
+            string[] lines = txt.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int eq = lines[i].IndexOf('=');
+                if (eq <= 0) continue;
+                map[lines[i].Substring(0, eq).Trim()] = lines[i].Substring(eq + 1).Trim();
+            }
+            return map;
+        }
+
+        static void ParseCsvSet(string csv, HashSet<string> target)
+        {
+            target.Clear();
+            if (string.IsNullOrEmpty(csv)) return;
+            string[] parts = csv.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string t = parts[i].Trim();
+                if (t.Length > 0) target.Add(t);
+            }
+        }
+
+        static string CmdNoManualSet(string b64)
+        {
+            try
+            {
+                Dictionary<string, string> kv = ParseBase64Kv(b64);
+                string v;
+                s_noManualEnabled = kv.TryGetValue("enabled", out v) && v == "1";
+                s_noManualSweeperOnly = !kv.TryGetValue("sweeperOnly", out v) || v == "1";
+                s_noManualProtectUrgent = !kv.TryGetValue("protectUrgent", out v) || v == "1";
+                s_noManualCancelActive = !kv.TryGetValue("cancelActive", out v) || v == "1";
+                s_noManualBlockAll = kv.TryGetValue("blockAll", out v) && v == "1";
+                ParseCsvSet(kv.TryGetValue("blocked", out v) ? v : "", s_noManualBlocked);
+                ParseCsvSet(kv.TryGetValue("whitelist", out v) ? v : "", s_noManualWhitelist);
+
+                if (s_noManualEnabled) TickNoManualDelivery();
+                else RestoreNoManualDelivery();
+
+                return string.Format(CultureInfo.InvariantCulture, "OK nomanual:{0}|blocked:{1}|arms:{2}",
+                    s_noManualEnabled ? 1 : 0, s_nmStatBlockedChores, s_nmStatOperationalArms);
+            }
+            catch (Exception ex)
+            {
+                return "ERR nomanual-set:" + SanitizeProtoToken(ex.Message);
+            }
+        }
+
+        static void TickNoManualDelivery()
+        {
+            if (!s_noManualEnabled) return;
+            List<object> chores = SnapshotActiveFetchChores();
+            List<object> arms = CollectOperationalArms();
+            s_nmStatOperationalArms = arms.Count;
+
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+
+            int blockedCount = 0;
+            int whiteSkipped = 0;
+            HashSet<int> activeBlockedIds = new HashSet<int>();
+
+            for (int i = 0; i < chores.Count; i++)
+            {
+                object chore = chores[i];
+                if (chore == null) continue;
+                int choreId = 0;
+                try { if (s_mChoreGetId != null) choreId = (int)s_mChoreGetId.Invoke(chore, null); } catch { }
+
+                object dest = null;
+                try { if (s_mFetchGetDest != null) dest = s_mFetchGetDest.Invoke(chore, null); } catch { }
+                if (!IsUnityAlive(dest)) continue;
+
+                string pid = ReadPrefabName(dest);
+                if (string.IsNullOrEmpty(pid)) continue;
+
+                string choreTypeId = "";
+                try
+                {
+                    object ct = s_mChoreGetType != null ? s_mChoreGetType.Invoke(chore, null) : null;
+                    if (ct != null && s_fResId != null) choreTypeId = s_fResId.GetValue(ct) as string ?? "";
+                }
+                catch { }
+
+                bool isEmergency = false;
+                if (s_noManualProtectUrgent)
+                {
+                    if (s_urgentChoreTypes.Contains(choreTypeId)) isEmergency = true;
+                    else if (s_fChoreMasterPri != null && s_fPriClass != null && s_topPriorityEnumVal != null)
+                    {
+                        try
+                        {
+                            object ps = s_fChoreMasterPri.GetValue(chore);
+                            object pc = ps != null ? s_fPriClass.GetValue(ps) : null;
+                            if (pc != null && pc.Equals(s_topPriorityEnumVal)) isEmergency = true;
+                        }
+                        catch { }
+                    }
+                }
+
+                bool whitelisted = s_noManualWhitelist.Contains(pid);
+                if (whitelisted) whiteSkipped++;
+
+                bool ruleMatches = !whitelisted && !isEmergency && (s_noManualBlockAll || s_noManualBlocked.Contains(pid));
+                bool sweeperCovered = true;
+                int destCell = -1;
+                if (ruleMatches && s_noManualSweeperOnly)
+                {
+                    destCell = ReadObjCell(dest, gridW, gridC);
+                    sweeperCovered = IsCellCoveredByArms(destCell, arms);
+                }
+
+                bool shouldBlock = ruleMatches && sweeperCovered;
+                if (shouldBlock)
+                {
+                    bool addedNow = EnsureBaseMinionNoManualPrecond(chore);
+                    blockedCount++;
+                    if (choreId != 0) activeBlockedIds.Add(choreId);
+
+                    bool canceledDriver = false;
+                    if (s_noManualCancelActive && s_mChoreGetDriver != null && s_mDriverStopChore != null)
+                    {
+                        try
+                        {
+                            object drv = s_mChoreGetDriver.Invoke(chore, null);
+                            if (IsUnityAlive(drv) && IsDriverDuplicant(drv))
+                            {
+                                s_mDriverStopChore.Invoke(drv, null);
+                                s_nmStatCanceledDupes++;
+                                canceledDriver = true;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (addedNow || canceledDriver)
+                    {
+                        if (destCell < 0) destCell = ReadObjCell(dest, gridW, gridC);
+                        int cx = (gridW > 0 && destCell >= 0) ? (destCell % gridW) : -1;
+                        int cy = (gridW > 0 && destCell >= 0) ? (destCell / gridW) : -1;
+                        string bName = ReadBuildingDisplayName(dest, pid);
+                        string act = canceledDriver ? "中止手工并改由机械臂" : "仅允许机械臂";
+                        string reason = s_noManualBlockAll
+                            ? "全局禁止手搬（非白名单）"
+                            : (s_noManualSweeperOnly ? "命中列表且在清扫器范围内" : "命中禁止手搬列表");
+                        AppendRingEvent(s_noManualEvents, string.Format(CultureInfo.InvariantCulture,
+                            "{0}|{1}|{2}|{3},{4}|{5}|{6}|{7}",
+                            DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                            pid, bName, cx, cy,
+                            string.IsNullOrEmpty(choreTypeId) ? "Fetch" : choreTypeId,
+                            act, reason));
+                    }
+                }
+                else
+                {
+                    RemoveBaseMinionNoManualPrecond(chore);
+                }
+            }
+
+            s_noManualBlockedChoreIds.Clear();
+            foreach (int id in activeBlockedIds) s_noManualBlockedChoreIds.Add(id);
+            s_nmStatBlockedChores = blockedCount;
+            s_nmStatWhitelistSkipped = whiteSkipped;
+        }
+
+        static void RestoreNoManualDelivery()
+        {
+            List<object> chores = SnapshotActiveFetchChores();
+            for (int i = 0; i < chores.Count; i++)
+                RemoveBaseMinionNoManualPrecond(chores[i]);
+            s_noManualBlockedChoreIds.Clear();
+            s_nmStatBlockedChores = 0;
+            s_nmStatWhitelistSkipped = 0;
+        }
+
+        static string CmdNoManualStatus()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "OK nomanual:{0}|blocked:{1}|canceled:{2}|white:{3}|arms:{4}|logs:{5}",
+                s_noManualEnabled ? 1 : 0,
+                s_nmStatBlockedChores,
+                s_nmStatCanceledDupes,
+                s_nmStatWhitelistSkipped,
+                s_nmStatOperationalArms,
+                s_noManualEvents.Count);
+            for (int i = 0; i < s_noManualEvents.Count; i++)
+                sb.Append('\n').Append(s_noManualEvents[i]);
+            return sb.ToString();
+        }
+
+        static string CmdEffSupplySet(string b64)
+        {
+            try
+            {
+                Dictionary<string, string> kv = ParseBase64Kv(b64);
+                string v;
+                s_effSupplyEnabled = kv.TryGetValue("enabled", out v) && v == "1";
+                int iv;
+                if (kv.TryGetValue("refillPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effRefillPct = Math.Max(5, Math.Min(80, iv));
+                if (kv.TryGetValue("lowPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effLowPct = Math.Max(5, Math.Min(50, iv));
+                if (kv.TryGetValue("hystPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effHystPct = Math.Max(5, Math.Min(30, iv));
+                if (kv.TryGetValue("boost", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effPriorityBoost = Math.Max(5, Math.Min(50, iv));
+                s_effMergeDup = !kv.TryGetValue("mergeDup", out v) || v == "1";
+                ParseCsvSet(kv.TryGetValue("excluded", out v) ? v : "", s_effExcluded);
+
+                if (s_effSupplyEnabled) TickEfficientSupply();
+                else RestoreEfficientSupply();
+
+                return string.Format(CultureInfo.InvariantCulture, "OK eff:{0}|tuned:{1}|boosted:{2}|merged:{3}",
+                    s_effSupplyEnabled ? 1 : 0, s_effStatTunedMachines, s_effStatBoostedChores, s_effStatMergedTotal);
+            }
+            catch (Exception ex)
+            {
+                return "ERR eff-set:" + SanitizeProtoToken(ex.Message);
+            }
+        }
+
+        static void RestoreSingleDeliveryParam(SavedDeliveryState st)
+        {
+            if (st == null || !IsUnityAlive(st.Component)) return;
+            try
+            {
+                if (s_fMdRefillMass != null) s_fMdRefillMass.SetValue(st.Component, st.OrigRefill);
+                if (s_fMdMinMass != null) s_fMdMinMass.SetValue(st.Component, st.OrigMinMass);
+            }
+            catch { }
+        }
+
+        static void TickEfficientSupply()
+        {
+            if (!s_effSupplyEnabled) return;
+
+            // A) Tune ManualDeliveryKG refillMass safely without tripping Invalid Mass deadlock
+            int tunedCount = 0;
+            Dictionary<int, float> ratioByStorageId = new Dictionary<int, float>();
+            if (s_fCompBuildingCompletes != null && s_mGoGetComponents != null && s_tManualDelivery != null
+                && s_fMdCapacity != null && s_fMdRefillMass != null && s_mUnityGetInstId != null)
+            {
+                IList blds = GetComponentItems(s_fCompBuildingCompletes);
+                HashSet<int> aliveIds = new HashSet<int>();
+                if (blds != null)
+                {
+                    for (int i = 0; i < blds.Count; i++)
+                    {
+                        object b = blds[i];
+                        if (!IsUnityAlive(b)) continue;
+                        string pid = ReadPrefabName(b);
+                        try
+                        {
+                            object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                            if (!IsUnityAlive(go)) continue;
+                            Array mds = s_mGoGetComponents.Invoke(go, new object[] { s_tManualDelivery }) as Array;
+                            if (mds == null) continue;
+                            for (int m = 0; m < mds.Length; m++)
+                            {
+                                object md = mds.GetValue(m);
+                                if (!IsUnityAlive(md)) continue;
+                                int cid = (int)s_mUnityGetInstId.Invoke(md, null);
+                                aliveIds.Add(cid);
+
+                                float cap = Convert.ToSingle(s_fMdCapacity.GetValue(md), CultureInfo.InvariantCulture);
+                                if (cap <= 0f) continue;
+
+                                object mdStorage = s_fMdStorage != null ? s_fMdStorage.GetValue(md) : null;
+                                if (IsUnityAlive(mdStorage) && s_mMdMassStored != null)
+                                {
+                                    int stId = (int)s_mUnityGetInstId.Invoke(mdStorage, null);
+                                    float stored = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture);
+                                    float ratio = Math.Max(0f, Math.Min(1f, stored / cap));
+                                    float prev;
+                                    if (!ratioByStorageId.TryGetValue(stId, out prev) || ratio < prev)
+                                        ratioByStorageId[stId] = ratio;
+                                }
+
+                                if (s_effExcluded.Contains(pid))
+                                {
+                                    SavedDeliveryState exSt;
+                                    if (s_origDeliveryParams.TryGetValue(cid, out exSt))
+                                    {
+                                        RestoreSingleDeliveryParam(exSt);
+                                        s_origDeliveryParams.Remove(cid);
+                                    }
+                                    continue;
+                                }
+
+                                SavedDeliveryState st;
+                                if (!s_origDeliveryParams.TryGetValue(cid, out st))
+                                {
+                                    st = new SavedDeliveryState
+                                    {
+                                        Component = md,
+                                        PrefabId = pid,
+                                        OrigRefill = Convert.ToSingle(s_fMdRefillMass.GetValue(md), CultureInfo.InvariantCulture),
+                                        OrigMinMass = s_fMdMinMass != null ? Convert.ToSingle(s_fMdMinMass.GetValue(md), CultureInfo.InvariantCulture) : 0f
+                                    };
+                                    s_origDeliveryParams[cid] = st;
+                                }
+
+                                float targetRefill = Math.Max(0.1f, cap * (s_effRefillPct / 100f));
+                                float newRefill = Math.Min(st.OrigRefill, targetRefill);
+                                s_fMdRefillMass.SetValue(md, newRefill);
+
+                                if (s_fMdMinMass != null)
+                                {
+                                    float safeCeiling = Math.Max(0f, cap - newRefill - 0.5f);
+                                    float newMin = Math.Min(st.OrigMinMass, safeCeiling);
+                                    s_fMdMinMass.SetValue(md, newMin);
+                                }
+                                tunedCount++;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                List<int> deadCid = new List<int>();
+                foreach (int cid in s_origDeliveryParams.Keys)
+                    if (!aliveIds.Contains(cid)) deadCid.Add(cid);
+                for (int i = 0; i < deadCid.Count; i++) s_origDeliveryParams.Remove(deadCid[i]);
+            }
+            s_effStatTunedMachines = tunedCount;
+
+            // B) Hysteresis low-stock priority boost & idle duplicate chore merging
+            List<object> chores = SnapshotActiveFetchChores();
+            HashSet<int> aliveChoreIds = new HashSet<int>();
+            Dictionary<string, List<object>> idleGroups = new Dictionary<string, List<object>>(StringComparer.Ordinal);
+            float enterRatio = s_effLowPct / 100f;
+            float exitRatio = (s_effLowPct + s_effHystPct) / 100f;
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+
+            for (int i = 0; i < chores.Count; i++)
+            {
+                object chore = chores[i];
+                if (chore == null) continue;
+                int choreId = 0;
+                try { if (s_mChoreGetId != null) choreId = (int)s_mChoreGetId.Invoke(chore, null); } catch { }
+                if (choreId != 0) aliveChoreIds.Add(choreId);
+
+                object dest = null;
+                try { if (s_mFetchGetDest != null) dest = s_mFetchGetDest.Invoke(chore, null); } catch { }
+                if (!IsUnityAlive(dest)) continue;
+                string pid = ReadPrefabName(dest);
+                if (string.IsNullOrEmpty(pid) || s_effExcluded.Contains(pid)) continue;
+
+                string choreTypeId = "";
+                try
+                {
+                    object ct = s_mChoreGetType != null ? s_mChoreGetType.Invoke(chore, null) : null;
+                    if (ct != null && s_fResId != null) choreTypeId = s_fResId.GetValue(ct) as string ?? "";
+                }
+                catch { }
+                if (string.Equals(choreTypeId, "StorageFetch", StringComparison.OrdinalIgnoreCase)) continue;
+
+                int stId = 0;
+                try { if (s_mUnityGetInstId != null) stId = (int)s_mUnityGetInstId.Invoke(dest, null); } catch { }
+
+                float ratio = 1f;
+                bool hasRatio = stId != 0 && ratioByStorageId.TryGetValue(stId, out ratio);
+                if (!hasRatio && s_mStorageCap != null && s_mStorageMass != null)
+                {
+                    try
+                    {
+                        float cap = Convert.ToSingle(s_mStorageCap.Invoke(dest, null), CultureInfo.InvariantCulture);
+                        if (cap > 0f)
+                        {
+                            float stored = Convert.ToSingle(s_mStorageMass.Invoke(dest, null), CultureInfo.InvariantCulture);
+                            ratio = Math.Max(0f, Math.Min(1f, stored / cap));
+                            hasRatio = true;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (hasRatio && choreId != 0 && s_mChoreGetPriMod != null && s_mChoreSetPriMod != null)
+                {
+                    SavedPriorityModState pst;
+                    if (!s_effPriorityStates.TryGetValue(choreId, out pst))
+                    {
+                        pst = new SavedPriorityModState
+                        {
+                            Chore = chore,
+                            OrigPriorityMod = (int)s_mChoreGetPriMod.Invoke(chore, null),
+                            CurrentlyBoosted = false
+                        };
+                        s_effPriorityStates[choreId] = pst;
+                    }
+                    bool nextBoost = pst.CurrentlyBoosted ? (ratio < exitRatio) : (ratio <= enterRatio);
+                    if (nextBoost != pst.CurrentlyBoosted)
+                    {
+                        pst.CurrentlyBoosted = nextBoost;
+                        s_mChoreSetPriMod.Invoke(chore, new object[] { pst.OrigPriorityMod + (nextBoost ? s_effPriorityBoost : 0) });
+                        if (nextBoost)
+                        {
+                            int cell = ReadObjCell(dest, gridW, gridC);
+                            int cx = (gridW > 0 && cell >= 0) ? (cell % gridW) : -1;
+                            int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
+                            AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
+                                "{0}|低库存提权|{1}|{2},{3}|余量 {4:0}% <= {5}%（+{6} 权重）",
+                                DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                                ReadBuildingDisplayName(dest, pid), cx, cy, ratio * 100f, s_effLowPct, s_effPriorityBoost));
+                        }
+                    }
+                }
+
+                if (s_effMergeDup && stId != 0 && s_mChoreGetDriver != null)
+                {
+                    object drv = null;
+                    try { drv = s_mChoreGetDriver.Invoke(chore, null); } catch { }
+                    if (!IsUnityAlive(drv))
+                    {
+                        int th = 0;
+                        try { if (s_fFetchTagsHash != null) th = (int)s_fFetchTagsHash.GetValue(chore); } catch { }
+                        string gk = stId.ToString(CultureInfo.InvariantCulture) + "|" + th.ToString(CultureInfo.InvariantCulture) + "|" + choreTypeId;
+                        List<object> grp;
+                        if (!idleGroups.TryGetValue(gk, out grp))
+                        {
+                            grp = new List<object>();
+                            idleGroups[gk] = grp;
+                        }
+                        grp.Add(chore);
+                    }
+                }
+            }
+
+            List<int> deadChores = new List<int>();
+            foreach (int cid in s_effPriorityStates.Keys)
+                if (!aliveChoreIds.Contains(cid)) deadChores.Add(cid);
+            for (int i = 0; i < deadChores.Count; i++) s_effPriorityStates.Remove(deadChores[i]);
+
+            int boostedCount = 0;
+            foreach (SavedPriorityModState pst in s_effPriorityStates.Values)
+                if (pst.CurrentlyBoosted) boostedCount++;
+            s_effStatBoostedChores = boostedCount;
+
+            if (s_effMergeDup && s_mChoreCancel != null)
+            {
+                int nowTick = Environment.TickCount;
+                foreach (KeyValuePair<string, List<object>> kv in idleGroups)
+                {
+                    if (kv.Value.Count < 2) continue;
+                    int bar = kv.Key.IndexOf('|');
+                    int stId = 0;
+                    if (bar > 0) int.TryParse(kv.Key.Substring(0, bar), NumberStyles.Integer, CultureInfo.InvariantCulture, out stId);
+                    int lastTick;
+                    if (stId != 0 && s_effMergeCooldownTick.TryGetValue(stId, out lastTick)
+                        && unchecked((uint)(nowTick - lastTick)) < 5000u)
+                        continue;
+
+                    int keepIdx = 0;
+                    float bestAmt = -1f;
+                    for (int k = 0; k < kv.Value.Count; k++)
+                    {
+                        float amt = 0f;
+                        try { if (s_mFetchGetAmt != null) amt = Convert.ToSingle(s_mFetchGetAmt.Invoke(kv.Value[k], null), CultureInfo.InvariantCulture); } catch { }
+                        if (amt > bestAmt) { bestAmt = amt; keepIdx = k; }
+                    }
+                    int canceledNow = 0;
+                    string bName = "";
+                    for (int k = 0; k < kv.Value.Count; k++)
+                    {
+                        if (k == keepIdx) continue;
+                        object dupChore = kv.Value[k];
+                        try
+                        {
+                            if (bName.Length == 0 && s_mFetchGetDest != null)
+                            {
+                                object dest = s_mFetchGetDest.Invoke(dupChore, null);
+                                bName = ReadBuildingDisplayName(dest, ReadPrefabName(dest));
+                            }
+                            s_mChoreCancel.Invoke(dupChore, new object[] { "TrainerEfficientSupplyMerge" });
+                            canceledNow++;
+                            s_effStatMergedTotal++;
+                        }
+                        catch { }
+                    }
+                    if (canceledNow > 0)
+                    {
+                        if (stId != 0) s_effMergeCooldownTick[stId] = nowTick;
+                        AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
+                            "{0}|合并重复搬运|{1}|-|取消 {2} 条冗余待领单，保留最大量",
+                            DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                            string.IsNullOrEmpty(bName) ? "设备" : bName,
+                            canceledNow));
+                    }
+                }
+            }
+        }
+
+        static void RestoreEfficientSupply()
+        {
+            foreach (SavedDeliveryState st in s_origDeliveryParams.Values)
+                RestoreSingleDeliveryParam(st);
+            s_origDeliveryParams.Clear();
+
+            foreach (SavedPriorityModState pst in s_effPriorityStates.Values)
+            {
+                if (pst != null && pst.CurrentlyBoosted && pst.Chore != null && s_mChoreSetPriMod != null)
+                {
+                    try { s_mChoreSetPriMod.Invoke(pst.Chore, new object[] { pst.OrigPriorityMod }); } catch { }
+                }
+            }
+            s_effPriorityStates.Clear();
+            s_effMergeCooldownTick.Clear();
+            s_effStatTunedMachines = 0;
+            s_effStatBoostedChores = 0;
+        }
+
+        static string CmdEffSupplyStatus()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat(CultureInfo.InvariantCulture,
+                "OK eff:{0}|tuned:{1}|boosted:{2}|merged:{3}|logs:{4}",
+                s_effSupplyEnabled ? 1 : 0,
+                s_effStatTunedMachines,
+                s_effStatBoostedChores,
+                s_effStatMergedTotal,
+                s_effEvents.Count);
+            for (int i = 0; i < s_effEvents.Count; i++)
+                sb.Append('\n').Append(s_effEvents[i]);
+            return sb.ToString();
+        }
+
+        // ==================== M2-②：增强信息卡 + 只读覆盖层快照 ====================
+
+        static Func<int, T> BuildGridIndexerGetter<T>(FieldInfo staticIndexerField)
+        {
+            if (staticIndexerField == null) return null;
+            try
+            {
+                MethodInfo mGet = staticIndexerField.FieldType.GetMethod("get_Item", ALL, null, new Type[] { typeof(int) }, null);
+                if (mGet == null) return null;
+                DynamicMethod dm = new DynamicMethod(
+                    "ONI_GridGet_" + staticIndexerField.Name,
+                    typeof(T),
+                    new Type[] { typeof(int) },
+                    typeof(Entry).Module,
+                    true);
+                ILGenerator il = dm.GetILGenerator();
+                if (staticIndexerField.FieldType.IsValueType)
+                    il.Emit(OpCodes.Ldsflda, staticIndexerField);
+                else
+                    il.Emit(OpCodes.Ldsfld, staticIndexerField);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(staticIndexerField.FieldType.IsValueType ? OpCodes.Call : OpCodes.Callvirt, mGet);
+                il.Emit(OpCodes.Ret);
+                return (Func<int, T>)dm.CreateDelegate(typeof(Func<int, T>));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        static void InitOverlayReflection()
+        {
+            try
+            {
+                if (s_tGrid != null)
+                {
+                    s_fGridHeight = s_tGrid.GetField("HeightInCells", ALL);
+                    s_fGridVisible = s_tGrid.GetField("Visible", ALL);
+                    s_fGridLightCount = s_tGrid.GetField("LightCount", ALL);
+                    s_fGridRadiation = s_tGrid.GetField("Radiation", ALL);
+                    s_fGridRevealed = s_tGrid.GetField("Revealed", ALL);
+                    s_fnGridElemIdx = BuildGridIndexerGetter<ushort>(s_fGridElemIdx);
+                    s_fnGridMass = BuildGridIndexerGetter<float>(s_fGridMass);
+                    s_fnGridTemp = BuildGridIndexerGetter<float>(s_fGridTemp);
+                    s_fnGridRad = BuildGridIndexerGetter<float>(s_fGridRadiation);
+                    s_fnGridRev = BuildGridIndexerGetter<bool>(s_fGridRevealed);
+                }
+                if (s_tObjectLayer != null)
+                {
+                    try { s_layerPickupables = Enum.Parse(s_tObjectLayer, "Pickupables"); } catch { }
+                    try { s_layerLogicWire = Enum.Parse(s_tObjectLayer, "LogicWire"); } catch { }
+                    try { s_layerLogicGate = Enum.Parse(s_tObjectLayer, "LogicGate"); } catch { }
+                }
+                Type tWc = s_asmCs.GetType("WorldContainer", false);
+                if (tWc != null) s_pWorldSize = tWc.GetProperty("WorldSize", ALL);
+
+                Type tElem = s_asmCs.GetType("Element", false);
+                if (tElem != null)
+                {
+                    s_fElemId = tElem.GetField("id", ALL);
+                    s_fElemState = tElem.GetField("state", ALL);
+                    s_fElemSub = tElem.GetField("substance", ALL);
+                    s_mElemGetName = tElem.GetMethod("get_name", ALL, null, Type.EmptyTypes, null);
+                }
+                Type tSub = s_asmCs.GetType("Substance", false);
+                if (tSub != null) s_fSubColour = tSub.GetField("colour", ALL);
+                Type tC32 = s_asmCore.GetType("UnityEngine.Color32", false);
+                if (tC32 != null)
+                {
+                    s_fColR = tC32.GetField("r", ALL);
+                    s_fColG = tC32.GetField("g", ALL);
+                    s_fColB = tC32.GetField("b", ALL);
+                }
+
+                if (s_tDb != null) s_fDbDiseases = s_tDb.GetField("Diseases", ALL);
+                Type tDis = s_asmCs.GetType("Klei.AI.Disease", false);
+                if (tDis != null) s_mDiseaseGetName = tDis.GetMethod("get_Name", ALL, null, Type.EmptyTypes, null);
+                if (s_tStorage != null) s_fStorageItems = s_tStorage.GetField("items", ALL);
+
+                s_tEnergyConsumer = s_asmCs.GetType("EnergyConsumer", false);
+                if (s_tEnergyConsumer != null)
+                {
+                    s_mEcWattsNeeded = s_tEnergyConsumer.GetMethod("get_WattsNeededWhenActive", ALL, null, Type.EmptyTypes, null);
+                    s_mEcWattsUsed = s_tEnergyConsumer.GetMethod("get_WattsUsed", ALL, null, Type.EmptyTypes, null);
+                    s_mEcIsPowered = s_tEnergyConsumer.GetMethod("get_IsPowered", ALL, null, Type.EmptyTypes, null);
+                }
+                s_tGenerator = s_asmCs.GetType("Generator", false);
+                if (s_tGenerator != null)
+                {
+                    s_mGenRating = s_tGenerator.GetMethod("get_WattageRating", ALL, null, Type.EmptyTypes, null);
+                    s_mGenJoules = s_tGenerator.GetMethod("get_JoulesAvailable", ALL, null, Type.EmptyTypes, null);
+                    s_mGenCap = s_tGenerator.GetMethod("get_Capacity", ALL, null, Type.EmptyTypes, null);
+                }
+                s_tBattery = s_asmCs.GetType("Battery", false);
+                if (s_tBattery != null)
+                {
+                    s_mBatJoules = s_tBattery.GetMethod("get_JoulesAvailable", ALL, null, Type.EmptyTypes, null);
+                    s_mBatCap = s_tBattery.GetMethod("get_Capacity", ALL, null, Type.EmptyTypes, null);
+                    s_mBatPct = s_tBattery.GetMethod("get_PercentFull", ALL, null, Type.EmptyTypes, null);
+                }
+
+                if (s_tGame != null)
+                {
+                    s_fGameLogicSys = s_tGame.GetField("logicCircuitSystem", ALL);
+                    s_fGameLogicMgr = s_tGame.GetField("logicCircuitManager", ALL);
+                }
+                Type tLcm = s_asmCs.GetType("LogicCircuitManager", false);
+                if (tLcm != null)
+                    s_mLcmGetNetForCell = tLcm.GetMethod("GetNetworkForCell", ALL, null, new Type[] { typeof(int) }, null);
+                Type tUn = s_asmCs.GetType("UtilityNetwork", false);
+                if (tUn != null) s_fNetId = tUn.GetField("id", ALL);
+
+                Type tLcn = s_asmCs.GetType("LogicCircuitNetwork", false);
+                if (tLcn != null)
+                {
+                    s_mLcnOutVal = tLcn.GetMethod("get_OutputValue", ALL, null, Type.EmptyTypes, null);
+                    s_mLcnWireCount = tLcn.GetMethod("get_WireCount", ALL, null, Type.EmptyTypes, null);
+                    s_mLcnSenders = tLcn.GetMethod("get_Senders", ALL, null, Type.EmptyTypes, null);
+                    s_mLcnReceivers = tLcn.GetMethod("get_Receivers", ALL, null, Type.EmptyTypes, null);
+                    s_mLcnBitsUsed = tLcn.GetMethod("GetBitsUsed", ALL, null, Type.EmptyTypes, null);
+                    s_fLcnWireGroups = tLcn.GetField("wireGroups", ALL);
+                    s_fLcnOverloadedWire = tLcn.GetField("targetOverloadedWire", ALL);
+                }
+                s_tLogicWire = s_asmCs.GetType("LogicWire", false);
+                if (s_tLogicWire != null)
+                {
+                    s_mLwGetNetCell = s_tLogicWire.GetMethod("GetNetworkCell", ALL, null, Type.EmptyTypes, null);
+                    s_fLwMaxBitDepth = s_tLogicWire.GetField("MaxBitDepth", ALL);
+                }
+                s_tILogicSender = s_asmCs.GetType("ILogicEventSender", false);
+                if (s_tILogicSender != null)
+                {
+                    s_mSenderCell = s_tILogicSender.GetMethod("GetLogicCell", ALL, null, Type.EmptyTypes, null);
+                    s_mSenderVal = s_tILogicSender.GetMethod("GetLogicValue", ALL, null, Type.EmptyTypes, null);
+                }
+                s_tILogicReceiver = s_asmCs.GetType("ILogicEventReceiver", false);
+                if (s_tILogicReceiver != null)
+                    s_mReceiverCell = s_tILogicReceiver.GetMethod("GetLogicCell", ALL, null, Type.EmptyTypes, null);
+            }
+            catch { }
+        }
+
+        static ushort FastElemIdx(int cell, object boxIdxer, object[] arg1)
+        {
+            if (s_fnGridElemIdx != null) return s_fnGridElemIdx(cell);
+            arg1[0] = cell;
+            return (ushort)s_mGridGetElemIdx.Invoke(boxIdxer, arg1);
+        }
+
+        static float FastMass(int cell, object boxMass, object[] arg1)
+        {
+            if (s_fnGridMass != null) return s_fnGridMass(cell);
+            arg1[0] = cell;
+            return (float)s_mGridGetMass.Invoke(boxMass, arg1);
+        }
+
+        static float FastTemp(int cell, object boxTemp, object[] arg1)
+        {
+            if (s_fnGridTemp != null) return s_fnGridTemp(cell);
+            arg1[0] = cell;
+            return (float)s_mGridGetTemp.Invoke(boxTemp, arg1);
+        }
+
+        static float FastRad(int cell)
+        {
+            if (s_fnGridRad != null)
+            {
+                try { return s_fnGridRad(cell); } catch { }
+            }
+            return 0f;
+        }
+
+        static bool FastRevealed(int cell)
+        {
+            if (s_fnGridRev != null)
+            {
+                try { return s_fnGridRev(cell); } catch { }
+            }
+            return true;
+        }
+
+        static object ReadGridObjectAt(int cell, object layerEnum)
+        {
+            if (layerEnum == null || s_fGridObjects == null || s_mObjectLayerGetItem == null) return null;
+            try
+            {
+                object gridObjs = s_fGridObjects.GetValue(null);
+                return gridObjs != null ? s_mObjectLayerGetItem.Invoke(gridObjs, new object[] { cell, (int)layerEnum }) : null;
+            }
+            catch { return null; }
+        }
+
+        static string SanitizeFieldToken(string s)
+        {
+            return SanitizeProtoToken(s).Replace('\t', ' ').Replace('^', ' ');
+        }
+
+        struct OverlayWorldBox
+        {
+            public int Id;
+            public string Name;
+            public int OffX, OffY, W, H;
+        }
+
+        static List<OverlayWorldBox> CollectOverlayWorlds()
+        {
+            List<OverlayWorldBox> worlds = new List<OverlayWorldBox>();
+            int gridW = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
+            int gridH = s_fGridHeight != null ? (int)s_fGridHeight.GetValue(null) : 0;
+            if (s_fClusterMgrInst != null && s_pClusterWorldContainers != null)
+            {
+                try
+                {
+                    object cm = s_fClusterMgrInst.GetValue(null);
+                    IList wcs = cm != null ? (s_pClusterWorldContainers.GetValue(cm, null) as IList) : null;
+                    if (wcs != null)
+                    {
+                        for (int i = 0; i < wcs.Count; i++)
+                        {
+                            object wc = wcs[i];
+                            if (!IsUnityAlive(wc) || s_fWorldId == null) continue;
+                            int wid = (int)s_fWorldId.GetValue(wc);
+                            int ox, oy;
+                            string wname = GetWorldDisplayNameSafe(wid, out ox, out oy);
+                            int ww = gridW, wh = gridH;
+                            if (s_pWorldSize != null && s_fV2ix != null && s_fV2iy != null)
+                            {
+                                object ws = s_pWorldSize.GetValue(wc, null);
+                                if (ws != null)
+                                {
+                                    ww = (int)s_fV2ix.GetValue(ws);
+                                    wh = (int)s_fV2iy.GetValue(ws);
+                                }
+                            }
+                            if (ww > 0 && wh > 0)
+                            {
+                                worlds.Add(new OverlayWorldBox { Id = wid, Name = SanitizeFieldToken(wname), OffX = ox, OffY = oy, W = ww, H = wh });
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            if (worlds.Count == 0 && gridW > 0 && gridH > 0)
+                worlds.Add(new OverlayWorldBox { Id = 0, Name = "主殖民地", OffX = 0, OffY = 0, W = gridW, H = gridH });
+            return worlds;
+        }
+
+        static OverlayWorldBox PickOverlayWorld(int requestedWorldId, List<OverlayWorldBox> worlds)
+        {
+            int targetId = requestedWorldId;
+            if (targetId < 0 && s_fClusterMgrInst != null && s_pClusterActiveWorldId != null)
+            {
+                try
+                {
+                    object cm = s_fClusterMgrInst.GetValue(null);
+                    if (cm != null) targetId = (int)s_pClusterActiveWorldId.GetValue(cm, null);
+                }
+                catch { }
+            }
+            for (int i = 0; i < worlds.Count; i++)
+                if (worlds[i].Id == targetId) return worlds[i];
+            return worlds[0];
+        }
+
+        static void BuildElementLookup(
+            out IList elems,
+            out string[] ids,
+            out string[] names,
+            out byte[] states,
+            out byte[] rgbR,
+            out byte[] rgbG,
+            out byte[] rgbB)
+        {
+            elems = s_fElements != null ? (s_fElements.GetValue(null) as IList) : null;
+            int n = elems != null ? elems.Count : 0;
+            ids = new string[n];
+            names = new string[n];
+            states = new byte[n];
+            rgbR = new byte[n];
+            rgbG = new byte[n];
+            rgbB = new byte[n];
+            for (int i = 0; i < n; i++)
+            {
+                object e = elems[i];
+                if (e == null) { ids[i] = ""; names[i] = ""; continue; }
+                try
+                {
+                    object eidObj = s_fElemId != null ? s_fElemId.GetValue(e) : null;
+                    ids[i] = eidObj != null ? SanitizeFieldToken(eidObj.ToString()) : ("E" + i);
+                    string nm = s_mElemGetName != null ? (s_mElemGetName.Invoke(e, null) as string) : ids[i];
+                    names[i] = SanitizeFieldToken(string.IsNullOrEmpty(nm) ? ids[i] : nm);
+                    object stObj = s_fElemState != null ? s_fElemState.GetValue(e) : null;
+                    states[i] = stObj != null ? (byte)(Convert.ToInt32(stObj) & 3) : (byte)0;
+                    object sub = s_fElemSub != null ? s_fElemSub.GetValue(e) : null;
+                    object col = (sub != null && s_fSubColour != null) ? s_fSubColour.GetValue(sub) : null;
+                    if (col != null && s_fColR != null && s_fColG != null && s_fColB != null)
+                    {
+                        rgbR[i] = Convert.ToByte(s_fColR.GetValue(col));
+                        rgbG[i] = Convert.ToByte(s_fColG.GetValue(col));
+                        rgbB[i] = Convert.ToByte(s_fColB.GetValue(col));
+                    }
+                    else
+                    {
+                        rgbR[i] = 128; rgbG[i] = 128; rgbB[i] = 128;
+                    }
+                }
+                catch { ids[i] = ""; names[i] = ""; }
+            }
+        }
+
+        static string ReadDiseaseName(byte dIdx)
+        {
+            if (dIdx == 255 || s_mDbGet == null || s_fDbDiseases == null || s_mDiseaseGetName == null) return "";
+            try
+            {
+                object db = s_mDbGet.Invoke(null, null);
+                object disSet = db != null ? s_fDbDiseases.GetValue(db) : null;
+                FieldInfo fr = disSet != null ? FindFieldChain(disSet.GetType(), "resources") : null;
+                IList res = fr != null ? (fr.GetValue(disSet) as IList) : null;
+                if (res != null && dIdx < res.Count && res[dIdx] != null)
+                {
+                    string nm = s_mDiseaseGetName.Invoke(res[dIdx], null) as string;
+                    return SanitizeFieldToken(nm);
+                }
+            }
+            catch { }
+            return "病菌#" + dIdx;
+        }
+
+        static void CommitTempFile(string tmpPath, string finalPath)
+        {
+            string dir = Path.GetDirectoryName(finalPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            if (File.Exists(finalPath)) File.Delete(finalPath);
+            File.Move(tmpPath, finalPath);
+        }
+
+        static string CmdInfoCard()
+        {
+            int cell;
+            if (!TryGetCursorCell(out cell) || !IsValidGameCell(cell))
+                return "ERR no-cell";
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+            if (gridW <= 0 || cell >= gridC) return "ERR grid";
+
+            int x = cell % gridW;
+            int y = cell / gridW;
+            byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+            int wid = (worldIdx != null && cell < worldIdx.Length && worldIdx[cell] != 255) ? worldIdx[cell] : 0;
+            int ox, oy;
+            string wname = SanitizeFieldToken(GetWorldDisplayNameSafe(wid, out ox, out oy));
+            int dispX = (x >= ox) ? (x - ox) : x;
+            int dispY = (y >= oy) ? (y - oy) : y;
+
+            string elemName = "未知", elemId = "";
+            int state = 0;
+            float massKg = 0f, tempC = 0f;
+            if (s_fGridElemIdx != null && s_mGridGetElemIdx != null && s_fGridMass != null && s_mGridGetMass != null
+                && s_fGridTemp != null && s_mGridGetTemp != null && s_fElements != null)
+            {
+                try
+                {
+                    object idxerElem = s_fGridElemIdx.GetValue(null);
+                    object idxerMass = s_fGridMass.GetValue(null);
+                    object idxerTemp = s_fGridTemp.GetValue(null);
+                    object[] arg1 = new object[] { cell };
+                    ushort eIdx = FastElemIdx(cell, idxerElem, arg1);
+                    massKg = FastMass(cell, idxerMass, arg1);
+                    float tempK = FastTemp(cell, idxerTemp, arg1);
+                    tempC = tempK > 0f ? (tempK - 273.15f) : 0f;
+                    IList elems = s_fElements.GetValue(null) as IList;
+                    if (elems != null && eIdx < elems.Count && elems[eIdx] != null)
+                    {
+                        object eo = elems[eIdx];
+                        object eid = s_fElemId != null ? s_fElemId.GetValue(eo) : null;
+                        elemId = eid != null ? SanitizeFieldToken(eid.ToString()) : "";
+                        string en = s_mElemGetName != null ? (s_mElemGetName.Invoke(eo, null) as string) : elemId;
+                        elemName = SanitizeFieldToken(string.IsNullOrEmpty(en) ? elemId : en);
+                        if (s_fElemState != null) state = Convert.ToInt32(s_fElemState.GetValue(eo)) & 3;
+                    }
+                }
+                catch { }
+            }
+
+            string germName = "无";
+            int germCount = 0;
+            try
+            {
+                if (s_fGridDisIdx != null && s_mGridGetDisIdx != null && s_fGridDisCnt != null && s_mGridGetDisCnt != null)
+                {
+                    byte dIdx = (byte)s_mGridGetDisIdx.Invoke(s_fGridDisIdx.GetValue(null), new object[] { cell });
+                    int dCnt = (int)s_mGridGetDisCnt.Invoke(s_fGridDisCnt.GetValue(null), new object[] { cell });
+                    if (dCnt > 0 && dIdx != 255)
+                    {
+                        germName = ReadDiseaseName(dIdx);
+                        germCount = dCnt;
+                    }
+                }
+            }
+            catch { }
+
+            int lux = 0;
+            try
+            {
+                int[] lcs = s_fGridLightCount != null ? (s_fGridLightCount.GetValue(null) as int[]) : null;
+                if (lcs != null && cell < lcs.Length) lux = lcs[cell];
+            }
+            catch { }
+            float rads = FastRad(cell);
+
+            string bldName = "", bldId = "", bldOp = "", bldPower = "", bldItems = "";
+            object bldObj = ReadGridObjectAt(cell, s_layerBuilding) ?? ReadGridObjectAt(cell, s_layerFoundation);
+            if (IsUnityAlive(bldObj))
+            {
+                bldId = SanitizeFieldToken(ReadPrefabName(bldObj));
+                bldName = SanitizeFieldToken(ReadBuildingDisplayName(bldObj, bldId));
+                try
+                {
+                    if (s_tOperational != null && s_mOpIsOperational != null)
+                    {
+                        object op = GetUnityComponent(bldObj, s_tOperational);
+                        if (IsUnityAlive(op))
+                            bldOp = ((bool)s_mOpIsOperational.Invoke(op, null)) ? "运行中" : "未运行";
+                    }
+                }
+                catch { }
+                try
+                {
+                    if (s_tEnergyConsumer != null)
+                    {
+                        object ec = GetUnityComponent(bldObj, s_tEnergyConsumer);
+                        if (IsUnityAlive(ec))
+                        {
+                            float wUsed = s_mEcWattsUsed != null ? Convert.ToSingle(s_mEcWattsUsed.Invoke(ec, null)) : 0f;
+                            float wNeed = s_mEcWattsNeeded != null ? Convert.ToSingle(s_mEcWattsNeeded.Invoke(ec, null)) : 0f;
+                            bool pwr = s_mEcIsPowered != null && (bool)s_mEcIsPowered.Invoke(ec, null);
+                            bldPower = string.Format(CultureInfo.InvariantCulture, "用电 {0:0}/{1:0} W ({2})", wUsed, wNeed, pwr ? "供电" : "断电");
+                        }
+                    }
+                }
+                catch { }
+                try
+                {
+                    if (string.IsNullOrEmpty(bldPower) && s_tGenerator != null)
+                    {
+                        object gen = GetUnityComponent(bldObj, s_tGenerator);
+                        if (IsUnityAlive(gen))
+                        {
+                            float wr = s_mGenRating != null ? Convert.ToSingle(s_mGenRating.Invoke(gen, null)) : 0f;
+                            float j = s_mGenJoules != null ? Convert.ToSingle(s_mGenJoules.Invoke(gen, null)) : 0f;
+                            float c = s_mGenCap != null ? Convert.ToSingle(s_mGenCap.Invoke(gen, null)) : 0f;
+                            bldPower = string.Format(CultureInfo.InvariantCulture, "发电 {0:0} W · 储电 {1:0}/{2:0} J", wr, j, c);
+                        }
+                    }
+                }
+                catch { }
+                try
+                {
+                    if (s_tBattery != null)
+                    {
+                        object bat = GetUnityComponent(bldObj, s_tBattery);
+                        if (IsUnityAlive(bat))
+                        {
+                            float j = s_mBatJoules != null ? Convert.ToSingle(s_mBatJoules.Invoke(bat, null)) : 0f;
+                            float c = s_mBatCap != null ? Convert.ToSingle(s_mBatCap.Invoke(bat, null)) : 0f;
+                            float pct = s_mBatPct != null ? Convert.ToSingle(s_mBatPct.Invoke(bat, null)) * 100f : 0f;
+                            string bStr = string.Format(CultureInfo.InvariantCulture, "电池 {0:0}/{1:0} J ({2:0.#}%)", j, c, pct);
+                            bldPower = string.IsNullOrEmpty(bldPower) ? bStr : (bldPower + "；" + bStr);
+                        }
+                    }
+                }
+                catch { }
+                try
+                {
+                    if (s_tStorage != null && s_fStorageItems != null)
+                    {
+                        object st = GetUnityComponent(bldObj, s_tStorage);
+                        IList sitems = IsUnityAlive(st) ? (s_fStorageItems.GetValue(st) as IList) : null;
+                        if (sitems != null && sitems.Count > 0)
+                        {
+                            Dictionary<string, float> byName = new Dictionary<string, float>(StringComparer.Ordinal);
+                            for (int i = 0; i < sitems.Count; i++)
+                            {
+                                object go = sitems[i];
+                                if (!IsUnityAlive(go)) continue;
+                                object pe = s_tPrimaryElem != null ? GetUnityComponent(go, s_tPrimaryElem) : null;
+                                float mKg = (IsUnityAlive(pe) && s_pPeMass != null) ? Convert.ToSingle(s_pPeMass.GetValue(pe, null)) : 0f;
+                                string nm = SanitizeFieldToken(ReadBuildingDisplayName(go, ReadPrefabName(go)));
+                                if (string.IsNullOrEmpty(nm)) nm = "物品";
+                                float prev;
+                                byName[nm] = (byName.TryGetValue(nm, out prev) ? prev : 0f) + mKg;
+                            }
+                            List<string> chunks = new List<string>();
+                            foreach (KeyValuePair<string, float> kv in byName)
+                            {
+                                chunks.Add(string.Format(CultureInfo.InvariantCulture, "{0}:{1:0.##}kg", kv.Key, kv.Value));
+                                if (chunks.Count >= 6) break;
+                            }
+                            bldItems = string.Join("^", chunks.ToArray());
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            string logicStr = "";
+            try
+            {
+                object game = GetGameInstance();
+                object lcm = (game != null && s_fGameLogicMgr != null) ? s_fGameLogicMgr.GetValue(game) : null;
+                object net = (lcm != null && s_mLcmGetNetForCell != null) ? s_mLcmGetNetForCell.Invoke(lcm, new object[] { cell }) : null;
+                if (net != null && s_mLcnOutVal != null)
+                {
+                    int netId = s_fNetId != null ? Convert.ToInt32(s_fNetId.GetValue(net)) : 0;
+                    int outVal = Convert.ToInt32(s_mLcnOutVal.Invoke(net, null));
+                    int bits = s_mLcnBitsUsed != null ? Convert.ToInt32(s_mLcnBitsUsed.Invoke(net, null)) : 1;
+                    int wc = s_mLcnWireCount != null ? Convert.ToInt32(s_mLcnWireCount.Invoke(net, null)) : 0;
+                    logicStr = string.Format(CultureInfo.InvariantCulture, "网络#{0}({1}位) · 输出 {2} · 线长 {3}", netId, bits, outVal, wc);
+                }
+            }
+            catch { }
+
+            string entitiesStr = "";
+            try
+            {
+                List<string> ents = new List<string>();
+                object mObj = ReadGridObjectAt(cell, s_layerMinion);
+                if (IsUnityAlive(mObj)) ents.Add("复制人:" + SanitizeFieldToken(ReadBuildingDisplayName(mObj, ReadPrefabName(mObj))));
+                object cObj = ReadGridObjectAt(cell, s_layerCritter);
+                if (IsUnityAlive(cObj)) ents.Add("小动物:" + SanitizeFieldToken(ReadBuildingDisplayName(cObj, ReadPrefabName(cObj))));
+                object pObj = ReadGridObjectAt(cell, s_layerPlant);
+                if (IsUnityAlive(pObj)) ents.Add("植物:" + SanitizeFieldToken(ReadBuildingDisplayName(pObj, ReadPrefabName(pObj))));
+                object pkHead = ReadGridObjectAt(cell, s_layerPickupables);
+                if (IsUnityAlive(pkHead)) ents.Add("杂物:" + SanitizeFieldToken(ReadBuildingDisplayName(pkHead, ReadPrefabName(pkHead))));
+                entitiesStr = string.Join("^", ents.ToArray());
+            }
+            catch { }
+
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK infocard|{0}|{1},{2}|{3}|{4}|{5}|{6:0.###}|{7:0.##}|{8}|{9}|{10}|{11:0.#}|{12}|{13}|{14}|{15}|{16}|{17}|{18}",
+                wid, dispX, dispY, wname, elemName, state, massKg, tempC,
+                germName, germCount, lux, rads,
+                bldName, bldId, bldOp, bldPower, bldItems, logicStr, entitiesStr);
+        }
+
+        static string CmdGasSnap(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            if (ps.Length < 3) return "ERR args";
+            int reqWorld = -1, step = 2;
+            int.TryParse(ps[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out reqWorld);
+            int.TryParse(ps[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out step);
+            step = Math.Max(1, Math.Min(4, step));
+            string outPath = ps[2].Trim();
+            if (string.IsNullOrEmpty(outPath)) return "ERR empty-path";
+
+            if (s_fGridW == null || s_fGridC == null || s_fGridElemIdx == null || s_mGridGetElemIdx == null
+                || s_fGridMass == null || s_mGridGetMass == null || s_fGridTemp == null || s_mGridGetTemp == null || s_fElements == null)
+                return "ERR no-grid-api";
+
+            List<OverlayWorldBox> worlds = CollectOverlayWorlds();
+            if (worlds.Count == 0) return "ERR no-world";
+            OverlayWorldBox target = PickOverlayWorld(reqWorld, worlds);
+
+            int gridW = (int)s_fGridW.GetValue(null);
+            int gridC = (int)s_fGridC.GetValue(null);
+            byte[] vis = s_fGridVisible != null ? (s_fGridVisible.GetValue(null) as byte[]) : null;
+            object boxIdxer = s_fGridElemIdx.GetValue(null);
+            object boxMass = s_fGridMass.GetValue(null);
+            object boxTemp = s_fGridTemp.GetValue(null);
+            object[] arg1 = new object[1];
+
+            IList elems;
+            string[] elemIds, elemNames;
+            byte[] elemStates, rgbR, rgbG, rgbB;
+            BuildElementLookup(out elems, out elemIds, out elemNames, out elemStates, out rgbR, out rgbG, out rgbB);
+
+            int sw = Math.Max(1, (target.W + step - 1) / step);
+            int sh = Math.Max(1, (target.H + step - 1) / step);
+            Dictionary<int, double> gasTotalsKg = new Dictionary<int, double>();
+            string tmpPath = outPath + ".tmp";
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+
+            using (MemoryStream ms = new MemoryStream(sw * sh * 12 + 4096))
+            using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
+            {
+                bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'G' });
+                bw.Write((int)1);
+                bw.Write(target.Id);
+                bw.Write(target.Name ?? "");
+                bw.Write(target.OffX);
+                bw.Write(target.OffY);
+                bw.Write(target.W);
+                bw.Write(target.H);
+                bw.Write(step);
+                bw.Write(sw);
+                bw.Write(sh);
+
+                bw.Write(worlds.Count);
+                for (int i = 0; i < worlds.Count; i++)
+                {
+                    bw.Write(worlds[i].Id);
+                    bw.Write(worlds[i].Name ?? "");
+                    bw.Write(worlds[i].W);
+                    bw.Write(worlds[i].H);
+                }
+
+                bw.Write(elemIds.Length);
+                for (int i = 0; i < elemIds.Length; i++)
+                {
+                    bw.Write(elemIds[i] ?? "");
+                    bw.Write(elemNames[i] ?? "");
+                    bw.Write(elemStates[i]);
+                    bw.Write(rgbR[i]);
+                    bw.Write(rgbG[i]);
+                    bw.Write(rgbB[i]);
+                }
+
+                long cellsOffset = ms.Position;
+                for (int sy = 0; sy < sh; sy++)
+                {
+                    int gy = target.OffY + sy * step;
+                    for (int sx = 0; sx < sw; sx++)
+                    {
+                        int gx = target.OffX + sx * step;
+                        int cell = gy * gridW + gx;
+                        if (cell < 0 || cell >= gridC || gx < 0 || gx >= gridW)
+                        {
+                            bw.Write((byte)0); bw.Write((ushort)0); bw.Write(0f); bw.Write(0f);
+                            continue;
+                        }
+                        bool revealed = FastRevealed(cell) || (vis != null && cell < vis.Length && vis[cell] > 0);
+                        if (!revealed)
+                        {
+                            bw.Write((byte)0); bw.Write((ushort)0); bw.Write(0f); bw.Write(0f);
+                            continue;
+                        }
+                        ushort ei = FastElemIdx(cell, boxIdxer, arg1);
+                        float mass = FastMass(cell, boxMass, arg1);
+                        float tk = FastTemp(cell, boxTemp, arg1);
+                        float tc = tk > 0f ? (tk - 273.15f) : 0f;
+                        byte st = ei < elemStates.Length ? elemStates[ei] : (byte)0;
+                        byte kind = (byte)(st == 0 ? 1 : (st == 1 ? 2 : (st == 3 ? 3 : 4)));
+                        if (kind == 2 && mass > 0f)
+                        {
+                            double prev;
+                            gasTotalsKg[ei] = (gasTotalsKg.TryGetValue(ei, out prev) ? prev : 0.0) + mass * step * step;
+                        }
+                        bw.Write(kind);
+                        bw.Write(ei);
+                        bw.Write(mass);
+                        bw.Write(tc);
+                    }
+                }
+                long afterCells = ms.Position;
+                bw.Write(gasTotalsKg.Count);
+                foreach (KeyValuePair<int, double> kv in gasTotalsKg)
+                {
+                    bw.Write((ushort)kv.Key);
+                    bw.Write((float)kv.Value);
+                }
+                bw.Flush();
+                string dir = Path.GetDirectoryName(tmpPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllBytes(tmpPath, ms.ToArray());
+                CommitTempFile(tmpPath, outPath);
+                if (afterCells < cellsOffset) return "ERR io";
+            }
+
+            watch.Stop();
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK gassnap|{0}|samples:{1}|gases:{2}|ms:{3}", outPath, sw * sh, gasTotalsKg.Count, watch.ElapsedMilliseconds);
+        }
+
+        static string CmdMapSnap(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            if (ps.Length < 3) return "ERR args";
+            int reqWorld = -1, step = 2;
+            int.TryParse(ps[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out reqWorld);
+            int.TryParse(ps[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out step);
+            step = Math.Max(1, Math.Min(4, step));
+            string outPath = ps[2].Trim();
+            if (string.IsNullOrEmpty(outPath)) return "ERR empty-path";
+
+            if (s_fGridW == null || s_fGridC == null || s_fGridElemIdx == null || s_mGridGetElemIdx == null
+                || s_fGridTemp == null || s_mGridGetTemp == null || s_fElements == null)
+                return "ERR no-grid-api";
+
+            List<OverlayWorldBox> worlds = CollectOverlayWorlds();
+            if (worlds.Count == 0) return "ERR no-world";
+            OverlayWorldBox target = PickOverlayWorld(reqWorld, worlds);
+
+            int gridW = (int)s_fGridW.GetValue(null);
+            int gridC = (int)s_fGridC.GetValue(null);
+            byte[] vis = s_fGridVisible != null ? (s_fGridVisible.GetValue(null) as byte[]) : null;
+            byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+            object boxIdxer = s_fGridElemIdx.GetValue(null);
+            object boxTemp = s_fGridTemp.GetValue(null);
+            object[] arg1 = new object[1];
+
+            IList elems;
+            string[] elemIds, elemNames;
+            byte[] elemStates, rgbR, rgbG, rgbB;
+            BuildElementLookup(out elems, out elemIds, out elemNames, out elemStates, out rgbR, out rgbG, out rgbB);
+
+            int buildingCount = 0;
+            IList blds = GetComponentItems(s_fCompBuildingCompletes);
+            if (blds != null)
+            {
+                for (int i = 0; i < blds.Count; i++)
+                {
+                    if (blds[i] != null && ReadObjWorldId(blds[i], worldIdx, gridW, gridC) == target.Id)
+                        buildingCount++;
+                }
+            }
+
+            List<int> gIds = new List<int>(), gX = new List<int>(), gY = new List<int>();
+            List<string> gNames = new List<string>();
+            List<object> geysers = CollectAllLiveGeysers();
+            for (int i = 0; i < geysers.Count; i++)
+            {
+                object g = geysers[i];
+                if (g == null || ReadObjWorldId(g, worldIdx, gridW, gridC) != target.Id) continue;
+                int c = ReadObjCell(g, gridW, gridC);
+                if (c < 0) continue;
+                gIds.Add(GetUnityInstanceId(g));
+                gNames.Add(ReadBuildingDisplayName(g, ReadPrefabName(g)));
+                gX.Add((c % gridW) - target.OffX);
+                gY.Add((c / gridW) - target.OffY);
+            }
+
+            List<string> dNames = new List<string>();
+            List<byte> dBio = new List<byte>();
+            List<int> dX = new List<int>(), dY = new List<int>();
+            IList minions = GetLiveMinions();
+            if (minions != null)
+            {
+                for (int i = 0; i < minions.Count; i++)
+                {
+                    object m = minions[i];
+                    if (m == null || ReadObjWorldId(m, worldIdx, gridW, gridC) != target.Id) continue;
+                    int c = ReadObjCell(m, gridW, gridC);
+                    if (c < 0) continue;
+                    string mdl;
+                    string dname = SanitizeFieldToken(GetDupeNameAndModel(m, out mdl));
+                    dNames.Add(string.IsNullOrEmpty(dname) ? "复制人" : dname);
+                    dBio.Add((byte)((mdl != null && mdl.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0) ? 1 : 0));
+                    dX.Add((c % gridW) - target.OffX);
+                    dY.Add((c / gridW) - target.OffY);
+                }
+            }
+
+            int sw = Math.Max(1, (target.W + step - 1) / step);
+            int sh = Math.Max(1, (target.H + step - 1) / step);
+            string tmpPath = outPath + ".tmp";
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+
+            using (MemoryStream ms = new MemoryStream(sw * sh * 9 + 4096))
+            using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
+            {
+                bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'M' });
+                bw.Write((int)1);
+                bw.Write(target.Id);
+                bw.Write(target.Name ?? "");
+                bw.Write(target.OffX);
+                bw.Write(target.OffY);
+                bw.Write(target.W);
+                bw.Write(target.H);
+                bw.Write(step);
+                bw.Write(sw);
+                bw.Write(sh);
+                bw.Write(buildingCount);
+
+                bw.Write(worlds.Count);
+                for (int i = 0; i < worlds.Count; i++)
+                {
+                    bw.Write(worlds[i].Id);
+                    bw.Write(worlds[i].Name ?? "");
+                    bw.Write(worlds[i].W);
+                    bw.Write(worlds[i].H);
+                }
+
+                for (int sy = 0; sy < sh; sy++)
+                {
+                    int gy = target.OffY + sy * step;
+                    for (int sx = 0; sx < sw; sx++)
+                    {
+                        int gx = target.OffX + sx * step;
+                        int cell = gy * gridW + gx;
+                        if (cell < 0 || cell >= gridC || gx < 0 || gx >= gridW)
+                        {
+                            bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)14); bw.Write((byte)16); bw.Write((byte)21); bw.Write(0f);
+                            continue;
+                        }
+                        byte rev = (byte)((FastRevealed(cell) || (vis != null && cell < vis.Length && vis[cell] > 0)) ? 1 : 0);
+                        ushort ei = FastElemIdx(cell, boxIdxer, arg1);
+                        float tk = FastTemp(cell, boxTemp, arg1);
+                        float tc = tk > 0f ? (tk - 273.15f) : 0f;
+                        byte st = ei < elemStates.Length ? elemStates[ei] : (byte)0;
+                        bw.Write(rev);
+                        bw.Write(st);
+                        bw.Write(ei < rgbR.Length ? rgbR[ei] : (byte)40);
+                        bw.Write(ei < rgbG.Length ? rgbG[ei] : (byte)45);
+                        bw.Write(ei < rgbB.Length ? rgbB[ei] : (byte)55);
+                        bw.Write(tc);
+                    }
+                }
+
+                bw.Write(gIds.Count);
+                for (int i = 0; i < gIds.Count; i++)
+                {
+                    bw.Write(gIds[i]);
+                    bw.Write(gNames[i] ?? "");
+                    bw.Write(gX[i]);
+                    bw.Write(gY[i]);
+                }
+
+                bw.Write(dNames.Count);
+                for (int i = 0; i < dNames.Count; i++)
+                {
+                    bw.Write(dNames[i] ?? "");
+                    bw.Write(dBio[i]);
+                    bw.Write(dX[i]);
+                    bw.Write(dY[i]);
+                }
+
+                bw.Flush();
+                string dir = Path.GetDirectoryName(tmpPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllBytes(tmpPath, ms.ToArray());
+                CommitTempFile(tmpPath, outPath);
+            }
+
+            watch.Stop();
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK mapsnap|{0}|samples:{1}|geysers:{2}|dupes:{3}|ms:{4}",
+                outPath, sw * sh, gIds.Count, dNames.Count, watch.ElapsedMilliseconds);
+        }
+
+        static string CmdAutoSnap(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            if (ps.Length < 2) return "ERR args";
+            int reqWorld = -1;
+            int.TryParse(ps[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out reqWorld);
+            string outPath = ps[1].Trim();
+            if (string.IsNullOrEmpty(outPath)) return "ERR empty-path";
+
+            object game = GetGameInstance();
+            object sys = (game != null && s_fGameLogicSys != null) ? s_fGameLogicSys.GetValue(game) : null;
+            if (sys == null) return "ERR no-logic-sys";
+            if (s_mSysGetNetworks == null) s_mSysGetNetworks = sys.GetType().GetMethod("GetNetworks", ALL, null, Type.EmptyTypes, null);
+            IList nets = s_mSysGetNetworks != null ? (s_mSysGetNetworks.Invoke(sys, null) as IList) : null;
+            if (nets == null) return "ERR no-networks";
+
+            List<OverlayWorldBox> worlds = CollectOverlayWorlds();
+            if (worlds.Count == 0) return "ERR no-world";
+            OverlayWorldBox target = PickOverlayWorld(reqWorld, worlds);
+
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+            if (gridW <= 0) return "ERR grid";
+
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            string tmpPath = outPath + ".tmp";
+
+            using (MemoryStream ms = new MemoryStream(8192))
+            using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
+            {
+                bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'A' });
+                bw.Write((int)1);
+                bw.Write(target.Id);
+                bw.Write(target.Name ?? "");
+                bw.Write(target.OffX);
+                bw.Write(target.OffY);
+                bw.Write(target.W);
+                bw.Write(target.H);
+
+                bw.Write(worlds.Count);
+                for (int i = 0; i < worlds.Count; i++)
+                {
+                    bw.Write(worlds[i].Id);
+                    bw.Write(worlds[i].Name ?? "");
+                    bw.Write(worlds[i].W);
+                    bw.Write(worlds[i].H);
+                }
+
+                // Collect networks belonging to target world (readonly!)
+                List<object> keptNets = new List<object>();
+                for (int i = 0; i < nets.Count; i++)
+                {
+                    object net = nets[i];
+                    if (net == null) continue;
+                    bool inWorld = false;
+                    try
+                    {
+                        if (s_fLcnWireGroups != null && s_mLwGetNetCell != null)
+                        {
+                            Array wgs = s_fLcnWireGroups.GetValue(net) as Array;
+                            if (wgs != null)
+                            {
+                                for (int g = 0; g < wgs.Length && !inWorld; g++)
+                                {
+                                    IList wires = wgs.GetValue(g) as IList;
+                                    if (wires == null || wires.Count == 0) continue;
+                                    int c = (int)s_mLwGetNetCell.Invoke(wires[0], null);
+                                    if (c >= 0 && c < gridC)
+                                    {
+                                        int wx = c % gridW;
+                                        int wy = c / gridW;
+                                        if (wx >= target.OffX && wx < target.OffX + target.W && wy >= target.OffY && wy < target.OffY + target.H)
+                                            inWorld = true;
+                                    }
+                                }
+                            }
+                        }
+                        if (!inWorld && s_mLcnSenders != null && s_mSenderCell != null)
+                        {
+                            IList senders = s_mLcnSenders.Invoke(net, null) as IList;
+                            if (senders != null && senders.Count > 0)
+                            {
+                                int c = (int)s_mSenderCell.Invoke(senders[0], null);
+                                if (c >= 0 && c < gridC)
+                                {
+                                    int wx = c % gridW;
+                                    int wy = c / gridW;
+                                    if (wx >= target.OffX && wx < target.OffX + target.W && wy >= target.OffY && wy < target.OffY + target.H)
+                                        inWorld = true;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                    if (inWorld) keptNets.Add(net);
+                }
+
+                bw.Write(keptNets.Count);
+                for (int i = 0; i < keptNets.Count; i++)
+                {
+                    object net = keptNets[i];
+                    int netId = s_fNetId != null ? Convert.ToInt32(s_fNetId.GetValue(net)) : (i + 1);
+                    int outVal = s_mLcnOutVal != null ? Convert.ToInt32(s_mLcnOutVal.Invoke(net, null)) : 0;
+                    int bitsUsed = s_mLcnBitsUsed != null ? Convert.ToInt32(s_mLcnBitsUsed.Invoke(net, null)) : 1;
+                    int wireCnt = s_mLcnWireCount != null ? Convert.ToInt32(s_mLcnWireCount.Invoke(net, null)) : 0;
+                    object ovWire = s_fLcnOverloadedWire != null ? s_fLcnOverloadedWire.GetValue(net) : null;
+                    byte overloaded = (byte)(IsUnityAlive(ovWire) ? 1 : 0);
+
+                    bw.Write(netId);
+                    bw.Write(outVal);
+                    bw.Write(bitsUsed);
+                    bw.Write(overloaded);
+                    bw.Write(wireCnt);
+
+                    List<int> wXs = new List<int>(), wYs = new List<int>();
+                    List<byte> wRib = new List<byte>();
+                    if (s_fLcnWireGroups != null && s_mLwGetNetCell != null)
+                    {
+                        Array wgs = s_fLcnWireGroups.GetValue(net) as Array;
+                        if (wgs != null)
+                        {
+                            for (int g = 0; g < wgs.Length; g++)
+                            {
+                                IList wires = wgs.GetValue(g) as IList;
+                                if (wires == null) continue;
+                                byte isRib = (byte)(g > 0 ? 1 : 0);
+                                for (int w = 0; w < wires.Count; w++)
+                                {
+                                    object wire = wires[w];
+                                    if (!IsUnityAlive(wire)) continue;
+                                    try
+                                    {
+                                        int c = (int)s_mLwGetNetCell.Invoke(wire, null);
+                                        if (c < 0 || c >= gridC) continue;
+                                        byte rib = isRib;
+                                        if (rib == 0 && s_fLwMaxBitDepth != null && Convert.ToInt32(s_fLwMaxBitDepth.GetValue(wire)) > 0)
+                                            rib = 1;
+                                        wXs.Add((c % gridW) - target.OffX);
+                                        wYs.Add((c / gridW) - target.OffY);
+                                        wRib.Add(rib);
+                                    }
+                                    catch { }
+                                }
+                            }
+                        }
+                    }
+                    bw.Write(wXs.Count);
+                    for (int k = 0; k < wXs.Count; k++)
+                    {
+                        bw.Write(wXs[k]);
+                        bw.Write(wYs[k]);
+                        bw.Write(wRib[k]);
+                    }
+
+                    IList senders = s_mLcnSenders != null ? (s_mLcnSenders.Invoke(net, null) as IList) : null;
+                    List<int> sXs = new List<int>(), sYs = new List<int>(), sVs = new List<int>();
+                    List<string> sNs = new List<string>();
+                    if (senders != null && s_mSenderCell != null)
+                    {
+                        for (int k = 0; k < senders.Count; k++)
+                        {
+                            object sd = senders[k];
+                            if (sd == null) continue;
+                            try
+                            {
+                                int c = (int)s_mSenderCell.Invoke(sd, null);
+                                int v = s_mSenderVal != null ? Convert.ToInt32(s_mSenderVal.Invoke(sd, null)) : 0;
+                                if (c < 0 || c >= gridC) continue;
+                                sXs.Add((c % gridW) - target.OffX);
+                                sYs.Add((c / gridW) - target.OffY);
+                                sVs.Add(v);
+                                sNs.Add(ReadLogicEndpointName(sd, c, "发送端"));
+                            }
+                            catch { }
+                        }
+                    }
+                    bw.Write(sXs.Count);
+                    for (int k = 0; k < sXs.Count; k++)
+                    {
+                        bw.Write(sXs[k]);
+                        bw.Write(sYs[k]);
+                        bw.Write(sVs[k]);
+                        bw.Write(sNs[k] ?? "");
+                    }
+
+                    IList receivers = s_mLcnReceivers != null ? (s_mLcnReceivers.Invoke(net, null) as IList) : null;
+                    List<int> rXs = new List<int>(), rYs = new List<int>();
+                    List<string> rNs = new List<string>();
+                    if (receivers != null && s_mReceiverCell != null)
+                    {
+                        for (int k = 0; k < receivers.Count; k++)
+                        {
+                            object rc = receivers[k];
+                            if (rc == null) continue;
+                            try
+                            {
+                                int c = (int)s_mReceiverCell.Invoke(rc, null);
+                                if (c < 0 || c >= gridC) continue;
+                                rXs.Add((c % gridW) - target.OffX);
+                                rYs.Add((c / gridW) - target.OffY);
+                                rNs.Add(ReadLogicEndpointName(rc, c, "接收端"));
+                            }
+                            catch { }
+                        }
+                    }
+                    bw.Write(rXs.Count);
+                    for (int k = 0; k < rXs.Count; k++)
+                    {
+                        bw.Write(rXs[k]);
+                        bw.Write(rYs[k]);
+                        bw.Write(rNs[k] ?? "");
+                    }
+                }
+
+                bw.Flush();
+                string dir = Path.GetDirectoryName(tmpPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllBytes(tmpPath, ms.ToArray());
+                CommitTempFile(tmpPath, outPath);
+            }
+
+            watch.Stop();
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK autosnap|{0}|nets:{1}|ms:{2}", outPath, nets.Count, watch.ElapsedMilliseconds);
+        }
+
+        // ==================== Headless Standalone Worker (ONIWorldGenWorker.exe) ====================
 
         sealed class BuiltInGeyserRow
         {
@@ -5004,7 +10589,7 @@ namespace ONIPreviewHelper
                     dict[allKnown[i]] = active.Contains(allKnown[i]);
             }
 
-
+            // Populate KPlayerPrefs.instance.ints so DlcManager.IsContentSettingEnabled reads enabled state without native PlayerPrefs
             Type tKpp = s_asmFp.GetType("KPlayerPrefs", false);
             if (tKpp != null)
             {
@@ -5060,7 +10645,7 @@ namespace ONIPreviewHelper
                 PrepopulateDlcManager(activeDlcCsv);
                 SetupHeadlessGlobal();
 
-
+                // Initialize Klei.FileSystem once
                 Type tFs = s_asmFp.GetType("Klei.FileSystem", true);
                 FieldInfo fSources = tFs.GetField("file_sources", ALL);
                 IList sources = fSources != null ? (fSources.GetValue(null) as IList) : null;
@@ -5070,7 +10655,7 @@ namespace ONIPreviewHelper
                     if (mFsInit != null) mFsInit.Invoke(null, null);
                 }
 
-
+                // Clear & reload SettingsCache strictly for the requested DLCs
                 MethodInfo mScClear = s_tSettingsCache.GetMethod("Clear", ALL);
                 if (mScClear != null)
                 {
@@ -5098,7 +10683,7 @@ namespace ONIPreviewHelper
                 if (!tcInitted && s_mTcInit != null)
                     s_mTcInit.Invoke(null, null);
 
-
+                // Load optional catalog override / live game colors exported by GETWORKERDATA
                 Dictionary<int, uint> liveElemColors = new Dictionary<int, uint>();
                 Dictionary<int, string> liveElemNames = new Dictionary<int, string>();
                 List<string[]> liveGeyserRows = new List<string[]>();
@@ -5418,7 +11003,7 @@ namespace ONIPreviewHelper
             allByPrefab[prefabId] = entry;
             allByRaw[rawId] = entry;
 
-
+            // GeyserGenericConfig.GenerateConfigs() calls RemoveAll on disabled DLC entries
             bool ok = true;
             if (activeDlcs != null && activeDlcs.Count > 0)
             {
@@ -5509,11 +11094,24 @@ namespace ONIPreviewHelper
                                 resp = RunBatchPoi(ps[0].Trim(), ps[1].Trim(), ps[2].Trim(), ps[3].Trim(), "", ps[4].Trim(), ps[5].Trim(), recOut);
                             }
                         }
+                        else if (line.StartsWith("MINE ", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string[] ps = line.Substring(5).Split('|');
+                            if (ps.Length < 6) resp = "ERR bad-mine-args";
+                            else
+                                resp = RunMineBatch(ps[0].Trim(), ps[1].Trim(), ps[2].Trim(), ps[3].Trim(), ps[4].Trim(), ps[5].Trim());
+                        }
                         else if (line.StartsWith("FAST ", StringComparison.OrdinalIgnoreCase))
                         {
                             string[] ps = line.Substring(5).Split('|');
                             if (ps.Length < 6) resp = "ERR bad-fast-args";
                             else resp = GeneratePreview(ps[0].Trim() + "|" + ps[1].Trim() + "|" + ps[2].Trim() + "|" + ps[3].Trim() + "|" + ps[4].Trim() + "|" + ps[5].Trim() + "||FASTPOI");
+                        }
+                        else if (line.StartsWith("STARMAP ", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string[] ps = line.Substring(8).Split('|');
+                            if (ps.Length < 6) resp = "ERR bad-starmap-args";
+                            else resp = GenerateStarmap(string.Join("|", ps));
                         }
                         else if (line.StartsWith("PREVIEW ", StringComparison.OrdinalIgnoreCase))
                         {

@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using ONITrainer.Ui;
 
 namespace ONITrainer
 {
@@ -15,11 +16,13 @@ namespace ONITrainer
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
         readonly Action _onRequestAppExit;
+        readonly ToolTip _tip = new ToolTip();   // 批A·A2：原始错误串放 tooltip
 
         CheckBox _chkAdvanced;
         CheckBox _chkEnableHotkeys;
         CheckBox _chkToast;
         CheckBox _chkBackup;
+        CheckBox _chkOverlay;
         CheckBox _chkAutoUpdate;
         Button _btnCheckUpdate;
         volatile bool _checkingUpdate;
@@ -44,7 +47,7 @@ namespace ONITrainer
             _hotkeys = TrainerSettings.GetHotkeys();
 
             Text = "设置与关于  ·  ONI Trainer";
-            ClientSize = new Size(560, 646);
+            ClientSize = new Size(560, 682);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -72,7 +75,7 @@ namespace ONITrainer
                 Size = new Size(280, 26)
             });
 
-
+            // 1. 高级功能开关
             GroupBox grpAdv = new GroupBox
             {
                 Text = "01  高级功能开关",
@@ -85,7 +88,7 @@ namespace ONITrainer
 
             _chkAdvanced = new CheckBox
             {
-                Text = "启用高级功能（高阶存档修改 + 高级种子筛选 + 地图图层）",
+                Text = "启用高级功能（开局喷泉筛选规则 + 地图纯元素/温度图层）",
                 ForeColor = C(TXT),
                 Font = _fontBold,
                 Location = new Point(14, 22),
@@ -96,7 +99,7 @@ namespace ONITrainer
 
             grpAdv.Controls.Add(new Label
             {
-                Text = "关闭（默认）：保持简洁主界面，保留「候选种子交互式地图预览 + 间歇泉/火山/遗迹清单」。",
+                Text = "关闭（默认）：保持开局种子筛选界面简洁，保留「交互式地图预览 + 间歇泉/火山清单」。",
                 ForeColor = C(SUB),
                 Font = _fontReg,
                 Location = new Point(18, 48),
@@ -105,15 +108,15 @@ namespace ONITrainer
 
             grpAdv.Controls.Add(new Label
             {
-                Text = "开启：解锁主界面「07 高级功能」面板（极速建造挖掘/生存状态锁/格子控温与抽真空/\r\n" +
-                       "  复制人与间歇泉火山编辑）、多进程高级种子筛选及纯元素/温度图层。",
+                Text = "开启：解锁「按间歇泉/火山数量、距离、产率与 S-A-B-C 评级多进程筛选」及\r\n" +
+                       "  地图预览的「纯元素色 / 温度热力图切换与分类标注过滤」。",
                 ForeColor = C(0xBFD8CF),
                 Font = _fontReg,
                 Location = new Point(18, 70),
                 Size = new Size(494, 42)
             });
 
-
+            // 2. 全局快捷键配置
             GroupBox grpHk = new GroupBox
             {
                 Text = "02  全局快捷键",
@@ -162,14 +165,14 @@ namespace ONITrainer
                     ForeColor = C(TXT),
                     Font = _fontReg,
                     Location = new Point(x, y + 5),
-                    Size = new Size(156, 20)
+                    Size = new Size(166, 20)
                 });
 
                 int idx = i;
                 Button b = new Button
                 {
-                    Location = new Point(x + 158, y),
-                    Size = new Size(88, 28),
+                    Location = new Point(x + 168, y),
+                    Size = new Size(78, 28),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = C(BTN),
                     ForeColor = C(TXT),
@@ -198,6 +201,13 @@ namespace ONITrainer
             btnResetHk.FlatAppearance.MouseOverBackColor = C(BTN_HOV);
             btnResetHk.Click += (s, e) =>
             {
+                // 批A·A8：恢复默认热键会覆盖自定义设置，统一走自绘确认框（默认焦点=取消）
+                if (!ConfirmDialog.Show(this,
+                    "恢复默认热键",
+                    "将把 6 个全局快捷键全部改回 F5–F10。",
+                    "当前自定义的热键会被覆盖，没有撤销入口（点「保存」后才会写入配置文件）。",
+                    "恢复默认"))
+                    return;
                 CancelCapture();
                 for (int i = 0; i < 6; i++)
                     _hotkeys[i] = TrainerSettings.DefaultHotkeys[i];
@@ -205,12 +215,12 @@ namespace ONITrainer
             };
             grpHk.Controls.Add(btnResetHk);
 
-
+            // 3. 实用体验与更新
             GroupBox grpUx = new GroupBox
             {
                 Text = "03  实用体验、存档保护与更新",
                 Location = new Point(16, 384),
-                Size = new Size(528, 120),
+                Size = new Size(528, 150),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -238,12 +248,23 @@ namespace ONITrainer
             };
             grpUx.Controls.Add(_chkBackup);
 
+            _chkOverlay = new CheckBox
+            {
+                Text = "启用半透明迷你浮窗（Alt+~ 显示/隐藏，Ctrl+Alt+~ 鼠标穿透）",
+                ForeColor = C(TXT),
+                Font = _fontReg,
+                Location = new Point(14, 78),
+                Size = new Size(500, 22),
+                Checked = TrainerSettings.OverlayEnabled
+            };
+            grpUx.Controls.Add(_chkOverlay);
+
             _chkAutoUpdate = new CheckBox
             {
                 Text = "启动时自动检查 GitHub 发布更新（默认关闭）",
                 ForeColor = C(TXT),
                 Font = _fontReg,
-                Location = new Point(14, 80),
+                Location = new Point(14, 106),
                 Size = new Size(372, 22),
                 Checked = TrainerSettings.AutoCheckUpdate
             };
@@ -252,7 +273,7 @@ namespace ONITrainer
             _btnCheckUpdate = new Button
             {
                 Text = "立即检查更新",
-                Location = new Point(396, 77),
+                Location = new Point(396, 103),
                 Size = new Size(118, 28),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
@@ -265,11 +286,11 @@ namespace ONITrainer
             _btnCheckUpdate.Click += (s, e) => CheckUpdateManual();
             grpUx.Controls.Add(_btnCheckUpdate);
 
-
+            // 4. 关于
             GroupBox grpAbout = new GroupBox
             {
                 Text = "04  关于",
-                Location = new Point(16, 512),
+                Location = new Point(16, 542),
                 Size = new Size(528, 78),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
@@ -278,7 +299,7 @@ namespace ONITrainer
 
             grpAbout.Controls.Add(new Label
             {
-                Text = "ONI 修改器  " + AppUpdater.GetCurrentVersionDisplay() + "  ·  独立单文件修改器（无需安装、不改游戏文件）",
+                Text = "ONI 修改器  " + AppUpdater.GetCurrentVersionDisplay() + "  ·  独立单文件外部修改器（不装 Mod、不改游戏文件）",
                 ForeColor = C(TXT),
                 Font = _fontReg,
                 Location = new Point(14, 22),
@@ -308,11 +329,11 @@ namespace ONITrainer
             lnkRepo.LinkClicked += (s, e) => AppUpdater.OpenUrl(AppUpdater.RepoUrl);
             grpAbout.Controls.Add(lnkRepo);
 
-
+            // 底部按钮
             Button btnOpenLog = new Button
             {
                 Text = "打开日志目录",
-                Location = new Point(16, 602),
+                Location = new Point(16, 632),
                 Size = new Size(124, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
@@ -327,7 +348,7 @@ namespace ONITrainer
             Button btnSave = new Button
             {
                 Text = "保存",
-                Location = new Point(348, 602),
+                Location = new Point(348, 632),
                 Size = new Size(94, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(ACC),
@@ -346,7 +367,8 @@ namespace ONITrainer
                     _hotkeys,
                     _chkToast.Checked,
                     _chkBackup.Checked,
-                    _chkAutoUpdate.Checked);
+                    _chkAutoUpdate.Checked,
+                    _chkOverlay.Checked);
                 DialogResult = DialogResult.OK;
                 Close();
             };
@@ -354,7 +376,7 @@ namespace ONITrainer
             Button btnCancel = new Button
             {
                 Text = "取消",
-                Location = new Point(450, 602),
+                Location = new Point(450, 632),
                 Size = new Size(94, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
@@ -405,9 +427,14 @@ namespace ONITrainer
 
                         if (!res.Success)
                         {
+                            // 批A·A2：错误提示只说人话；原始串进 tooltip 与 trainer.log 详情
+                            string human = UiMessage.Humanize(res.Error);
+                            if (_tip != null)
+                                _tip.SetToolTip(_btnCheckUpdate, "最近一次检查更新的原始信息：\r\n" + UiMessage.Detail(res.Error));
+                            AppendUiDetail("检查更新失败", res.Error, human);
                             DialogResult ans = MessageBox.Show(
                                 this,
-                                (res.Error ?? "检查更新失败。") + "\r\n\r\n是否打开 GitHub 发布页手动查看？",
+                                human + "\r\n\r\n是否打开 GitHub 发布页手动查看？",
                                 "检查更新",
                                 MessageBoxButtons.YesNo,
                                 MessageBoxIcon.Warning);
@@ -542,8 +569,25 @@ namespace ONITrainer
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "无法打开日志目录：" + ex.Message, "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                // 批A·A2：错误人话化；原始串写日志详情
+                string human = UiMessage.Humanize(ex.Message);
+                AppendUiDetail("打开日志目录失败", ex.Message, human);
+                MessageBox.Show(this, human, "无法打开日志目录", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        // 批A·A2：纯 UI 展示层的详情落盘（原始串只进上屏 tooltip / trainer.log，不直接弹给用户）
+        static void AppendUiDetail(string context, string raw, string human)
+        {
+            try
+            {
+                string dir = Bridge.RuntimeDir;
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "trainer.log"),
+                    "[" + DateTime.Now.ToString("HH:mm:ss") + "] [详情] " + context + "：" + UiMessage.Detail(raw) +
+                    "（人话：" + human + "）\r\n");
+            }
+            catch { }
         }
     }
 }

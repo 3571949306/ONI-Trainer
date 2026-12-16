@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -15,6 +15,7 @@ namespace ONITrainer
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
         readonly Bridge _bridge;
         readonly Action<string> _log;
+        readonly Action _openProfiles;
 
         static readonly string[,] _attrDefs = new string[,]
         {
@@ -69,10 +70,13 @@ namespace ONITrainer
         Label _lblStatus;
         Button _btnApplyAttr, _btnMaxAttr, _btnAddTrait, _btnRemoveTrait, _btnRefresh;
 
-        public DupeEditorForm(Bridge bridge, Action<string> log)
+        public DupeEditorForm(Bridge bridge, Action<string> log) : this(bridge, log, null) { }
+
+        public DupeEditorForm(Bridge bridge, Action<string> log, Action openProfiles)
         {
             _bridge = bridge;
             _log = log;
+            _openProfiles = openProfiles;
 
             Text = "高级工具 · 复制人属性与特质编辑器";
             ClientSize = new Size(780, 558);
@@ -103,10 +107,11 @@ namespace ONITrainer
                 Font = _fontBold
             });
 
+            bool hasProfiles = _openProfiles != null;
             _cboDupe = new ComboBox
             {
                 Location = new Point(96, 11),
-                Size = new Size(276, 26),
+                Size = new Size(hasProfiles ? 214 : 276, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
@@ -115,17 +120,29 @@ namespace ONITrainer
             _cboDupe.SelectedIndexChanged += (s, e) => ShowSelectedDupe();
             top.Controls.Add(_cboDupe);
 
-            _btnRefresh = MakeBtn("刷新列表", 384, 10, 90, 28, BTN, TXT, false);
+            _btnRefresh = MakeBtn("刷新列表", hasProfiles ? 318 : 384, 10, hasProfiles ? 86 : 90, 28, BTN, TXT, false);
             _btnRefresh.Click += (s, e) => LoadDupes();
             top.Controls.Add(_btnRefresh);
+
+            if (hasProfiles)
+            {
+                Button btnProfiles = MakeBtn("打印舱方案…", 412, 10, 122, 28, BTN, ACC, true);
+                btnProfiles.Click += (s, e) =>
+                {
+                    _openProfiles();
+                    LoadDupes();
+                };
+                top.Controls.Add(btnProfiles);
+            }
 
             _lblStatus = new Label
             {
                 Text = "读取中…",
-                Location = new Point(484, 14),
-                Size = new Size(280, 20),
+                Location = new Point(hasProfiles ? 542 : 484, 14),
+                Size = new Size(hasProfiles ? 224 : 280, 20),
                 ForeColor = C(ACC),
-                TextAlign = ContentAlignment.MiddleRight
+                TextAlign = ContentAlignment.MiddleRight,
+                AutoEllipsis = true
             };
             top.Controls.Add(_lblStatus);
 

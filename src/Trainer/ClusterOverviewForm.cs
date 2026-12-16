@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -34,7 +34,7 @@ namespace ONITrainer
         ListView _lv;
         Label _lblStatus;
         ProgressBar _pb;
-        Button _btnRescan, _btnExportAll, _btnStop;
+        Button _btnRescan, _btnExportAll, _btnStop, _btnLedger;
 
         volatile bool _closing;
         volatile bool _stopReq;
@@ -92,7 +92,6 @@ namespace ONITrainer
 
             BuildUI();
             DpiHelper.ScaleLayout(this);
-            WireResize();
             PopulateInitialRows();
         }
 
@@ -100,12 +99,12 @@ namespace ONITrainer
 
         void BuildUI()
         {
-            Panel top = new Panel { Dock = DockStyle.Top, Height = 54, BackColor = C(CARD) };
+            Panel top = new Panel { Dock = DockStyle.Top, Size = new Size(1000, 54), BackColor = C(CARD) };
             _lblStatus = new Label
             {
                 Text = "准备扫描星群内全部小行星…（双击任意行立即跳转地图预览）",
                 Location = new Point(14, 7),
-                Size = new Size(540, 20),
+                Size = new Size(450, 20),
                 ForeColor = C(ACC),
                 Font = _fontBold,
                 AutoEllipsis = true,
@@ -114,11 +113,15 @@ namespace ONITrainer
             _pb = new ProgressBar
             {
                 Location = new Point(14, 31),
-                Size = new Size(540, 14),
+                Size = new Size(450, 14),
                 Minimum = 0,
                 Maximum = Math.Max(1, _orderedPlacements.Count),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
+
+            _btnLedger = MakeBtn("资源总账", 476, 12, 84, 30, ACC, 0x0E231C, true);
+            _btnLedger.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnLedger.Click += (s, e) => OpenResourceLedger();
 
             _btnRescan = MakeBtn("开始/继续扫描", 568, 12, 112, 30, ACC, 0x0E231C, true);
             _btnRescan.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -139,6 +142,7 @@ namespace ONITrainer
 
             top.Controls.Add(_lblStatus);
             top.Controls.Add(_pb);
+            top.Controls.Add(_btnLedger);
             top.Controls.Add(_btnRescan);
             top.Controls.Add(_btnExportAll);
             top.Controls.Add(_btnStop);
@@ -155,7 +159,8 @@ namespace ONITrainer
                 MultiSelect = false,
                 BackColor = C(CARD),
                 ForeColor = C(TXT),
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.FixedSingle,
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
             };
             _lv.Columns.Add("#", 38);
             _lv.Columns.Add("小行星", 150);
@@ -189,15 +194,6 @@ namespace ONITrainer
             b.FlatAppearance.BorderSize = 0;
             b.FlatAppearance.MouseOverBackColor = C(bg == ACC ? ACC_HOV : BTN_HOV);
             return b;
-        }
-
-        void WireResize()
-        {
-            Resize += (s, e) =>
-            {
-                if (_lv != null)
-                    _lv.Size = new Size(Math.Max(200, ClientSize.Width - 24), Math.Max(160, ClientSize.Height - 76));
-            };
         }
 
         protected override void OnShown(EventArgs e)
@@ -581,6 +577,12 @@ namespace ONITrainer
                     _lblStatus.ForeColor = C(ACC);
                 }
             });
+        }
+
+        void OpenResourceLedger()
+        {
+            using (ResourceLedgerForm f = new ResourceLedgerForm(_cluster, _seed, _coordinate, _sharedCache))
+                f.ShowDialog(this);
         }
 
         void JumpToSelected()

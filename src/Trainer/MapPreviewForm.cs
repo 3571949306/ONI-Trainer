@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -40,10 +40,14 @@ namespace ONITrainer
         CheckBox[] _catChecks;
         readonly string[] _catKeys = { "metal_volcano", "volcano", "water_geyser", "gas_geyser", "oil", "story", "poi" };
         readonly string[] _catNames = { "金属火山", "火山", "水源/液泉", "气体喷口", "油井", "故事特质", "遗迹/传送" };
-        Button _btnRetry, _btnExportPng, _btnExportAllPng, _btnOverview, _btnFav, _btnCancelExportAll;
+        Button _btnRetry, _btnExportPng, _btnExportAllPng, _btnOverview, _btnFav, _btnCancelExportAll, _btnExportReport;
+        Button _btnStarmap, _btnLedger;
         ListBox _lstPois;
         MapCanvas _canvas;
         ClusterOverviewForm _overviewForm;
+        StarmapForm _starmapForm;
+        public SeedFilterPreset ReportPreset;
+        public WorldGenCatalog ReportCatalog;
 
         MapPreviewData _curData;
         Bitmap _curBitmap;
@@ -163,8 +167,8 @@ namespace ONITrainer
 
         void BuildUI()
         {
-
-            _topBar = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = C(CARD) };
+            // ---- Top toolbar ----
+            _topBar = new Panel { Dock = DockStyle.Top, Size = new Size(1080, 48), BackColor = C(CARD) };
 
             _lblCoord = new Label
             {
@@ -214,6 +218,8 @@ namespace ONITrainer
             _btnExportAllPng.Click += (s, e) => ExportAllPlanetsPng();
             _btnFav = B("★ 收藏", 754, 10, 70, 27, false);
             _btnFav.Click += (s, e) => ToggleFavoriteFromPreview();
+            _btnStarmap = B("太空星图", 830, 10, 78, 27, true);
+            _btnStarmap.Click += (s, e) => OpenStarmap();
 
             _topBar.Controls.Add(btnZoomIn);
             _topBar.Controls.Add(btnZoomOut);
@@ -223,20 +229,21 @@ namespace ONITrainer
             _topBar.Controls.Add(_btnExportPng);
             _topBar.Controls.Add(_btnExportAllPng);
             _topBar.Controls.Add(_btnFav);
+            _topBar.Controls.Add(_btnStarmap);
 
             _lblMeta = new Label
             {
                 Text = "准备加载…",
                 ForeColor = C(SUB),
                 TextAlign = ContentAlignment.MiddleRight,
-                Location = new Point(830, 13),
-                Size = new Size(240, 22),
+                Location = new Point(916, 13),
+                Size = new Size(154, 22),
                 AutoEllipsis = true,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
             _topBar.Controls.Add(_lblMeta);
 
-
+            // ---- Advanced toolbar (shown only when AdvancedMode is ON) ----
             _advBar = new Panel { Dock = DockStyle.Top, Height = 36, BackColor = C(0x1B1D24), Visible = false };
             _advBar.Controls.Add(new Label
             {
@@ -286,7 +293,7 @@ namespace ONITrainer
                 cx += cwidths[i] + 4;
             }
 
-
+            // ---- Bottom status bar ----
             _statusBar = new Panel { Dock = DockStyle.Bottom, Height = 28, BackColor = C(CARD) };
             _lblHover = new Label
             {
@@ -297,8 +304,16 @@ namespace ONITrainer
                 Padding = new Padding(12, 0, 12, 0)
             };
             _statusBar.Controls.Add(_lblHover);
+            _btnLedger = B("资源总账", 0, 2, 96, 24, false);
+            _btnLedger.Dock = DockStyle.Right;
+            _btnLedger.Click += (s, e) => OpenResourceLedger();
+            _statusBar.Controls.Add(_btnLedger);
+            _btnExportReport = B("导出种子战报", 0, 2, 118, 24, true);
+            _btnExportReport.Dock = DockStyle.Right;
+            _btnExportReport.Click += (s, e) => ExportSeedReport();
+            _statusBar.Controls.Add(_btnExportReport);
 
-
+            // ---- Right POI / Geyser / Volcano panel (ALWAYS visible as default feature) ----
             _rightPanel = new Panel { Dock = DockStyle.Right, Width = 336, BackColor = C(0x1B1D24) };
 
             Panel poiHdr = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = C(CARD) };
@@ -355,7 +370,7 @@ namespace ONITrainer
             _rightPanel.Controls.Add(_pnlDetail);
             _rightPanel.Controls.Add(poiHdr);
 
-
+            // ---- Center interactive canvas + loading overlay ----
             Panel centerWrap = new Panel { Dock = DockStyle.Fill, BackColor = C(0x0E1015) };
             _canvas = new MapCanvas { Dock = DockStyle.Fill };
             _canvas.HoveredCellChanged += OnCanvasHoverChanged;
@@ -370,7 +385,7 @@ namespace ONITrainer
             };
             _lblOverlay = new Label
             {
-                Text = "正在生成地图预览…",
+                Text = "正在调用游戏引擎生成地图预览…",
                 ForeColor = C(TXT),
                 Font = _fontBold,
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -387,8 +402,8 @@ namespace ONITrainer
             centerWrap.Controls.Add(_canvas);
             centerWrap.Resize += (s, e) => CenterOverlay(centerWrap);
 
-
-            _exportBar = new Panel { Dock = DockStyle.Top, Height = 32, BackColor = C(0x1E2630), Visible = false };
+            // ---- Export all progress strip (visible while scanning & exporting combined PNG) ----
+            _exportBar = new Panel { Dock = DockStyle.Top, Size = new Size(1080, 32), BackColor = C(0x1E2630), Visible = false };
             _lblExportAll = new Label
             {
                 Text = "准备后台扫描全星群…",
@@ -587,7 +602,7 @@ namespace ONITrainer
             BridgePreviewState initSt = _getBridge != null ? _getBridge() : null;
             bool willUseHeadless = (initSt == null || initSt.Bridge == null || initSt.InSave);
             ShowOverlay(
-                (willUseHeadless ? "正在生成「" : "正在生成「") +
+                (willUseHeadless ? "正在使用独立进程生成「" : "正在调用游戏引擎生成「") +
                 (pc.Placement.World != null ? pc.Placement.World.DisplayName : pc.Placement.WorldId) + "」地图，请稍候…",
                 false, false);
             _lblMeta.Text = "生成中…";
@@ -632,6 +647,20 @@ namespace ONITrainer
             t.Start();
         }
 
+        void OpenResourceLedger()
+        {
+            Dictionary<int, MapPreviewData> snap;
+            lock (_cache) snap = new Dictionary<int, MapPreviewData>(_cache);
+            if (snap.Count == 0)
+            {
+                MessageBox.Show(this, "请等待至少一张星球地图生成完成，或先点击上方「整星群总览」扫描全部星球后再查看资源总账。",
+                    "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (ResourceLedgerForm f = new ResourceLedgerForm(_cluster, _seed, _coordinate, snap))
+                f.ShowDialog(this);
+        }
+
         void OpenClusterOverview()
         {
             if (_overviewForm != null && !_overviewForm.IsDisposed)
@@ -643,6 +672,91 @@ namespace ONITrainer
                 _cluster, _seed, _coordinate, _activeDlcCsv, _storyArg, _mixingCode, _gameDir, _storyIdsCsv,
                 _getBridge, _cache, SelectPlanetIndex);
             _overviewForm.Show(this);
+        }
+
+        StarmapData GenerateStarmapData(out string err)
+        {
+            err = null;
+            if (!string.IsNullOrEmpty(_mixingCode) && !string.Equals(_mixingCode.Trim(), "0", StringComparison.Ordinal))
+            {
+                err = "当前配置包含自定义 DLC 混搭设置，太空星图预览暂不支持混搭模式。";
+                return null;
+            }
+            BridgePreviewState state = _getBridge != null ? _getBridge() : null;
+            if (state != null && state.Bridge != null && !state.InSave)
+                return state.Bridge.GenerateStarmap(_cluster.FilePath, _seed, _activeDlcCsv, _storyArg, _mixingCode, out err);
+            if (state != null && state.InSave)
+                err = "太空星图只能在游戏主菜单生成，请先退回主菜单。";
+            else
+                err = "太空星图使用游戏原生星群布局，请启动《缺氧》并停留在主菜单后重试。";
+            return null;
+        }
+
+        static string FormatStarmapError(string err)
+        {
+            string text = (err ?? "太空星图生成失败").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (text.IndexOf("ERR in-save", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "太空星图只能在游戏主菜单生成，请先退回主菜单。";
+            if (text.IndexOf("ERR unknown", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "游戏内桥接组件版本较旧，请重启《缺氧》后重试。";
+            if (text.IndexOf("no-starmap-api", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "当前游戏版本缺少星图所需接口，请更新《缺氧》或修改器后重试。";
+            if (text.StartsWith("ERR ", StringComparison.Ordinal)) text = text.Substring(4).Trim();
+            return text;
+        }
+
+        void OpenStarmap()
+        {
+            if (_starmapForm != null && !_starmapForm.IsDisposed)
+            {
+                _starmapForm.Activate();
+                return;
+            }
+            if (_cluster == null || _seed <= 0)
+            {
+                MessageBox.Show(this, "请先选择星群并生成有效种子，再打开太空星图。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            ShowOverlay("正在生成太空星图与战略资源 POI…", false, false);
+            Thread t = new Thread(() =>
+            {
+                try
+                {
+                    string err;
+                    StarmapData data = GenerateStarmapData(out err);
+                    if (_closing || IsDisposed) return;
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (_closing || IsDisposed) return;
+                        HideOverlay();
+                        if (data == null)
+                        {
+                            MessageBox.Show(this, FormatStarmapError(err), "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        _starmapForm = new StarmapForm(data, () =>
+                        {
+                            string regenerateErr;
+                            StarmapData regenerated = GenerateStarmapData(out regenerateErr);
+                            if (regenerated == null && !string.IsNullOrEmpty(regenerateErr))
+                                throw new Exception(FormatStarmapError(regenerateErr));
+                            return regenerated;
+                        });
+                        _starmapForm.Show(this);
+                    }));
+                }
+                catch (Exception e)
+                {
+                    if (!_closing && !IsDisposed)
+                        BeginInvoke((Action)(() =>
+                        {
+                            HideOverlay();
+                            MessageBox.Show(this, "太空星图生成失败：" + e.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }));
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         public void SelectPlanetIndex(int worldIndex)
@@ -785,10 +899,10 @@ namespace ONITrainer
 
         static Color GradeColor(byte grade)
         {
-            if (grade == 1) return Color.FromArgb(0xF5, 0xB9, 0x42);
-            if (grade == 2) return Color.FromArgb(0x00, 0xD6, 0x8F);
-            if (grade == 3) return Color.FromArgb(0x4A, 0xAE, 0xFF);
-            return Color.FromArgb(0x8C, 0x92, 0xA2);
+            if (grade == 1) return Color.FromArgb(0xF5, 0xB9, 0x42); // S gold
+            if (grade == 2) return Color.FromArgb(0x00, 0xD6, 0x8F); // A green
+            if (grade == 3) return Color.FromArgb(0x4A, 0xAE, 0xFF); // B blue
+            return Color.FromArgb(0x8C, 0x92, 0xA2);                 // C gray
         }
 
         void DrawPoiItem(object sender, DrawItemEventArgs e)
@@ -902,6 +1016,65 @@ namespace ONITrainer
                 _lblHover.ForeColor = C(TXT);
             }
             _lblHover.Text = info;
+        }
+
+        void ExportSeedReport()
+        {
+            int seed;
+            if (_seed > 0) seed = _seed;
+            else
+            {
+                MessageBox.Show(this, "当前没有有效种子，无法导出战报。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (SaveFileDialog sfd = new SaveFileDialog())
+            {
+                string prefix = _cluster != null ? _cluster.CoordinatePrefix : "ONI";
+                sfd.Filter = "PNG 种子战报 (*.png)|*.png";
+                sfd.FileName = string.Format("{0}_{1}_seed-report.png", prefix, seed);
+                if (sfd.ShowDialog(this) != DialogResult.OK) return;
+                string path = sfd.FileName;
+                _btnExportReport.Enabled = false;
+                _lblHover.Text = "正在生成种子战报长图…";
+                Thread t = new Thread(() =>
+                {
+                    try
+                    {
+                        Dictionary<int, MapPreviewData> snap;
+                        lock (_cache) snap = new Dictionary<int, MapPreviewData>(_cache);
+                        SeedRecord rec = _buildSeedRecord != null ? _buildSeedRecord() : null;
+                        SeedReportData data = new SeedReportData
+                        {
+                            Record = rec,
+                            Cluster = _cluster,
+                            OrderedPlacements = _orderedPlacements,
+                            Maps = snap,
+                            FilterPreset = ReportPreset,
+                            Catalog = ReportCatalog,
+                            ActiveDlcCsv = _activeDlcCsv,
+                            Coordinate = _coordinate,
+                            Seed = seed
+                        };
+                        using (Bitmap bmp = SeedReportPngRenderer.Render(data, _renderMode, ActiveCategoryFilter()))
+                            SeedReportPngRenderer.SavePng(bmp, path);
+                        SetUi(() =>
+                        {
+                            _lblHover.Text = "种子战报已导出：" + path;
+                            MessageBox.Show(this, "种子战报已导出：\n" + path, "导出完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        });
+                    }
+                    catch (Exception e)
+                    {
+                        SetUi(() => MessageBox.Show(this, "战报导出失败：" + e.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error));
+                    }
+                    finally
+                    {
+                        SetUi(() => { _btnExportReport.Enabled = true; });
+                    }
+                });
+                t.IsBackground = true;
+                t.Start();
+            }
         }
 
         void ExportPng()
@@ -1177,7 +1350,7 @@ namespace ONITrainer
                                 if (st == null || st.Bridge == null || st.InSave)
                                 {
                                     lastErr = st != null && st.InSave
-                                        ? "游戏已进入存档，为避免闪退已停止扫描，请返回主菜单后重试。"
+                                        ? "游戏已进入存档，为防闪退已中止游戏进程内扫描。"
                                         : "游戏连接已断开";
                                     break;
                                 }
@@ -1746,6 +1919,8 @@ namespace ONITrainer
             Interlocked.Increment(ref _loadGenSeq);
             if (_overviewForm != null && !_overviewForm.IsDisposed)
                 try { _overviewForm.Close(); } catch { }
+            if (_starmapForm != null && !_starmapForm.IsDisposed)
+                try { _starmapForm.Close(); } catch { }
             if (_advChangedHandler != null)
                 TrainerSettings.AdvancedModeChanged -= _advChangedHandler;
             if (_storeChangedHandler != null)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -62,8 +62,9 @@ namespace ONITrainer
         CheckedListBox _clbTraits;
         CheckBox _chkNoTraits;
         Button _btnExclude, _btnClearPlanet, _btnClearAll, _btnSearch, _btnStop, _btnNext, _btnCopyCoord, _btnCopySeed, _btnPreviewMap;
-        Button _btnSyncCfg, _btnFav, _btnHistory, _btnCommunity, _btnSubmitSeed;
+        Button _btnSyncCfg, _btnFav, _btnHistory, _btnCommunity, _btnSubmitSeed, _btnPreset;
         string _otherCode = "", _storyCode = "", _mixingCode = "", _storyIdsCsv = "";
+        string _lastAppliedPresetName = "";
         bool _templateAutoSynced;
         int _lastIndexMatchedSeed;
         Action _seedDbStateHandler;
@@ -124,12 +125,12 @@ namespace ONITrainer
             TriggerCommunityAutoPull();
         }
 
-        Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
+        static Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
 
         void BuildUI()
         {
-
-            Panel top = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = C(CARD) };
+            // ---- Header ----
+            Panel top = new Panel { Dock = DockStyle.Top, Size = new Size(920, 52), BackColor = C(CARD) };
             top.Controls.Add(new Label
             {
                 Text = "开局种子筛选器",
@@ -139,6 +140,10 @@ namespace ONITrainer
                 Size = new Size(190, 26)
             });
             top.Controls.Add(Lbl("按本机 DLC 与游戏规则模拟开局，后台自动筛选星球特质", 18, 30, 352, SUB));
+
+            _btnPreset = B("规则预设", 470, 11, 76, 30, false);
+            _btnPreset.Click += (s, e) => OpenPresetMenu();
+            top.Controls.Add(_btnPreset);
 
             _btnCommunity = B("社区库", 552, 11, 66, 30, false);
             _btnCommunity.Click += (s, e) => OpenCommunityDbDialog();
@@ -163,14 +168,14 @@ namespace ONITrainer
                 Font = _fontReg,
                 TextAlign = ContentAlignment.MiddleRight,
                 AutoEllipsis = true,
-                Location = new Point(376, 14),
-                Size = new Size(170, 22)
+                Location = new Point(214, 6),
+                Size = new Size(248, 22)
             };
             top.Controls.Add(_lblGameDir);
 
             Panel body = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
 
-
+            // ---- Top setup card: DLC + Style + Cluster + Template Coordinate ----
             GroupBox gCfg = Card("开局环境设置（自动识别本机 DLC，可手动调整）", 16, 8, 888, 92);
 
             gCfg.Controls.Add(Lbl("已启用 DLC", 14, 24, 80, TXT));
@@ -238,7 +243,7 @@ namespace ONITrainer
             _txtTemplateCoord.TextChanged += (s, e) => { if (!_suppressEvents) _templateAutoSynced = false; };
             gCfg.Controls.Add(_txtTemplateCoord);
 
-
+            // ---- Left card: Planet list inside cluster ----
             GroupBox gPlanets = Card("星群行星（点击选择要定制的行星）", 16, 108, 396, 282);
             _lstPlanets = new ListBox
             {
@@ -256,7 +261,7 @@ namespace ONITrainer
             _lstPlanets.SelectedIndexChanged += (s, e) => RefreshTraitEditor();
             gPlanets.Controls.Add(_lstPlanets);
 
-
+            // ---- Right card: Trait customizer for selected planet ----
             GroupBox gTraits = Card("行星特质定制（必选特质）", 424, 108, 480, 282);
             _lblPlanetInfo = new Label
             {
@@ -317,7 +322,7 @@ namespace ONITrainer
             };
             gTraits.Controls.Add(_lblRuleHint);
 
-
+            // ---- Bottom card: Search controls & Coordinate result ----
             GroupBox gRes = Card("筛选控制与结果坐标（粘贴进游戏「坐标」框即可应用）", 16, 398, 888, 162);
 
             _btnSearch = B("开始后台筛选", 14, 24, 132, 30, true);
@@ -391,7 +396,7 @@ namespace ONITrainer
             };
             gRes.Controls.Add(_txtPreview);
 
-
+            // ---- Advanced card (only visible when TrainerSettings.AdvancedMode == true) ----
             _gPoiFilter = Card("高级功能：按间歇泉 / 火山 / 遗迹筛选（支持离线多进程极速筛选）", 16, 568, 888, 184);
             _gPoiFilter.Visible = false;
 
@@ -785,6 +790,8 @@ namespace ONITrainer
             RefreshPoiRulesList();
             RefreshPlanetList(0);
             RefreshTraitEditor();
+            if (_curCluster != null)
+                CommunitySeedDb.EnsureClusterSyncedBackground(_curCluster.CoordinatePrefix, null);
         }
 
         void RefreshPlanetList(int keepIndex)
@@ -914,7 +921,7 @@ namespace ONITrainer
             _btnExclude.Text = "排除特质(" + PopCount(pc.ForbiddenMask) + ")…";
             _btnClearPlanet.Enabled = true;
 
-
+            // Show fixed traits (checked) and all legal randomized candidate traits.
             for (int i = 0; i < legal.FixedTraits.Count; i++)
             {
                 WorldTraitDef ft = legal.FixedTraits[i];
@@ -1024,7 +1031,7 @@ namespace ONITrainer
             pc.RequiredMask = nextReq;
             pc.RequireNoTraits = false;
 
-
+            // Update counts & rule hint after state settles
             BeginInvoke((Action)(() =>
             {
                 if (_closing || IsDisposed) return;
@@ -1082,6 +1089,427 @@ namespace ONITrainer
             _lstPlanets.Invalidate();
         }
 
+        SeedFilterPreset CaptureFilterPreset(string name)
+        {
+            SeedFilterPreset p = new SeedFilterPreset
+            {
+                Name = string.IsNullOrEmpty(name) ? ("筛选预设 " + DateTime.Now.ToString("yyyyMMdd-HHmmss")) : name,
+                DlcMode = GetActiveDlcCsv(),
+                StyleKey = SelectedStyleKey(),
+                ClusterPath = _curCluster != null ? _curCluster.FilePath : "",
+                OtherCode = _otherCode,
+                StoryCode = _storyCode,
+                MixingCode = _mixingCode,
+                StoryIdsCsv = _storyIdsCsv,
+                CoordinateSuffix = _txtTemplateCoord.Text,
+                AdvancedMode = TrainerSettings.AdvancedMode,
+                ParallelWorkers = TrainerSettings.ParallelWorkers,
+                CreatedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
+            };
+            if (_dlcs != null)
+            {
+                for (int i = 0; i < _dlcs.Count; i++)
+                    if (_dlcs[i].Enabled) p.EnabledDlcIds.Add(_dlcs[i].Id ?? "");
+            }
+            if (_catalog != null)
+            {
+                for (int i = 0; i < _orderedPlacements.Count; i++)
+                {
+                    WorldPlacementDef wp = _orderedPlacements[i];
+                    PlanetConstraint pc;
+                    if (!_constraints.TryGetValue(wp.PlacementIndex, out pc)) continue;
+                    if (pc.RequiredMask == 0 && pc.ForbiddenMask == 0 && !pc.RequireNoTraits) continue;
+                    p.PlanetRules.Add(new PlanetTraitPreset
+                    {
+                        PlacementIndex = wp.PlacementIndex,
+                        WorldId = wp.WorldId,
+                        RequiredTraitIds = TraitIdsFromMask(pc.RequiredMask),
+                        ForbiddenTraitIds = TraitIdsFromMask(pc.ForbiddenMask),
+                        RequireNoTraits = pc.RequireNoTraits
+                    });
+                }
+            }
+            for (int i = 0; i < _poiRules.Count; i++)
+            {
+                BoundPoiRule b = _poiRules[i];
+                PoiFilterRule r = b.Rule;
+                if (r == null) continue;
+                string worldId = "";
+                for (int w = 0; w < _orderedPlacements.Count; w++)
+                    if (_orderedPlacements[w].PlacementIndex == b.PlacementIndex) { worldId = _orderedPlacements[w].WorldId; break; }
+                p.PoiRules.Add(new PoiRulePreset
+                {
+                    PlacementIndex = b.PlacementIndex,
+                    WorldId = worldId,
+                    PrefabId = r.PrefabId,
+                    Category = r.Category,
+                    DisplayName = r.DisplayName,
+                    MinCount = r.MinCount,
+                    CompareAtMost = r.CompareAtMost,
+                    MaxDist = r.MaxDist,
+                    MinYieldGps = r.MinYieldGps,
+                    MinGrade = r.MinGrade
+                });
+            }
+            return p;
+        }
+
+        List<string> TraitIdsFromMask(ulong mask)
+        {
+            List<string> ids = new List<string>();
+            if (_catalog == null || mask == 0) return ids;
+            for (int i = 0; i < _catalog.ActiveTraits.Count; i++)
+            {
+                WorldTraitDef t = _catalog.ActiveTraits[i];
+                if (t.Index < 64 && (mask & (1UL << t.Index)) != 0) ids.Add(t.Id);
+            }
+            return ids;
+        }
+
+        bool TryApplyFilterPreset(SeedFilterPreset preset, out string error)
+        {
+            error = null;
+            if (preset == null) { error = "预设为空"; return false; }
+            if (_dlcs == null) { error = "尚未检测 DLC 信息"; return false; }
+            string basicErr;
+            if (!SeedFilterPresetSerializer.ValidateBasic(preset, out basicErr)) { error = basicErr; return false; }
+
+            HashSet<string> wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < preset.EnabledDlcIds.Count; i++)
+            {
+                string id = preset.EnabledDlcIds[i] ?? "";
+                if (id.Length == 0) continue;
+                bool known = false;
+                for (int d = 0; d < _dlcs.Count; d++)
+                    if (string.Equals(_dlcs[d].Id, id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        known = true;
+                        if (!_dlcs[d].Installed) { error = "预设需要未安装的 DLC：" + id; return false; }
+                        break;
+                    }
+                if (!known) { error = "预设包含未知 DLC：" + id; return false; }
+                wanted.Add(id);
+            }
+
+            StopSearch();
+            _suppressEvents = true;
+            bool requiredOnly = string.Equals(preset.DlcMode, "REQUIRED_ONLY", StringComparison.OrdinalIgnoreCase);
+            for (int i = 0; i < _dlcs.Count && i < _dlcChecks.Length; i++)
+            {
+                string dlcId = _dlcs[i].Id ?? "";
+                bool enable;
+                if (string.IsNullOrEmpty(dlcId) || wanted.Contains(dlcId))
+                    enable = true;
+                else if (requiredOnly && dlcId != "EXPANSION1_ID")
+                    enable = _dlcs[i].Enabled;
+                else
+                    enable = false;
+                _dlcs[i].Enabled = enable;
+                _dlcChecks[i].Checked = enable;
+            }
+            _suppressEvents = false;
+            ReloadCatalog(preset.StyleKey, preset.ClusterPath);
+            _lastAppliedPresetName = preset.Name ?? "";
+            if (_curCluster == null || !string.Equals(_curCluster.FilePath, preset.ClusterPath, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "无法切换到预设星群：" + preset.ClusterPath;
+                return false;
+            }
+            if (!SeedFilterPresetSerializer.ValidateCatalog(preset, _catalog, out error)) return false;
+
+            _suppressEvents = true;
+            _otherCode = preset.OtherCode ?? "";
+            _storyCode = preset.StoryCode ?? "";
+            _mixingCode = preset.MixingCode ?? "";
+            _storyIdsCsv = preset.StoryIdsCsv ?? "";
+            _txtTemplateCoord.Text = preset.CoordinateSuffix ?? "";
+            _templateAutoSynced = false;
+            _suppressEvents = false;
+
+            _constraints.Clear();
+            for (int i = 0; i < _orderedPlacements.Count; i++)
+            {
+                int idx = _orderedPlacements[i].PlacementIndex;
+                _constraints[idx] = new PlanetConstraint { PlacementIndex = idx };
+            }
+            for (int i = 0; i < preset.PlanetRules.Count; i++)
+            {
+                PlanetTraitPreset r = preset.PlanetRules[i];
+                PlanetConstraint pc;
+                if (!_constraints.TryGetValue(r.PlacementIndex, out pc)) continue;
+                pc.RequiredMask = MaskFromTraitIds(r.RequiredTraitIds, out error);
+                if (error != null) return false;
+                pc.ForbiddenMask = MaskFromTraitIds(r.ForbiddenTraitIds, out error);
+                if (error != null) return false;
+                if (pc.RequiredMask != 0 && pc.ForbiddenMask != 0)
+                    pc.ForbiddenMask &= ~pc.RequiredMask;
+                pc.RequireNoTraits = r.RequireNoTraits;
+                if (pc.RequireNoTraits) { pc.RequiredMask = 0; pc.ForbiddenMask = 0; }
+            }
+            List<PlanetConstraint> validation = new List<PlanetConstraint>(_constraints.Values);
+            if (!SeedSearcher.ValidateConstraints(_catalog, _curCluster, validation, out error)) return false;
+
+            _poiRules.Clear();
+            for (int i = 0; i < preset.PoiRules.Count; i++)
+            {
+                PoiRulePreset r = preset.PoiRules[i];
+                WorldPlacementDef wp = null;
+                for (int w = 0; w < _orderedPlacements.Count; w++)
+                    if (_orderedPlacements[w].PlacementIndex == r.PlacementIndex &&
+                        (string.IsNullOrEmpty(r.WorldId) || string.Equals(_orderedPlacements[w].WorldId, r.WorldId, StringComparison.OrdinalIgnoreCase)))
+                    { wp = _orderedPlacements[w]; break; }
+                if (wp == null) continue;
+                string planetName = wp.World != null ? wp.World.DisplayName : wp.WorldId;
+                _poiRules.Add(new BoundPoiRule
+                {
+                    PlacementIndex = r.PlacementIndex,
+                    PlanetName = planetName,
+                    Rule = new PoiFilterRule
+                    {
+                        PrefabId = r.PrefabId,
+                        Category = r.Category ?? "",
+                        DisplayName = r.DisplayName ?? r.PrefabId,
+                        MinCount = r.MinCount,
+                        CompareAtMost = r.CompareAtMost,
+                        MaxDist = r.MaxDist,
+                        MinYieldGps = r.MinYieldGps,
+                        MinGrade = r.MinGrade
+                    }
+                });
+            }
+
+            if (preset.AdvancedMode.HasValue)
+                TrainerSettings.SetAdvancedMode(preset.AdvancedMode.Value || _poiRules.Count > 0);
+            if (preset.ParallelWorkers.HasValue)
+                TrainerSettings.SetParallelWorkers(preset.ParallelWorkers.Value);
+
+            RefreshPoiPlanetCombo();
+            RefreshPoiRulesList();
+            RefreshPlanetList(0);
+            RefreshTraitEditor();
+            _lstPlanets.Invalidate();
+            return true;
+        }
+
+        ulong MaskFromTraitIds(List<string> ids, out string error)
+        {
+            error = null;
+            ulong mask = 0;
+            if (ids == null || _catalog == null) return mask;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                WorldTraitDef t;
+                if (!_catalog.TraitsById.TryGetValue(ids[i] ?? "", out t))
+                {
+                    error = "未知特质 ID：" + ids[i];
+                    return 0;
+                }
+                if (t.Index >= 64)
+                {
+                    error = "特质索引超出 64 位限制：" + t.Id;
+                    return 0;
+                }
+                mask |= 1UL << t.Index;
+            }
+            return mask;
+        }
+
+        void OpenPresetMenu()
+        {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            ToolStripMenuItem saveMine = new ToolStripMenuItem("保存当前筛选为我的预设…");
+            saveMine.Click += (s, e) => SaveCurrentAsUserPreset();
+            menu.Items.Add(saveMine);
+
+            List<SeedFilterPreset> userList = SeedFilterPresetSerializer.LoadUserPresets();
+            if (userList.Count > 0)
+            {
+                menu.Items.Add(new ToolStripSeparator());
+                for (int i = 0; i < userList.Count; i++)
+                {
+                    SeedFilterPreset up = userList[i];
+                    ToolStripMenuItem item = new ToolStripMenuItem("我的：" + up.Name);
+                    ToolStripMenuItem applyItem = new ToolStripMenuItem("应用预设");
+                    applyItem.Click += (s, e) => ApplyPresetWithConfirm(up);
+                    ToolStripMenuItem delItem = new ToolStripMenuItem("删除预设");
+                    delItem.Click += (s, e) =>
+                    {
+                        if (MessageBox.Show(this, "确定删除预设“" + up.Name + "”吗？", "删除预设",
+                            MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+                        {
+                            SeedFilterPresetSerializer.DeleteUserPreset(up.Name);
+                            if (string.Equals(_lastAppliedPresetName, up.Name, StringComparison.OrdinalIgnoreCase))
+                                _lastAppliedPresetName = "";
+                        }
+                    };
+                    item.DropDownItems.Add(applyItem);
+                    item.DropDownItems.Add(delItem);
+                    menu.Items.Add(item);
+                }
+            }
+
+            menu.Items.Add(new ToolStripSeparator());
+            List<SeedFilterPreset> builtins = SeedFilterPresetSerializer.Builtins();
+            for (int i = 0; i < builtins.Count; i++)
+            {
+                SeedFilterPreset p = builtins[i];
+                ToolStripMenuItem item = new ToolStripMenuItem("内置：" + p.Name);
+                item.Tag = p;
+                item.Click += (s, e) => ApplyPresetWithConfirm(p);
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem import = new ToolStripMenuItem("导入 JSON 预设…");
+            import.Click += (s, e) => ImportPreset();
+            menu.Items.Add(import);
+            ToolStripMenuItem export = new ToolStripMenuItem("导出当前筛选为 JSON…");
+            export.Click += (s, e) => ExportPreset();
+            menu.Items.Add(export);
+            menu.Show(_btnPreset, new Point(0, _btnPreset.Height));
+        }
+
+        void SaveCurrentAsUserPreset()
+        {
+            string suggest = string.IsNullOrEmpty(_lastAppliedPresetName)
+                ? (_curCluster != null ? _curCluster.DisplayName + " 方案" : "我的筛选方案")
+                : _lastAppliedPresetName;
+            using (SavePresetNameDialog dlg = new SavePresetNameDialog(suggest))
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                SeedFilterPreset preset = CaptureFilterPreset(dlg.PresetName);
+                SeedFilterPresetSerializer.SaveUserPreset(preset);
+                _lastAppliedPresetName = preset.Name;
+                if (_lblSearchStatus != null)
+                {
+                    _lblSearchStatus.Text = "已保存预设：" + preset.Name;
+                    _lblSearchStatus.ForeColor = C(ACC);
+                }
+            }
+        }
+
+        public sealed class SavePresetNameDialog : Form
+        {
+            readonly TextBox _txtName;
+            public string PresetName { get { return (_txtName.Text ?? "").Trim(); } }
+
+            public SavePresetNameDialog(string defaultName)
+            {
+                Text = "保存为我的预设";
+                ClientSize = new Size(380, 148);
+                FormBorderStyle = FormBorderStyle.FixedDialog;
+                MaximizeBox = false;
+                MinimizeBox = false;
+                StartPosition = FormStartPosition.CenterParent;
+                BackColor = C(BG);
+                ForeColor = C(TXT);
+                Font = new Font("Microsoft YaHei UI", 9F);
+
+                Label lbl = new Label
+                {
+                    Text = "预设名称（将保存在本地，可随时一键切换）：",
+                    Left = 16, Top = 16, Width = 348, Height = 22,
+                    ForeColor = C(SUB)
+                };
+                _txtName = new TextBox
+                {
+                    Left = 16, Top = 44, Width = 348,
+                    BackColor = C(INPUT),
+                    ForeColor = C(TXT),
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Text = defaultName ?? ""
+                };
+                _txtName.SelectAll();
+
+                Button btnOk = new Button
+                {
+                    Text = "保存", Left = 196, Top = 94, Width = 80, Height = 30,
+                    FlatStyle = FlatStyle.Flat, BackColor = C(ACC),
+                    ForeColor = C(0x101414), Cursor = Cursors.Hand
+                };
+                btnOk.FlatAppearance.BorderSize = 0;
+                btnOk.Click += (s, e) =>
+                {
+                    if (string.IsNullOrEmpty(PresetName))
+                    {
+                        MessageBox.Show(this, "请输入预设名称。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        _txtName.Focus();
+                        return;
+                    }
+                    DialogResult = DialogResult.OK;
+                    Close();
+                };
+
+                Button btnCancel = new Button
+                {
+                    Text = "取消", Left = 284, Top = 94, Width = 80, Height = 30,
+                    FlatStyle = FlatStyle.Flat, BackColor = C(BTN),
+                    ForeColor = C(TXT), Cursor = Cursors.Hand
+                };
+                btnCancel.FlatAppearance.BorderSize = 0;
+                btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+
+                Controls.AddRange(new Control[] { lbl, _txtName, btnOk, btnCancel });
+                AcceptButton = btnOk;
+                CancelButton = btnCancel;
+                DpiHelper.ScaleLayout(this);
+            }
+        }
+
+        void ApplyPresetWithConfirm(SeedFilterPreset preset)
+        {
+            if (MessageBox.Show(this, "应用预设将覆盖当前 DLC、星群、特质与 POI 筛选条件。\n\n" + preset.Name,
+                "应用筛选预设", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            string error;
+            if (TryApplyFilterPreset(preset, out error))
+            {
+                _lblSearchStatus.Text = "已应用筛选预设：" + preset.Name;
+                _lblSearchStatus.ForeColor = C(ACC);
+            }
+            else
+                MessageBox.Show(this, error ?? "应用预设失败", "预设无效", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        void ImportPreset()
+        {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Filter = "ONI 筛选预设 (*.json)|*.json";
+                dlg.Title = "导入筛选规则预设";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                SeedFilterPreset preset;
+                string error;
+                if (!SeedFilterPresetSerializer.TryLoad(dlg.FileName, out preset, out error))
+                {
+                    MessageBox.Show(this, error, "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                ApplyPresetWithConfirm(preset);
+            }
+        }
+
+        void ExportPreset()
+        {
+            SeedFilterPreset preset = CaptureFilterPreset("");
+            using (SaveFileDialog dlg = new SaveFileDialog())
+            {
+                string prefix = _curCluster != null ? _curCluster.CoordinatePrefix : "ONI";
+                dlg.Filter = "ONI 筛选预设 (*.json)|*.json";
+                dlg.FileName = prefix + "_filter-preset_" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json";
+                dlg.Title = "导出筛选规则预设";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    SeedFilterPresetSerializer.Save(dlg.FileName, preset);
+                    _lblSearchStatus.Text = "已导出筛选预设：" + dlg.FileName;
+                    _lblSearchStatus.ForeColor = C(ACC);
+                }
+                catch (Exception e)
+                {
+                    MessageBox.Show(this, e.Message, "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
         void StartSearch(bool findNext)
         {
             if (_catalog == null || _curCluster == null) return;
@@ -1112,7 +1540,7 @@ namespace ONITrainer
             string dlcCsv = GetActiveDlcCsv();
             List<BoundPoiRule> poiRulesSnap = new List<BoundPoiRule>(_poiRules);
 
-
+            // ---- Step 0: Instant Fast Index Lookup across Community + Local Recorded Seeds ----
             if (!findNext) _lastIndexMatchedSeed = 0;
             bool tryIndexNow = !findNext || _lastIndexMatchedSeed > 0;
             if (tryIndexNow)
@@ -1155,7 +1583,7 @@ namespace ONITrainer
                         string.Format("⚡ 社区/本地索引极速命中（库内共匹配 {0} 个），", idxTotalCount));
                     return;
                 }
-
+                // Index had no further matches; reset _lastIndexMatchedSeed and fall through to live WorldGen!
                 _lastIndexMatchedSeed = 0;
             }
 
@@ -1219,8 +1647,8 @@ namespace ONITrainer
             _btnStop.Enabled = true;
             _lblSearchStatus.Text = usePoiFilter
                 ? ((!hasCustomMixing && canHeadless && workersCfg != 0)
-                    ? string.Format("正在启动 {0} 核并行筛选…", cluster.FixedCoordinate > 0 ? 1 : TrainerSettings.EffectiveWorkerCount)
-                    : "高级筛选启动中… 先匹配特质再进行验证")
+                    ? string.Format("正在启动 {0} 核独立多进程极速引擎…", cluster.FixedCoordinate > 0 ? 1 : TrainerSettings.EffectiveWorkerCount)
+                    : "高级筛选启动中… 先匹配特质再调用主菜单引擎验证")
                 : "正在后台多线程筛选种子，请稍候…";
             _lblSearchStatus.ForeColor = C(WARN);
 
@@ -1300,7 +1728,7 @@ namespace ONITrainer
             SeedSearchResult matched = null;
             Dictionary<int, MapPreviewData> matchedMaps = new Dictionary<int, MapPreviewData>();
 
-
+            // Group POI rules by placementIndex so we only generate required planets per candidate seed.
             Dictionary<int, List<PoiFilterRule>> grouped = new Dictionary<int, List<PoiFilterRule>>();
             for (int i = 0; i < poiRulesSnap.Count; i++)
             {
@@ -1400,7 +1828,7 @@ namespace ONITrainer
                             if (md == null)
                             {
                                 abortErr = IsBadSeedPreviewError(pErr)
-                                    ? (cluster.DisplayName + " 为固定种子，且无法生成该世界：" + pErr)
+                                    ? (cluster.DisplayName + " 为固定种子，且地形引擎无法生成该世界：" + pErr)
                                     : (pErr ?? "地图生成失败");
                                 allOk = false;
                                 break;
@@ -1509,6 +1937,7 @@ namespace ONITrainer
                                 {
                                     if (IsBadSeedPreviewError(secErr))
                                     {
+                                        CommunitySeedDb.RecordBadSeed(cluster.CoordinatePrefix, dlcCsv, foundPrimary);
                                         badSeedsSkipped++;
                                         consecutiveGenFails++;
                                         if (consecutiveGenFails >= 25)
@@ -1560,6 +1989,7 @@ namespace ONITrainer
                                 {
                                     if (IsBadSeedPreviewError(fullErr))
                                     {
+                                        CommunitySeedDb.RecordBadSeed(cluster.CoordinatePrefix, dlcCsv, foundPrimary);
                                         badSeedsSkipped++;
                                         allOk = false;
                                         break;
@@ -1596,7 +2026,7 @@ namespace ONITrainer
                 }
                 else if (abortErr == null)
                 {
-
+                    // Fallback: Main Menu in-process bridge (used for DLC mixing mode or user-selected 0 workers).
                     bool batchFallback = false;
                     int[] candBuf = new int[4];
                     KeyValuePair<int, List<PoiFilterRule>> primaryGroup = orderedGroups[0];
@@ -1661,7 +2091,7 @@ namespace ONITrainer
                                 string skipNote = badSeedsSkipped > 0
                                     ? string.Format(" · 跳{0}", badSeedsSkipped) : "";
                                 _lblSearchStatus.Text = string.Format(
-                                    "游戏内筛选 #{0} | 特质 {1:N0} · 地图 {2}{3}{4} · {5:0}s",
+                                    "主菜单桥接 #{0} | 特质 {1:N0} · 地图 {2}{3}{4} · {5:0}s",
                                     candBuf[0], totalTraitTested, mapsTested, rateNote, skipNote, sec);
                                 _lblSearchStatus.ForeColor = C(WARN);
                             }
@@ -1671,7 +2101,7 @@ namespace ONITrainer
                         if (st == null || st.Bridge == null || st.InSave)
                         {
                             abortErr = (st != null && st.InSave)
-                                ? "已进入游戏存档，为避免闪退已停止游戏内筛选（请在下方切换「并行进程」为自动推荐）。"
+                                ? "已进入游戏存档，为防止游戏闪退已停止主菜单桥接筛选（请在下方切换「并行进程」为自动推荐）。"
                                 : "游戏连接已断开，高级筛选停止。";
                             break;
                         }
@@ -1732,7 +2162,7 @@ namespace ONITrainer
                                 BridgePreviewState stLoop = _getBridge != null ? _getBridge() : null;
                                 if (stLoop == null || stLoop.Bridge == null || stLoop.InSave)
                                 {
-                                    abortErr = "已进入存档或游戏已断开，停止游戏内筛选。";
+                                    abortErr = "已进入存档或游戏已断开，停止主菜单桥接筛选。";
                                     allOk = false;
                                     break;
                                 }
@@ -1744,9 +2174,10 @@ namespace ONITrainer
                                 {
                                     if (IsBadSeedPreviewError(err))
                                     {
+                                        CommunitySeedDb.RecordBadSeed(cluster.CoordinatePrefix, dlcCsv, candidateSeed);
                                         if (cluster.FixedCoordinate > 0)
                                         {
-                                            abortErr = cluster.DisplayName + " 为固定种子，且游戏无法生成该世界：" + err;
+                                            abortErr = cluster.DisplayName + " 为固定种子，且游戏地形引擎无法生成该世界：" + err;
                                             allOk = false;
                                             break;
                                         }
@@ -1800,9 +2231,10 @@ namespace ONITrainer
                                     {
                                         if (IsBadSeedPreviewError(fullErr))
                                         {
+                                            CommunitySeedDb.RecordBadSeed(cluster.CoordinatePrefix, dlcCsv, candidateSeed);
                                             if (cluster.FixedCoordinate > 0)
                                             {
-                                                abortErr = cluster.DisplayName + " 为固定种子，且游戏无法生成该世界：" + fullErr;
+                                                abortErr = cluster.DisplayName + " 为固定种子，且游戏地形引擎无法生成该世界：" + fullErr;
                                                 allOk = false;
                                                 break;
                                             }
@@ -2257,7 +2689,8 @@ namespace ONITrainer
         void TriggerCommunityAutoPull()
         {
             if (_btnCommunity != null) _btnCommunity.Text = "社区库";
-            CommunitySeedDb.TryAutoPullBackground((res) =>
+            string activePrefix = _curCluster != null ? _curCluster.CoordinatePrefix : null;
+            CommunitySeedDb.TryAutoPullBackground(activePrefix, (res) =>
             {
                 if (res != null && res.Success && res.UpdatedClusters > 0)
                 {
@@ -2406,7 +2839,7 @@ namespace ONITrainer
                 new WorkerCountChoice { Value = 6,  Label = "6 进程" },
                 new WorkerCountChoice { Value = 8,  Label = "8 进程" },
                 new WorkerCountChoice { Value = 12, Label = "12 进程" },
-                new WorkerCountChoice { Value = 0,  Label = "0（仅用游戏内筛选）" }
+                new WorkerCountChoice { Value = 0,  Label = "0（仅用主菜单游戏引擎）" }
             };
             int sel = 0;
             for (int i = 0; i < choices.Length; i++)
@@ -2680,6 +3113,8 @@ namespace ONITrainer
                 initWorldIdx,
                 onPreviewReady,
                 buildRec);
+            _mapPreviewForm.ReportPreset = CaptureFilterPreset(_lastAppliedPresetName);
+            _mapPreviewForm.ReportCatalog = _catalog;
             _mapPreviewForm.Show(this);
         }
 

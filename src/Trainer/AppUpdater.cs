@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -112,7 +112,7 @@ namespace ONITrainer
         {
             try
             {
-                SecurityProtocolType proto = (SecurityProtocolType)3072;
+                SecurityProtocolType proto = (SecurityProtocolType)3072; // TLS 1.2
                 try
                 {
                     SecurityProtocolType tls13 = (SecurityProtocolType)12288;
@@ -608,7 +608,7 @@ namespace ONITrainer
                 {
                     int b0 = chk.ReadByte();
                     int b1 = chk.ReadByte();
-                    if (b0 != 0x4D || b1 != 0x5A)
+                    if (b0 != 0x4D || b1 != 0x5A) // "MZ"
                     {
                         try { chk.Close(); } catch { }
                         try { File.Delete(tmp); } catch { }

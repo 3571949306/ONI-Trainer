@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -13,7 +13,7 @@ namespace ONITrainer
         const int BG = 0x16171C, CARD = 0x20222A, INPUT = 0x292C36, ACC = 0x00D68F, ACC_HOV = 0x1CE3A0;
         const int BTN = 0x323642, BTN_HOV = 0x3E4352, ERR = 0xF25F5C, WARN = 0xF2B138, TXT = 0xECEEF2, SUB = 0x949AA8;
 
-
+        // Custom owner-drawn flat slider: immune to Win32 TrackBar AutoSize / DPI opaque-box overlap bugs.
         sealed class FlatSlider : Control
         {
             int _min;
@@ -259,12 +259,12 @@ namespace ONITrainer
 
         Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
 
-
+        // Exact Klei GeyserInstanceConfiguration.Resample(float t, float min, float max) logistic curve.
         static float OniResample(float t, float min, float max)
         {
             if (t <= 0f) return min;
             if (t >= 1f) return max;
-            const float c = 0.002472623f;
+            const float c = 0.002472623f; // 1 / (1 + exp(6))
             double u = c + (double)t * (1.0 - 2.0 * c);
             double norm = (-Math.Log(1.0 / u - 1.0) + 6.0) / 12.0;
             if (norm < 0.0) norm = 0.0;
@@ -338,7 +338,7 @@ namespace ONITrainer
             };
             top.Controls.Add(_lblStatus);
 
-
+            // ---- Left panel: Live Geyser List ----
             GroupBox gList = new GroupBox
             {
                 Text = "存档内已发现 / 已生成间歇泉与火山（点击编辑）",
@@ -364,7 +364,7 @@ namespace ONITrainer
             _lstGeysers.SelectedIndexChanged += (s, e) => ShowSelectedGeyser();
             gList.Controls.Add(_lstGeysers);
 
-
+            // ---- Right Card 1: Current Stats ----
             GroupBox gStats = new GroupBox
             {
                 Text = "当前喷孔实时属性与官方边界范围",
@@ -394,7 +394,7 @@ namespace ONITrainer
             gStats.Controls.Add(_lblSelectedTitle);
             gStats.Controls.Add(_lblStatsDetail);
 
-
+            // ---- Right Card 2: Roll & Yield Editor (0.0% ~ 100.0% exact safe domain) ----
             GroupBox gEdit = new GroupBox
             {
                 Text = "产率与喷发周期参数修改（边界 0% ~ 100% 对应官方理论下限 ~ 上限，永久写入存档）",
@@ -534,7 +534,7 @@ namespace ONITrainer
             gEdit.Controls.Add(_chkMarkStudied);
             gEdit.Controls.Add(_btnApplyStats);
 
-
+            // ---- Right Card 3: Type Replacement ----
             GroupBox gType = new GroupBox
             {
                 Text = "替换喷孔 / 火山种类（保留中子物质底座与上方产率设置）",
@@ -751,7 +751,7 @@ namespace ONITrainer
                 g.EruptSec, g.IdleSec, g.ActiveCycles, g.DormantCycles,
                 g.MinAvgGps, g.MaxAvgGps);
 
-
+            // Parameter order in _sliders/_nums: Rate, YearPct, IterPct, IterLen, YearLen
             SetSliderPct(0, g.RateRoll * 100f);
             SetSliderPct(1, g.YearPctRoll * 100f);
             SetSliderPct(2, g.IterPctRoll * 100f);

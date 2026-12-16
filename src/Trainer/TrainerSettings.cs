@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 
@@ -12,17 +12,19 @@ namespace ONITrainer
         static bool _loaded;
         static bool _advancedMode;
         static bool _enableHotkeys = true;
-        static int _hotkeyTechAll = 0x74;
-        static int _hotkeySkillAdd = 0x75;
-        static int _hotkeySkillAll = 0x76;
-        static int _hotkeySpawn = 0x77;
-        static int _hotkeyTechPath = 0x78;
-        static int _hotkeyDupeSkill = 0x79;
+        static int _hotkeyTechAll = 0x74;   // F5
+        static int _hotkeySkillAdd = 0x75;  // F6
+        static int _hotkeySkillAll = 0x76;  // F7
+        static int _hotkeySpawn = 0x77;     // F8
+        static int _hotkeyTechPath = 0x78;  // F9
+        static int _hotkeyDupeSkill = 0x79; // F10
         static bool _showInGameToast = true;
         static bool _autoBackupSave = true;
+        static bool _overlayEnabled;
         static bool _autoCheckUpdate;
+        static bool _firstRunDone;
         static string _lastSeedCoord = "";
-        static int _parallelWorkers = -1;
+        static int _parallelWorkers = -1; // -1 = auto, 0 = in-game single-thread, 1..12 = worker count
         static string _seedDbRepo = "3571949306/ONI-Seed-DB";
         static string _seedDbBranch = "main";
         static string _seedDbMirror = "";
@@ -39,7 +41,10 @@ namespace ONITrainer
         public static int HotkeyDupeSkill { get { EnsureLoaded(); return _hotkeyDupeSkill; } }
         public static bool ShowInGameToast { get { EnsureLoaded(); return _showInGameToast; } }
         public static bool AutoBackupSave { get { EnsureLoaded(); return _autoBackupSave; } }
+        public static bool OverlayEnabled { get { EnsureLoaded(); return _overlayEnabled; } }
         public static bool AutoCheckUpdate { get { EnsureLoaded(); return _autoCheckUpdate; } }
+        // 批A·A1：首次启动向导是否已看过的标记；旧 settings.ini 无此字段时按 false（会弹一次向导）
+        public static bool FirstRunDone { get { EnsureLoaded(); return _firstRunDone; } }
         public static string LastSeedCoord { get { EnsureLoaded(); return _lastSeedCoord; } }
         public static int ParallelWorkers { get { EnsureLoaded(); return _parallelWorkers; } }
         public static string SeedDbRepo { get { EnsureLoaded(); return _seedDbRepo; } }
@@ -126,8 +131,12 @@ namespace ONITrainer
                             _showInGameToast = ParseBool(v, true);
                         else if (string.Equals(k, "AutoBackupSave", StringComparison.OrdinalIgnoreCase))
                             _autoBackupSave = ParseBool(v, true);
+                        else if (string.Equals(k, "OverlayEnabled", StringComparison.OrdinalIgnoreCase))
+                            _overlayEnabled = ParseBool(v, false);
                         else if (string.Equals(k, "AutoCheckUpdate", StringComparison.OrdinalIgnoreCase))
                             _autoCheckUpdate = ParseBool(v, false);
+                        else if (string.Equals(k, "FirstRunDone", StringComparison.OrdinalIgnoreCase))
+                            _firstRunDone = ParseBool(v, false);
                         else if (string.Equals(k, "LastSeedCoord", StringComparison.OrdinalIgnoreCase))
                             _lastSeedCoord = v ?? "";
                         else if (string.Equals(k, "ParallelWorkers", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
@@ -160,7 +169,9 @@ namespace ONITrainer
             _hotkeyDupeSkill = DefaultHotkeys[5];
             _showInGameToast = true;
             _autoBackupSave = true;
+            _overlayEnabled = false;
             _autoCheckUpdate = false;
+            _firstRunDone = false;
             _lastSeedCoord = "";
             _parallelWorkers = -1;
             _seedDbRepo = "3571949306/ONI-Seed-DB";
@@ -281,6 +292,17 @@ namespace ONITrainer
 
         public static void SaveAll(bool advancedMode, bool enableHotkeys, int[] hotkeys6, bool showInGameToast, bool autoBackupSave, bool autoCheckUpdate)
         {
+            bool currentOverlay;
+            lock (_lock)
+            {
+                EnsureLoaded();
+                currentOverlay = _overlayEnabled;
+            }
+            SaveAll(advancedMode, enableHotkeys, hotkeys6, showInGameToast, autoBackupSave, autoCheckUpdate, currentOverlay);
+        }
+
+        public static void SaveAll(bool advancedMode, bool enableHotkeys, int[] hotkeys6, bool showInGameToast, bool autoBackupSave, bool autoCheckUpdate, bool overlayEnabled)
+        {
             bool advChanged;
             lock (_lock)
             {
@@ -300,10 +322,36 @@ namespace ONITrainer
                 _showInGameToast = showInGameToast;
                 _autoBackupSave = autoBackupSave;
                 _autoCheckUpdate = autoCheckUpdate;
+                _overlayEnabled = overlayEnabled;
                 SaveInternal();
             }
             if (advChanged) RaiseEvent(AdvancedModeChanged);
             RaiseEvent(SettingsChanged);
+        }
+
+        // 批A·A1：关闭首次启动向导时写 FirstRunDone=1（旧配置缺字段时默认 false -> 首启仍会显示向导）
+        public static void SetFirstRunDone(bool done)
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_firstRunDone == done) return;
+                _firstRunDone = done;
+                SaveInternal();
+            }
+        }
+
+        public static void SetOverlayEnabled(bool enabled)
+        {
+            bool changed;
+            lock (_lock)
+            {
+                EnsureLoaded();
+                changed = (_overlayEnabled != enabled);
+                _overlayEnabled = enabled;
+                if (changed) SaveInternal();
+            }
+            if (changed) RaiseEvent(SettingsChanged);
         }
 
         static void RaiseEvent(Action cb)
@@ -335,7 +383,9 @@ namespace ONITrainer
                 sb.AppendLine("HotkeyDupeSkill=" + _hotkeyDupeSkill);
                 sb.AppendLine("ShowInGameToast=" + (_showInGameToast ? "1" : "0"));
                 sb.AppendLine("AutoBackupSave=" + (_autoBackupSave ? "1" : "0"));
+                sb.AppendLine("OverlayEnabled=" + (_overlayEnabled ? "1" : "0"));
                 sb.AppendLine("AutoCheckUpdate=" + (_autoCheckUpdate ? "1" : "0"));
+                sb.AppendLine("FirstRunDone=" + (_firstRunDone ? "1" : "0"));
                 sb.AppendLine("LastSeedCoord=" + (_lastSeedCoord ?? ""));
                 sb.AppendLine("ParallelWorkers=" + _parallelWorkers);
                 sb.AppendLine("SeedDbRepo=" + (_seedDbRepo ?? "3571949306/ONI-Seed-DB"));

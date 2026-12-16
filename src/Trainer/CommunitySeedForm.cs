@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -38,7 +38,8 @@ namespace ONITrainer
         TextBox _txtKeyword;
         ListView _lv;
         Button _btnSync, _btnCfg, _btnImport, _btnUploadAll, _btnApplyPreview, _btnApplyOnly;
-        volatile bool _syncing;
+        CancellationTokenSource _syncCts;              // 本次手动同步的取消令牌源
+        Action<CommunitySyncProgress> _syncProgressHandler;
         volatile bool _closing;
 
         readonly List<CommunityQueryResult> _rows = new List<CommunityQueryResult>();
@@ -90,10 +91,18 @@ namespace ONITrainer
                 UpdateUploadButtonText();
             });
             CommunitySeedDb.StateChanged += _dbChangedHandler;
+            _syncProgressHandler = p => OnDbSyncProgress(p);
+            CommunitySeedDb.SyncProgress += _syncProgressHandler;
 
             RefreshRepoHeader();
             UpdateUploadButtonText();
             ReloadList();
+            if (CommunitySeedDb.IsSyncInProgress)
+            {
+                SetSyncUiRunning(true);
+                _lblStatus.Text = "社区索引正在同步中… 可点击「取消同步」中止。";
+                _lblStatus.ForeColor = C(WARN);
+            }
         }
 
         Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
@@ -300,7 +309,7 @@ namespace ONITrainer
                 matchCur ? _groupedPoiRules : null,
                 _txtKeyword != null ? _txtKeyword.Text : "");
 
-
+            // Cap UI ListView rendering at 1000 rows for instant responsiveness while keeping full index searchable
             int showCount = Math.Min(found.Count, 1000);
             for (int i = 0; i < showCount; i++)
             {
@@ -342,40 +351,131 @@ namespace ONITrainer
 
         void TriggerSync()
         {
-            if (_syncing) return;
-            _syncing = true;
-            _btnSync.Enabled = false;
-            _lblStatus.Text = "正在连接 GitHub 社区仓库增量同步索引分片…";
+            // 同步中再次点击 = 取消（单主操作按钮，不额外占位）
+            if (_syncCts != null || CommunitySeedDb.IsSyncInProgress)
+            {
+                CancelSyncFromUi();
+                return;
+            }
+            CancellationTokenSource cts = new CancellationTokenSource();
+            _syncCts = cts;
+            SetSyncUiRunning(true);
+            _lblStatus.Text = "正在连接社区仓库，准备增量同步…";
             _lblStatus.ForeColor = C(WARN);
 
             Thread t = new Thread(() =>
             {
-                CommunitySyncResult res = CommunitySeedDb.SyncNow(false, msg => SetUi(() =>
-                {
-                    _lblStatus.Text = msg;
-                    _lblStatus.ForeColor = C(WARN);
-                }));
+                CommunitySyncResult res = CommunitySeedDb.SyncNow(false, null, cts.Token);
                 SetUi(() =>
                 {
-                    _syncing = false;
-                    _btnSync.Enabled = true;
+                    if (_syncCts == cts) _syncCts = null;
+                    try { cts.Dispose(); } catch { }
+                    SetSyncUiRunning(false);
                     RefreshRepoHeader();
+                    if (res == null)
+                    {
+                        _lblStatus.Text = "⚠ 同步失败：未知错误";
+                        _lblStatus.ForeColor = C(ERR);
+                        return;
+                    }
                     if (res.Success)
                     {
                         ReloadList();
                         _lblStatus.Text = string.Format("同步成功（{0}）· 更新 {1} 个分片 · 远端共 {2} 条种子",
-                            res.UsedSource, res.UpdatedClusters, res.TotalSeeds);
+                            string.IsNullOrEmpty(res.UsedSource) ? "本地缓存" : res.UsedSource, res.UpdatedClusters, res.TotalSeeds);
                         _lblStatus.ForeColor = C(ACC);
+                    }
+                    else if (res.Canceled)
+                    {
+                        _lblStatus.Text = "已取消同步：已下载的分片会保留，下次同步自动增量续传。";
+                        _lblStatus.ForeColor = C(WARN);
+                    }
+                    else if (res.Busy)
+                    {
+                        _lblStatus.Text = "社区索引正在同步中，请稍候…";
+                        _lblStatus.ForeColor = C(WARN);
                     }
                     else
                     {
-                        _lblStatus.Text = "⚠ 同步失败：" + res.Error;
+                        _lblStatus.Text = "⚠ 同步失败：" + (string.IsNullOrEmpty(res.Error) ? "未知错误" : res.Error);
                         _lblStatus.ForeColor = C(ERR);
                     }
                 });
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // 同步按钮在同步期间变为「取消同步」；恢复时还原为主操作样式
+        void SetSyncUiRunning(bool running)
+        {
+            if (_btnSync == null) return;
+            _btnSync.Enabled = true;
+            _btnSync.Text = running ? "取消同步" : "同步社区索引";
+            _btnSync.BackColor = C(running ? WARN : ACC);
+            _btnSync.ForeColor = C(running ? 0x1A1508 : 0x0E231C);
+            _btnSync.FlatAppearance.MouseOverBackColor = C(running ? WARN : ACC_HOV);
+        }
+
+        void CancelSyncFromUi()
+        {
+            CancellationTokenSource cts = _syncCts;
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+            }
+            else
+            {
+                CommunitySeedDb.RequestCancelSync();   // 可能是其他入口触发的后台同步
+            }
+            _btnSync.Enabled = false;
+            _btnSync.Text = "正在取消…";
+            _lblStatus.Text = "正在取消同步（已下载的分片会保留）…";
+            _lblStatus.ForeColor = C(WARN);
+        }
+
+        // 字节级进度（S1-B5）：任意入口的同步进度都会广播到这里，封送到 UI 线程后写入状态栏
+        void OnDbSyncProgress(CommunitySyncProgress p)
+        {
+            if (p == null || _closing || IsDisposed) return;
+            SetUi(() =>
+            {
+                if (p.State == CommunitySyncState.Syncing)
+                {
+                    if (_btnSync != null)
+                    {
+                        _btnSync.Text = "取消同步";
+                        _btnSync.Enabled = true;
+                    }
+                    if (!string.IsNullOrEmpty(p.Text))
+                    {
+                        _lblStatus.Text = p.Text;
+                        _lblStatus.ForeColor = C(WARN);
+                    }
+                    return;
+                }
+                // 其它入口（例如后台自动同步）在本窗口打开期间结束：恢复按钮并展示结果
+                if (_syncCts == null)
+                {
+                    SetSyncUiRunning(false);
+                    RefreshRepoHeader();
+                    if (p.State == CommunitySyncState.Done)
+                    {
+                        _lblStatus.Text = string.IsNullOrEmpty(p.Text) ? "社区索引已同步完成。" : p.Text;
+                        _lblStatus.ForeColor = C(ACC);
+                    }
+                    else if (p.State == CommunitySyncState.Canceled)
+                    {
+                        _lblStatus.Text = "已取消同步：已下载的分片会保留，下次自动增量续传。";
+                        _lblStatus.ForeColor = C(WARN);
+                    }
+                    else if (p.State == CommunitySyncState.Error)
+                    {
+                        _lblStatus.Text = string.IsNullOrEmpty(p.Text) ? "⚠ 同步失败" : ("⚠ " + p.Text);
+                        _lblStatus.ForeColor = C(ERR);
+                    }
+                }
+            });
         }
 
         void OpenConfigDialog()
@@ -395,7 +495,7 @@ namespace ONITrainer
         {
             using (OpenFileDialog ofd = new OpenFileDialog())
             {
-                ofd.Filter = "社区种子索引数据包 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*";
+                ofd.Filter = "社区种子索引数据包 (*.json;*.json.gz;*.gz;*.txt)|*.json;*.json.gz;*.gz;*.txt|所有文件 (*.*)|*.*";
                 if (ofd.ShowDialog(this) != DialogResult.OK) return;
                 string err;
                 int n = CommunitySeedDb.ImportLocalJsonFile(ofd.FileName, out err);
@@ -450,6 +550,14 @@ namespace ONITrainer
             _closing = true;
             if (_dbChangedHandler != null)
                 CommunitySeedDb.StateChanged -= _dbChangedHandler;
+            if (_syncProgressHandler != null)
+                CommunitySeedDb.SyncProgress -= _syncProgressHandler;
+            // 关闭窗口时中止本次手动同步，清理 .part 临时文件；已下载分片保留
+            CancellationTokenSource cts = _syncCts;
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+            }
             base.OnFormClosing(e);
         }
     }
@@ -561,7 +669,7 @@ namespace ONITrainer
         }
     }
 
-
+    // Batch uploader for ALL locally recorded screened seeds (seed numbers + traits + POIs, zero preview images).
     public class BatchUploadSeedsDialog : Form
     {
         const int BG = 0x16171C, CARD = 0x20222A, INPUT = 0x292C36, ACC = 0x00D68F, BTN = 0x323642;

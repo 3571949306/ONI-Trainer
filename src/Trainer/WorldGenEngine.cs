@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -65,7 +65,7 @@ namespace ONITrainer
     {
         public int PlacementIndex;
         public string WorldId;
-        public string LocationType;
+        public string LocationType; // StartWorld, InnerCluster, Outer
         public WorldDef World;
 
         public string GroupLabel()
@@ -173,7 +173,7 @@ namespace ONITrainer
 
         public static string DetectGameDir()
         {
-
+            // 1) Running game process path
             try
             {
                 Process[] ps = Process.GetProcessesByName("OxygenNotIncluded");
@@ -194,7 +194,7 @@ namespace ONITrainer
             }
             catch { }
 
-
+            // 2) Steam registry + libraryfolders.vdf
             List<string> steamRoots = new List<string>();
             TryAddRegPath(Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath", steamRoots);
             TryAddRegPath(Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", steamRoots);
@@ -221,7 +221,7 @@ namespace ONITrainer
                 }
             }
 
-
+            // Common fallback drive roots
             string[] drives = { @"C:\", @"D:\", @"E:\", @"F:\", @"G:\" };
             for (int i = 0; i < drives.Length; i++)
             {
@@ -336,7 +336,7 @@ namespace ONITrainer
 
     public class WorldGenCatalog
     {
-
+        // DlcManager.RELEASED_VERSIONS fixed load order — determines worldTraits order and RNG indices.
         static readonly string[] ReleaseOrderIds = { "", "EXPANSION1_ID", "DLC2_ID", "DLC3_ID", "DLC4_ID", "DLC5_ID" };
         static readonly string[] ReleaseOrderScopes = { "", "expansion1::", "dlc2::", "dlc3::", "dlc4::", "dlc5::" };
         static readonly string[] ReleaseOrderFolders = { "", "expansion1", "dlc2", "dlc3", "dlc4", "dlc5" };
@@ -511,7 +511,7 @@ namespace ONITrainer
                 }
             }
 
-
+            // Precompute directional exclusiveWith bitmasks and symmetric exclusiveWithTags masks.
             Dictionary<string, int> exTagIdx = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < ActiveTraits.Count; i++)
             {
@@ -582,7 +582,7 @@ namespace ONITrainer
                     {
                         if (sec == "globalFeatureMods")
                         {
-
+                            // Feature path itself may contain "::", so split on LastIndexOf(':').
                             int last = s.LastIndexOf(':');
                             if (last > 0)
                             {
@@ -636,7 +636,7 @@ namespace ONITrainer
                         if (ActiveDlcIds.Contains(c.ForbiddenDlcIds[f])) { ok = false; break; }
                     if (!ok) continue;
 
-
+                    // Base game SandstoneDefault is explicitly hidden by DestinationSelectPanel when EXPANSION1 is active.
                     if (spacedOut && string.Equals(c.FilePath, "clusters/SandstoneDefault", StringComparison.OrdinalIgnoreCase))
                         continue;
 
@@ -991,7 +991,7 @@ namespace ONITrainer
             return info;
         }
 
-
+        // Exact SettingsCache.GetRandomTraits(seed, world) port for verification and UI preview.
         public List<WorldTraitDef> GetRandomTraitsForWorld(int worldSeed, WorldDef world)
         {
             List<WorldTraitDef> chosen = new List<WorldTraitDef>();
@@ -1070,8 +1070,8 @@ namespace ONITrainer
     {
         public const int MaxSearchSeed = 2147483000;
 
-
-
+        // Byte-for-byte faithful port of Assembly-CSharp-firstpass.dll KRandom
+        // using unchecked 32-bit signed arithmetic and zero GC allocations.
         public sealed class KRandomFast
         {
             readonly int[] SeedArray = new int[56];
@@ -1171,8 +1171,8 @@ namespace ONITrainer
             if (!string.IsNullOrEmpty(templateCoord))
             {
                 string trimmed = templateCoord.Trim();
-
-
+                // Accept either full ONI coordinate (<prefix>-<seed>-<other>-<story>-<mixing>)
+                // or bare 3-part suffix (<other>-<story>-<mixing>).
                 Match m = Regex.Match(trimmed, @"^.+?-\d+-(.+)$");
                 if (m.Success && m.Groups[1].Value.Length > 0)
                     return pfx + "-" + sSeed + "-" + m.Groups[1].Value;
@@ -1237,7 +1237,7 @@ namespace ONITrainer
                     return false;
                 }
 
-
+                // Check legal membership and mutual exclusions among selected traits
                 ulong fixedMask = 0;
                 for (int f = 0; f < legal.FixedTraits.Count; f++)
                     fixedMask |= (1UL << legal.FixedTraits[f].Index);
@@ -1287,7 +1287,7 @@ namespace ONITrainer
 
             if (cluster.FixedCoordinate > 0)
             {
-
+                // Fixed-seed special cluster (e.g. KF23 = 7): check directly
                 Dictionary<int, List<WorldTraitDef>> preview = cat.EvaluateClusterSeed(cluster, cluster.FixedCoordinate);
                 for (int i = 0; i < constraints.Count; i++)
                 {
@@ -1360,7 +1360,7 @@ namespace ONITrainer
                 list.Add(ck);
             }
 
-
+            // Evaluate strictest constraints first (RequireNoTraits or StartWorld with more required traits).
             list.Sort((a, b) =>
             {
                 int sa = a.RequireNoTraits ? 100 : a.RequiredCount * 10 + (a.PlacementIndex == 0 ? 5 : 0);
@@ -1412,12 +1412,12 @@ namespace ONITrainer
 
                 int count = rng.NextRange(rule.Min, Math.Max(rule.Min, rule.Max + 1));
 
-
-
+                // When chosen set is empty, the very first draw cannot conflict with anything,
+                // so count > 0 with non-empty candidates guarantees >= 1 trait chosen.
                 if (ck.RequireNoTraits && chosenCount == 0 && count > 0 && candLen > 0)
                     return false;
 
-
+                // Early reject on single-rule worlds: if max possible draws cannot satisfy missing required traits.
                 if (r == ck.Rules.Length - 1)
                 {
                     int missingReq = PopCount(ck.RequiredMask & ~chosenIdsMask);
@@ -1447,7 +1447,7 @@ namespace ONITrainer
                         }
                     }
 
-
+                    // Preserve exact list order (critical for matching List<WorldTrait>.RemoveAt)
                     int tail = candLen - 1 - pickPos;
                     if (tail > 0) Array.Copy(cands, pickPos + 1, cands, pickPos, tail);
                     candLen--;
@@ -1495,7 +1495,7 @@ namespace ONITrainer
 
             if (startSeed < 1 || startSeed > MaxSearchSeed) startSeed = 1;
             int totalRange = MaxSearchSeed;
-            long cursorOffset = -16384;
+            long cursorOffset = -16384; // first thread adds 16384 -> starts cleanly at offset 0 (startSeed)
             const int BatchSize = 16384;
 
             int workerCount = Math.Max(1, Math.Min(Environment.ProcessorCount, 16));
@@ -1624,7 +1624,7 @@ namespace ONITrainer
             _startSeed = startSeed;
             _ctrl = ctrl ?? new SearchControl();
 
-
+            // Leave headroom for ONI's worldgen threads while feeding trait matches continuously.
             int workerCount = Math.Max(1, Math.Min(4, Math.Max(1, Environment.ProcessorCount / 2)));
             _activeWorkers = workerCount;
             _workers = new Thread[workerCount];

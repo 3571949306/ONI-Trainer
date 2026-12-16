@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -13,7 +13,7 @@ namespace ONITrainer
 {
     public sealed class WorldGenWorkerPool : IDisposable
     {
-
+        // ---- Win32 Job Object (ensures zero leaked worker processes even if parent is killed) ----
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string lpName);
 
@@ -93,7 +93,7 @@ namespace ONITrainer
             }
         }
 
-
+        // ---- Resource extraction ----
 
         public static string WorkerCatalogCachePath
         {
@@ -190,7 +190,7 @@ namespace ONITrainer
             return File.Exists(cachePath) ? cachePath : "";
         }
 
-
+        // ---- Single worker process wrapper ----
 
         sealed class WorkerProc : IDisposable
         {
@@ -364,7 +364,7 @@ namespace ONITrainer
             }
         }
 
-
+        // ---- Pool fields & lifecycle ----
 
         readonly string _gameDir;
         readonly string _activeDlcCsv;
@@ -729,7 +729,7 @@ namespace ONITrainer
                 drivers[wi].Start();
             }
 
-
+            // Progress ticker so UI still updates while all N workers are busy on their first batch
             while (true)
             {
                 bool anyAlive = false;
@@ -804,6 +804,50 @@ namespace ONITrainer
             }
         }
 
+        public StarmapData RunStarmapCommand(
+            string clusterPath, int seed, string activeDlcCsv, string storyIdsCsv,
+            int workerSlot, out string err)
+        {
+            err = null;
+            WorkerProc wp;
+            lock (_poolLock)
+            {
+                if (_disposed || _workers.Count == 0) { err = "no-workers"; return null; }
+                wp = _workers[Math.Abs(workerSlot) % _workers.Count];
+            }
+
+            string outPath = Path.Combine(Bridge.RuntimeDir, "wstar_" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                string sCsv = NormalizeStoryArgForHeadless(storyIdsCsv);
+                string cmd = string.Format(CultureInfo.InvariantCulture,
+                    "STARMAP {0}|{1}|{2}|{3}|0|{4}",
+                    clusterPath ?? "", seed, activeDlcCsv ?? "", sCsv, outPath);
+                string resp = wp.SendCommand(cmd, 60000, out err);
+                if (resp == null) return null;
+                if (!resp.StartsWith("OK", StringComparison.Ordinal))
+                {
+                    err = resp.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    return null;
+                }
+                if (!File.Exists(outPath))
+                {
+                    err = "未找到生成的星图文件";
+                    return null;
+                }
+                return StarmapData.LoadFromFile(outPath);
+            }
+            catch (Exception ex)
+            {
+                err = "解析星图数据失败：" + ex.Message;
+                return null;
+            }
+            finally
+            {
+                try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
+            }
+        }
+
         public void Dispose()
         {
             if (_disposed) return;
@@ -821,7 +865,7 @@ namespace ONITrainer
         }
     }
 
-
+    // Persistent single-worker host for crash-free In-Save and Offline single-map previews.
     public static class HeadlessPreviewHost
     {
         static readonly object _lock = new object();
@@ -890,6 +934,19 @@ namespace ONITrainer
                 }
             }
             return data;
+        }
+
+        public static StarmapData GenerateStarmap(
+            string gameDir,
+            string clusterPath,
+            int seed,
+            string activeDlcCsv,
+            string storyIdsCsv,
+            BridgePreviewState bridgeState,
+            out string err)
+        {
+            err = "太空星图需要游戏主菜单的原生星群布局。请启动《缺氧》并停留在主菜单后重试。";
+            return null;
         }
 
         public static void Shutdown()

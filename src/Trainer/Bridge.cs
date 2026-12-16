@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -12,7 +12,7 @@ using System.Threading;
 
 namespace ONITrainer
 {
-
+    // Metadata resolved from the injected helper DLL (native Mono API only).
     public class MonoInfo
     {
         public ulong VtTech, VtSkill, VtResearchScreen;
@@ -31,6 +31,59 @@ namespace ONITrainer
 
         public List<long> TechObjects = new List<long>();
         public List<long> SkillObjects = new List<long>();
+    }
+
+    // 桥接能力握手（CAPS 命令）解析结果
+    public sealed class BridgeCapabilities
+    {
+        public int Proto;
+        public bool QueueReady;
+        public bool HookReady;
+        public bool HelperReady;
+        public bool InSave;
+        public string[] Features = new string[0];
+        public string Raw = "";
+
+        public static BridgeCapabilities Parse(string resp)
+        {
+            BridgeCapabilities caps = new BridgeCapabilities();
+            caps.Raw = resp ?? "";
+            if (string.IsNullOrEmpty(resp) || !resp.StartsWith("OK", StringComparison.Ordinal))
+                return caps;
+            string body = resp.Length > 2 ? resp.Substring(2).Trim() : "";
+            string[] parts = body.Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int colon = parts[i].IndexOf(':');
+                if (colon <= 0) continue;
+                string k = parts[i].Substring(0, colon).Trim();
+                string v = parts[i].Substring(colon + 1).Trim();
+                int iv;
+                if (string.Equals(k, "proto", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv)) caps.Proto = iv;
+                }
+                else if (string.Equals(k, "queue", StringComparison.OrdinalIgnoreCase)) caps.QueueReady = v == "1";
+                else if (string.Equals(k, "hook", StringComparison.OrdinalIgnoreCase)) caps.HookReady = v == "1";
+                else if (string.Equals(k, "helper", StringComparison.OrdinalIgnoreCase)) caps.HelperReady = v == "1";
+                else if (string.Equals(k, "save", StringComparison.OrdinalIgnoreCase)) caps.InSave = v == "1";
+                else if (string.Equals(k, "features", StringComparison.OrdinalIgnoreCase))
+                {
+                    caps.Features = v.Length == 0
+                        ? new string[0]
+                        : v.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                }
+            }
+            return caps;
+        }
+    }
+
+    // 科技目录条目（TECHLIST 返回）
+    public sealed class TechEntry
+    {
+        public string Id = "";
+        public string Required = "";
+        public bool InQueue;
     }
 
     public class Bridge
@@ -155,19 +208,19 @@ namespace ONITrainer
                 }
                 string local = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ONIBridge.dll");
                 if (File.Exists(local)) return local;
-                err = "缺少运行所需组件，请重新下载修改器";
+                err = "缺少内置桥接组件 ONIBridge.dll";
                 return null;
             }
             catch (Exception e)
             {
-                err = "初始化失败：" + e.Message;
+                err = "释放桥接组件失败：" + e.Message;
                 return null;
             }
         }
 
         public static string EnsurePreviewHelperDll(out string err)
         {
-            return EnsureEmbeddedDll("ONIPreviewHelper.dll", "ONIPreviewHelper_", "缺少预览所需组件，请重新下载修改器", out err);
+            return EnsureEmbeddedDll("ONIPreviewHelper.dll", "ONIPreviewHelper_", "缺少内置预览组件 ONIPreviewHelper.dll", out err);
         }
 
         static string EnsureEmbeddedDll(string resourceName, string filePrefix, string missingMsg, out string err)
@@ -303,7 +356,7 @@ namespace ONITrainer
                 _helperLoaded = true;
                 return true;
             }
-            err = "加载地图预览功能失败：" + (resp ?? "无响应");
+            err = "加载地图预览模块失败：" + (resp ?? "无响应");
             return false;
         }
 
@@ -385,7 +438,7 @@ namespace ONITrainer
                 }
                 if (string.IsNullOrEmpty(resp))
                 {
-                    err = "游戏未响应批量筛选请求，请重试";
+                    err = "游戏进程未响应批量筛选请求";
                     return res;
                 }
 
@@ -424,6 +477,46 @@ namespace ONITrainer
                 {
                     try { if (File.Exists(recPath)) File.Delete(recPath); } catch { }
                 }
+            }
+        }
+
+        public StarmapData GenerateStarmap(
+            string clusterFilePath,
+            int seed,
+            string activeDlcCsv,
+            string storyTraitCsv,
+            string mixingCsv,
+            out string err)
+        {
+            err = null;
+            if (!EnsureHelperLoaded(out err)) return null;
+            string fileName = "starmap_" + Guid.NewGuid().ToString("N") + ".txt";
+            string outPath = Path.Combine(RuntimeDir, fileName);
+            string safeOut = ToShortPath(RuntimeDir);
+            if (!string.IsNullOrEmpty(safeOut)) outPath = Path.Combine(safeOut, fileName);
+            try
+            {
+                string req = string.Format(CultureInfo.InvariantCulture,
+                    "STARMAP {0}|{1}|{2}|{3}|{4}|{5}",
+                    clusterFilePath ?? "", seed, activeDlcCsv ?? "", storyTraitCsv ?? "", mixingCsv ?? "", outPath);
+                string resp = Cmd(req, 15000, 60000);
+                if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应星图请求"; return null; }
+                if (!resp.StartsWith("OK", StringComparison.Ordinal))
+                {
+                    err = resp.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    return null;
+                }
+                if (!File.Exists(outPath)) { err = "未找到生成的星图文件"; return null; }
+                return StarmapData.LoadFromFile(outPath);
+            }
+            catch (Exception ex)
+            {
+                err = "读取星图数据失败：" + ex.Message;
+                return null;
+            }
+            finally
+            {
+                try { if (File.Exists(outPath)) File.Delete(outPath); } catch { }
             }
         }
 
@@ -496,7 +589,7 @@ namespace ONITrainer
                 string resp = Cmd(req, 15000, 50000);
                 if (string.IsNullOrEmpty(resp))
                 {
-                    err = "游戏未响应地图预览请求，请重试";
+                    err = "游戏进程未响应地图预览请求";
                     return null;
                 }
                 if (!resp.StartsWith("OK"))
@@ -505,7 +598,7 @@ namespace ONITrainer
                     if (cleanResp.Contains("in-save"))
                         err = "存档内生成地图预览未能完成，请重试或返回主菜单再试。";
                     else if (cleanResp.Contains("no-hook"))
-                        err = "存档尚未就绪，请稍等 1 秒后重试。";
+                        err = "存档主线程桥接尚未就绪，请稍等 1 秒后重试。";
                     else if (cleanResp.Contains("gen-offline:") || cleanResp.Contains("render-offline:"))
                         err = "该种子地形生成失败（多特质冲突导致游戏坏种子）：" + cleanResp;
                     else
@@ -514,7 +607,7 @@ namespace ONITrainer
                 }
                 if (!File.Exists(outPath))
                 {
-                    err = "未找到预览数据，请重新生成";
+                    err = "未找到生成的预览数据文件";
                     return null;
                 }
                 return MapPreviewData.LoadFromFile(outPath);
@@ -536,7 +629,7 @@ namespace ONITrainer
             err = null;
             if (!EnsureHelperLoaded(out err)) return null;
             string resp = Cmd("MENUCMD " + (payload ?? ""), 3000, 12000);
-            if (string.IsNullOrEmpty(resp)) { err = "游戏未响应"; return null; }
+            if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
             if (resp == "OK") return "";
             if (resp.StartsWith("OK ")) return resp.Substring(3);
             err = resp;
@@ -553,11 +646,70 @@ namespace ONITrainer
             err = null;
             if (!EnsureHelperLoaded(out err)) return null;
             string resp = Cmd("HELPERCMD " + (payload ?? ""), 2500, timeoutMs);
-            if (string.IsNullOrEmpty(resp)) { err = "游戏未响应"; return null; }
+            if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
             if (resp == "OK") return "";
             if (resp.StartsWith("OK ")) return resp.Substring(3);
             err = resp;
             return null;
+        }
+
+        // 读取科技目录（Db.Get().Techs.resources，纯字段读取）
+        public List<TechEntry> TechList(out string err)
+        {
+            err = null;
+            string resp = Cmd("TECHLIST", 900, 5000);
+            if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
+            if (!resp.StartsWith("OK", StringComparison.Ordinal)) { err = resp; return null; }
+            List<TechEntry> list = new List<TechEntry>();
+            string[] lines = resp.Split('\n');
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0) continue;
+                string[] p = line.Split('\t');
+                if (p.Length < 1 || p[0].Trim().Length == 0) continue;
+                TechEntry e = new TechEntry();
+                e.Id = p[0].Trim();
+                if (p.Length > 1) e.Required = p[1].Trim();
+                list.Add(e);
+            }
+            return list;
+        }
+
+        // 按 Id 把科技加入游戏原生研究队列（AddTechToQueue）
+        public bool QueueTech(string techId, out string err)
+        {
+            err = null;
+            string resp = Cmd("QUEUETECHID " + (techId ?? ""), 900, 4000);
+            if (!string.IsNullOrEmpty(resp) && resp.StartsWith("OK", StringComparison.Ordinal)) return true;
+            err = string.IsNullOrEmpty(resp) ? "游戏进程未响应" : resp;
+            return false;
+        }
+
+        // 固定镜头偏移（CAMOFFSET dx dy [force]）：dx/dy 单位=格；0,0 关闭；第三参 1 强制保持锁定
+        public string CamOffset(float dx, float dy, bool forceOn, out string err)
+        {
+            err = null;
+            // 内部 qc_run_sync 最长等 5000 ms，pipe 侧超时必须更大，避免"修改器判失败但桥接已生效"的状态脱节
+            string resp = Cmd(string.Format(CultureInfo.InvariantCulture, "CAMOFFSET {0:0.###} {1:0.###} {2}",
+                dx, dy, forceOn ? "1" : "0"), 900, 6500);
+            if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
+            if (resp.StartsWith("OK", StringComparison.Ordinal)) return resp;
+            err = resp;
+            return null;
+        }
+
+        // 固定镜头偏移状态（CAMSTATUS，经 Helper 主线程执行）
+        public string CamStatus(out string err)
+        {
+            return RunHelperCmd("CAMSTATUS", out err, 6500);
+        }
+
+        // 喷泉实时追踪（GEYSERTRACK，经 Helper 主线程）：instId=0 表示取镜头中心 radius 格内最近喷泉
+        public string GeyserTrack(int instId, float radiusCells, out string err)
+        {
+            return RunHelperCmd(string.Format(CultureInfo.InvariantCulture, "GEYSERTRACK {0} {1:0.##}",
+                instId, radiusCells), out err, 6500);
         }
 
         public bool SetSurvivalMask(int mask, out string err)
@@ -565,6 +717,16 @@ namespace ONITrainer
             err = null;
             if (!EnsureHelperLoaded(out err)) return false;
             string resp = Cmd("SURVIVAL " + mask, 2000, 4000);
+            if (resp != null && resp.StartsWith("OK")) return true;
+            err = resp ?? "未响应";
+            return false;
+        }
+
+        public bool SetPrintPodLock(bool enabled, out string err)
+        {
+            err = null;
+            if (!EnsureHelperLoaded(out err)) return false;
+            string resp = Cmd("PRINTPODLOCK " + (enabled ? "1" : "0"), 1000, 2500);
             if (resp != null && resp.StartsWith("OK")) return true;
             err = resp ?? "未响应";
             return false;
@@ -600,23 +762,23 @@ namespace ONITrainer
 
             if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
             {
-                err = "缺少运行所需组件，请重新下载修改器";
+                err = "缺少桥接组件 ONIBridge.dll";
                 return null;
             }
             if (!Inject(pid, dllPath, out err)) return null;
 
             for (int i = 0; i < 50 && pipe == null; i++)
             {
-                if (!IsProcessAlive(pid)) { err = "游戏已退出"; return null; }
+                if (!IsProcessAlive(pid)) { err = "游戏进程已退出"; return null; }
                 Thread.Sleep(200);
                 pipe = FindPipe(pid, dllDir);
             }
-            if (pipe == null) { err = "连接游戏失败，请检查安全软件是否拦截了修改器"; return null; }
+            if (pipe == null) { err = "未检测到桥接通道（可能被安全软件拦截）"; return null; }
 
             Bridge b = new Bridge { _name = pipe };
             if (!WaitPing(b, 20, 250))
             {
-                err = "连接超时，请重启修改器后重试";
+                err = "桥接通道无响应";
                 return null;
             }
             return b;
@@ -625,7 +787,7 @@ namespace ONITrainer
         static string FindPipe(int pid, string dllDir)
         {
             string prefix = "oni_trainer_" + pid + "_";
-
+            // Prefer live kernel pipe directory first (never stale).
             try
             {
                 string best = null;
@@ -637,7 +799,7 @@ namespace ONITrainer
                 if (best != null) return best;
             }
             catch { }
-
+            // Fallback to bridge.log beside extracted DLL or EXE.
             string[] dirs = { dllDir, AppDomain.CurrentDomain.BaseDirectory };
             foreach (string d in dirs)
             {
@@ -666,22 +828,22 @@ namespace ONITrainer
             IntPtr h = OpenProcess(0x1F0FFF, false, pid);
             if (h == IntPtr.Zero)
             {
-                err = "连接游戏失败，请尝试右键以管理员身份运行修改器";
+                err = "打开游戏进程失败，请尝试右键以管理员身份运行";
                 return false;
             }
-
+            // Use Unicode LoadLibraryW so Chinese / non-ASCII Windows usernames & paths work on any PC.
             byte[] path = Encoding.Unicode.GetBytes(dll + "\0");
             IntPtr mem = VirtualAllocEx(h, IntPtr.Zero, (UIntPtr)path.Length, 0x3000, 0x04);
             if (mem == IntPtr.Zero)
             {
-                err = "初始化失败（错误码 " + Marshal.GetLastWin32Error() + "）";
+                err = "内存分配失败（错误码 " + Marshal.GetLastWin32Error() + "）";
                 CloseHandle(h);
                 return false;
             }
             UIntPtr written;
             if (!WriteProcessMemory(h, mem, path, (UIntPtr)path.Length, out written))
             {
-                err = "初始化失败（错误码 " + Marshal.GetLastWin32Error() + "）";
+                err = "写入组件路径失败（错误码 " + Marshal.GetLastWin32Error() + "）";
                 VirtualFreeEx(h, mem, UIntPtr.Zero, 0x8000);
                 CloseHandle(h);
                 return false;
@@ -733,14 +895,14 @@ namespace ONITrainer
                 if (err != ERROR_IO_PENDING) return false;
 
                 uint wr = WaitForSingleObject(hEvent, (uint)Math.Max(1, timeoutMs));
-                if (wr == 0)
+                if (wr == 0) // WAIT_OBJECT_0
                 {
                     if (GetOverlappedResult(hPipe, ovPtr, out transferred, false)) return true;
                     return !isWrite && Marshal.GetLastWin32Error() == ERROR_MORE_DATA && transferred > 0;
                 }
 
-
-
+                // Timeout or error: cancel overlapped I/O and wait for kernel acknowledgement
+                // before unpinning the managed buffer or freeing OVERLAPPED.
                 CancelIoEx(hPipe, ovPtr);
                 uint dummy;
                 GetOverlappedResult(hPipe, ovPtr, out dummy, true);
@@ -780,9 +942,9 @@ namespace ONITrainer
                         {
                             WaitNamedPipeA(fullPath, (uint)Math.Min(rem, 100));
                         }
-                        else if (err == 2)
+                        else if (err == 2) // ERROR_FILE_NOT_FOUND
                         {
-
+                            // Pipe does not exist (game exited or not yet created); brief wait only if time remains.
                             Thread.Sleep(Math.Min(rem, 25));
                         }
                         else

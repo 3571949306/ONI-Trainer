@@ -1,6 +1,6 @@
-
-
-
+// ONI-Trainer bridge — injected into OxygenNotIncluded.exe, uses Mono embedding API
+// to drive the game by class/method/field NAME (no hardcoded memory offsets).
+// Build: g++ -shared -static-libgcc -static-libstdc++ -Os bridge.cpp -o ONIBridge.dll
 #include <windows.h>
 #include <tlhelp32.h>
 #include <stdint.h>
@@ -10,7 +10,7 @@
 #include "ElementHashes.h"
 #include "SkillIds.h"
 
-
+// ---------------- minimal Mono type stubs ----------------
 typedef struct _MonoObject { void* vtable; } MonoObject;
 typedef struct _MonoClass MonoClass;
 typedef struct _MonoMethod MonoMethod;
@@ -21,10 +21,10 @@ typedef struct _MonoImage MonoImage;
 typedef struct _MonoAssembly MonoAssembly;
 typedef struct _MonoVTable MonoVTable;
 typedef struct _MonoType MonoType;
-
+// MonoArray stub (layout: vtable@0, bounds@8?, length@24, data@32)
 typedef struct _MonoArray { void* vtable; } MonoArray;
 
-
+// ---------------- mono API function pointers ----------------
 static MonoDomain* (*m_domain_get)(void);
 static MonoDomain* (*m_root_domain)(void);
 static void (*m_thread_attach)(MonoDomain*);
@@ -65,17 +65,17 @@ static MonoVTable* (*m_class_vtable)(MonoDomain*, MonoClass*);
 static void* (*m_vtable_static_data)(MonoVTable*);
 static int32_t (*m_class_instance_size)(MonoClass*);
 
-
+// ---------------- globals ----------------
 static MonoDomain* g_domain;
-static MonoImage* g_image_game;
-static MonoImage* g_image_core;
-static MonoImage* g_image_corlib;
+static MonoImage* g_image_game;    // Assembly-CSharp.dll
+static MonoImage* g_image_core;    // UnityEngine.CoreModule.dll
+static MonoImage* g_image_corlib;  // mscorlib.dll
 static int g_ready;
 static int g_resolved;
 static int g_attached;
 static wchar_t g_logpath[512];
 
-
+// ---------------- logging ----------------
 static void logf(const char* fmt, ...) {
     if (!g_logpath[0]) {
         HMODULE self = 0;
@@ -106,7 +106,7 @@ static void logf(const char* fmt, ...) {
     OutputDebugStringA(line);
 }
 
-
+// ---------------- mono resolution ----------------
 static HMODULE g_mono_mod;
 
 static void* get_export(HMODULE h, const char* name) {
@@ -162,7 +162,7 @@ static void resolve_mono() {
     g_resolved = 1;
 }
 
-
+// ---------------- image lookup ----------------
 static void log_assembly_cb(MonoAssembly* a, void* ud) {
     MonoImage* img = m_assembly_get_image ? m_assembly_get_image(a) : 0;
     const char* n = img && m_image_get_name ? m_image_get_name(img) : "?";
@@ -175,7 +175,7 @@ static void find_assembly_cb(MonoAssembly* a, void* ud) {
     if (!n[0]) return;
     const char* base = strrchr(n, '\\');
     if (base) base++; else base = n;
-
+    // Names may or may not carry the .dll suffix — match on the core filename.
     if (!g_image_game && strstr(base, "Assembly-CSharp")) g_image_game = img;
     else if (!g_image_core && strstr(base, "UnityEngine.CoreModule")) g_image_core = img;
     else if (!g_image_corlib && strstr(base, "mscorlib")) g_image_corlib = img;
@@ -216,14 +216,14 @@ static void init() {
     g_ready = (g_image_game && g_image_core && g_image_corlib) ? 1 : 0;
 }
 
-
+// ---------------- helpers ----------------
 static MonoClass* cls(const char* ns, const char* name) {
     if (!g_image_game || !m_class_from_name) return 0;
     return m_class_from_name(g_image_game, ns, name);
 }
 
-
-
+// Resolve a class whose full name may use dotted namespace form ("TUNING.SKILLS"
+// -> ns "TUNING", name "SKILLS"; "MinionResume" -> ns "", name "MinionResume").
 static MonoClass* cls_dotted(const char* full) {
     const char* dot = strrchr(full, '.');
     if (dot) {
@@ -269,7 +269,7 @@ static MonoObject* invoke_boxed(MonoMethod* m, MonoObject* self, MonoObject** ar
 
 static void copy_mono_string(MonoString* s, char* out, int outsz) {
     if (!s || !out || outsz <= 0) return;
-    int len = *(int*)((char*)s + 16);
+    int len = *(int*)((char*)s + 16);   // MonoString: vtable@0, length@16, utf16@20
     if (len <= 0) { out[0] = 0; return; }
     unsigned short* chars = (unsigned short*)((char*)s + 20);
     int n = WideCharToMultiByte(CP_UTF8, 0, (LPCWCH)chars, len, out, outsz - 1, 0, 0);
@@ -277,7 +277,7 @@ static void copy_mono_string(MonoString* s, char* out, int outsz) {
     out[n] = 0;
 }
 
-
+// Find a method by name up the inheritance chain (1-arg or N-arg overloads may live in a parent).
 static MonoMethod* find_method_chain(MonoClass* c, const char* name, int args) {
     for (MonoClass* cur = c; cur && m_class_get_parent; cur = m_class_get_parent(cur)) {
         MonoMethod* m = m_class_get_method(cur, name, args);
@@ -286,7 +286,7 @@ static MonoMethod* find_method_chain(MonoClass* c, const char* name, int args) {
     return 0;
 }
 
-
+// Find a field by name up the inheritance chain (e.g. ResourceSet<T>.resources, Resource.Id).
 static MonoField* find_field_chain(MonoClass* c, const char* name) {
     for (MonoClass* cur = c; cur; cur = m_class_get_parent ? m_class_get_parent(cur) : 0) {
         MonoField* f = m_class_get_field(cur, name);
@@ -295,13 +295,23 @@ static MonoField* find_field_chain(MonoClass* c, const char* name) {
     return 0;
 }
 
+// "Id" field offset for a concrete object class. Never resolve the "Resource" class
+// by name: in this game build it lives in Assembly-CSharp-firstpass.dll, so
+// cls("", "Resource") always fails. Walking the instance's own inheritance chain
+// (Tech -> Resource, Database.Skill -> Resource, ...) works across assemblies.
+static int id_offset_for(MonoClass* c) {
+    if (!c) return -1;
+    MonoField* f = find_field_chain(c, "Id");
+    return (f && m_field_get_offset) ? (int)m_field_get_offset(f) : -1;
+}
+
 static MonoObject* volatile g_game_inst = 0;
 
-
-
-
-
-
+// World..cctor only sets World.DebugCellID = -1 (zero thread dependence),
+// whereas Game..cctor captures Game.MainThread = Thread.CurrentThread!
+// Never touch Game's static data/vtable from pipe_thread while World.Instance
+// is null (main menu), or Game.MainThread will be poisoned for the entire
+// game process and crash StandardChoreBase.CollectChores on every save load.
 static MonoObject* world_instance() {
     MonoClass* wc = cls("", "World");
     MonoField* f = wc ? m_class_get_field(wc, "<Instance>k__BackingField") : 0;
@@ -361,7 +371,9 @@ static int trigger_game_event(int hash, MonoObject* data) {
     return 1;
 }
 
-
+// Legacy "Resource.Id" offset resolved by class name (kept as fallback only).
+// In current builds Resource lives in Assembly-CSharp-firstpass, so this usually
+// returns -1; callers should prefer id_offset_for()/id_offset_for_obj().
 static int resource_id_offset() {
     static int cached = -2;
     if (cached != -2) return cached;
@@ -371,8 +383,16 @@ static int resource_id_offset() {
     return cached;
 }
 
+// "Id" offset for a live object; falls back to the legacy class-name lookup.
+static int id_offset_for_obj(MonoObject* obj) {
+    if (!obj) return -1;
+    int off = id_offset_for(m_object_get_class(obj));
+    if (off < 0) off = resource_id_offset();
+    return off;
+}
 
-
+// Db.Get().Skills (the skills ResourceSet). Db.Get is a 0-arg static method and
+// Skills is a field directly on Db (U60 renamed Database -> Db).
 static MonoObject* get_skills_db() {
     MonoClass* dbc = cls("", "Db");
     if (!dbc) { logf("sm: no Db class"); return 0; }
@@ -386,7 +406,7 @@ static MonoObject* get_skills_db() {
     return *(MonoObject**)((char*)db + m_field_get_offset(sf));
 }
 
-
+// Read a duplicant's model tag from MinionResume.identity -> MinionIdentity.model.
 static void dupe_model(MonoObject* obj, char* out, int outsz) {
     if (!out || outsz <= 0) return;
     out[0] = 0;
@@ -400,10 +420,10 @@ static void dupe_model(MonoObject* obj, char* out, int outsz) {
     if (!ident) return;
     MonoObject* tag = *(MonoObject**)((char*)ident + m_field_get_offset(mf));
     if (!tag) return;
-
+    // Tag.Name is a string property; use the Name field or ToString fallback via GetProperName-style copy.
     MonoClass* tagc = m_object_get_class(tag);
     if (!tagc) return;
-
+    // Tag has a Name property backed by <Name>k__BackingField; try ToString() which yields the tag name.
     MonoMethod* tostr = find_method_chain(tagc, "ToString", 0);
     if (tostr) {
         MonoObject* exc = 0;
@@ -417,13 +437,13 @@ static void dupe_model(MonoObject* obj, char* out, int outsz) {
     }
 }
 
-
+// skill_registered: ResourceSet.Exists(string) -> bool
 static int skill_registered(MonoObject* skillsDb, const char* id, char* why, int whysz) {
     if (why && whysz > 0) why[0] = 0;
     if (!skillsDb) { if (why) snprintf(why, whysz, "no-db"); return 0; }
     MonoClass* sc = m_object_get_class(skillsDb);
     if (!sc) { if (why) snprintf(why, whysz, "no-class"); return 0; }
-
+    // ResourceSet.Exists(string) -> bool (the 1-arg Get overload is not guaranteed to take a string)
     MonoMethod* exists = 0;
     for (MonoClass* c = sc; c && !exists && m_class_get_parent; c = m_class_get_parent(c))
         exists = m_class_get_method(c, "Exists", 1);
@@ -444,7 +464,7 @@ static int skill_registered(MonoObject* skillsDb, const char* id, char* why, int
     return ok;
 }
 
-
+// ---------------- x86-64 instruction length decoder (prologue-safe) ----------------
 static int modrm_len(const unsigned char* p) {
     unsigned char m = p[0];
     int mod = (m >> 6) & 3, rm = m & 7;
@@ -452,7 +472,7 @@ static int modrm_len(const unsigned char* p) {
     if (mod != 3 && rm == 4) {
         unsigned char sib = p[1];
         len++;
-        if (mod == 0 && (sib & 7) == 5) len += 4;
+        if (mod == 0 && (sib & 7) == 5) len += 4; // SIB base==5 -> disp32
     }
     if (mod == 1) len += 1;
     else if (mod == 2) len += 4;
@@ -476,7 +496,7 @@ static int insn_len(const unsigned char* p) {
     if (op == 0x0F) {
         unsigned char o2 = *s++;
         base++;
-        if (o2 == 0x0F) { return base + 1; }
+        if (o2 == 0x0F) { return base + 1; }   // 3-byte opcode map (rare in prologue)
         switch (o2) {
             case 0x80: case 0x81: case 0x82: case 0x83: case 0x84: case 0x85:
             case 0x86: case 0x87: case 0x88: case 0x89: case 0x8A: case 0x8B:
@@ -512,17 +532,17 @@ static int insn_len(const unsigned char* p) {
         case 0x50: case 0x51: case 0x52: case 0x53: case 0x54: case 0x55:
         case 0x56: case 0x57: case 0x58: case 0x59: case 0x5A: case 0x5B:
         case 0x5C: case 0x5D: case 0x5E: case 0x5F:
-            return base;
-        case 0x68: return base + 4;
-        case 0x6A: return base + 1;
-        case 0x90: return base;
-        case 0xE9: return base + 4;
-        case 0xEB: return base + 1;
-        case 0xE8: return base + 4;
+            return base;                      // push/pop reg
+        case 0x68: return base + 4;           // push imm32
+        case 0x6A: return base + 1;           // push imm8
+        case 0x90: return base;               // nop
+        case 0xE9: return base + 4;           // jmp rel32
+        case 0xEB: return base + 1;           // jmp rel8
+        case 0xE8: return base + 4;           // call rel32
         case 0xC3: case 0xC2: return base + (op == 0xC3 ? 0 : 2);
         case 0xB8: case 0xB9: case 0xBA: case 0xBB: case 0xBC: case 0xBD:
         case 0xBE: case 0xBF:
-            return base + (rex & 8 ? 8 : 4);
+            return base + (rex & 8 ? 8 : 4);  // mov reg, imm
         case 0xC7: return base + modrm_len(s) + ((s[0] >> 6) == 1 ? 1 : ((s[0] >> 6) == 2 ? 4 : 0)) + 4;
         case 0x83: case 0x81: return base + modrm_len(s) + ((op == 0x81) ? 4 : 1);
         case 0x80: case 0x82: return base + modrm_len(s) + 1;
@@ -534,20 +554,20 @@ static int insn_len(const unsigned char* p) {
         case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75:
         case 0x76: case 0x77: case 0x78: case 0x79: case 0x7A: case 0x7B:
         case 0x7C: case 0x7D: case 0x7E: case 0x7F:
-            return base + 1;
+            return base + 1;                  // jcc rel8
         case 0x48: case 0x40: case 0x41: case 0x44: case 0x45:
-            return -1;
+            return -1;                        // stray rex (already consumed)
     }
     return -1;
 }
 
-
+// ---------------- queued commands (dispatched on Game.Update) ----------------
 typedef struct {
     int type;
     uintptr_t a, b;
     int i1, i2;
     float f1, f2;
-    LONG seq;
+    LONG seq;   // >0: signal g_cmd_done_evt with result after main-thread execution
 } QcCmd;
 
 enum {
@@ -573,10 +593,15 @@ enum {
     QC_HELPER_CMD,
     QC_SURVIVAL,
     QC_PREVIEW,
+    QC_CAM_OFF,     // 修改器断连/换档：清零固定镜头偏移（主线程执行）
 };
 
 static volatile float g_stress_cap = -1.f;
-static volatile int g_survival_mask = 0;
+    static volatile int g_printpod_lock = 0;   // -1 = disabled
+static volatile int g_survival_mask = 0;     // bitmask for TickMainThread
+static volatile int g_logistics_mask = 0;    // bitmask for M2 logistics (512 | 1024)
+static volatile int g_cam_offset = 0;        // 1 = 每帧重设固定镜头偏移（QC via CAMOFFSET）
+static volatile int g_cam_tick_exc = 0;      // TickCameraOffset 连续异常计数
 static char g_hcmd_in[2048] = {0};
 static char g_hcmd_out[65536] = {0};
 static char g_prev_in[2048] = {0};
@@ -601,12 +626,13 @@ static int reveal_all();
 static int run_helper_exec(const char* inStr, char* outBuf, int outCap);
 static int run_helper_preview(const char* inStr, char* outBuf, int outCap);
 static void run_helper_tick(int mask);
+static void run_helper_cam_tick(void);
 static void* g_game_update_tramp = 0;
 
 #define QC_CAP 512
 static QcCmd g_qc[QC_CAP];
-static volatile LONG g_qc_head = 0;
-static volatile LONG g_qc_tail = 0;
+static volatile LONG g_qc_head = 0;  // written by pipe thread
+static volatile LONG g_qc_tail = 0;  // written by main thread
 static HANDLE g_cmd_done_evt = 0;
 static volatile LONG g_cmd_seq = 0;
 static volatile LONG g_cmd_done_seq = 0;
@@ -628,8 +654,8 @@ static int qc_dequeue(QcCmd* c) {
     return 1;
 }
 
-
-
+// Enqueue a main-thread command and wait for Game.Update to finish executing it
+// so the trainer can report real task completion (not just "queued").
 static int qc_run_sync(QcCmd c, int timeoutMs, int* outRes) {
     if (outRes) *outRes = 0;
     if (!g_game_update_tramp) return -1;
@@ -660,18 +686,18 @@ static int qc_run_sync(QcCmd c, int timeoutMs, int* outRes) {
     }
 }
 
-
-
-
-
-
-
-static MonoField* g_f_mod_amounts;
-static MonoField* g_f_mod_attributes;
-static MonoMethod* g_m_amounts_setvalue;
-static MonoMethod* g_m_attrs_get;
-static MonoMethod* g_m_attrinst_add;
-static MonoMethod* g_m_attrmod_ctor;
+// ---------------- stress / morale ----------------
+// Per-duplicant stress/morale live on the Klei.AI.Modifiers component:
+//   MinionIdentity.modifiers -> Modifiers.amounts   (Klei.AI.Amounts instance)
+//                               Modifiers.attributes (Klei.AI.Attributes instance)
+//   Amounts.SetValue(string id, float value)
+//   Attributes.Get(string id) -> AttributeInstance; Add(AttributeModifier)
+static MonoField* g_f_mod_amounts;          // Modifiers.amounts
+static MonoField* g_f_mod_attributes;       // Modifiers.attributes
+static MonoMethod* g_m_amounts_setvalue;    // Klei.AI.Amounts.SetValue(string, float)
+static MonoMethod* g_m_attrs_get;           // Klei.AI.Attributes.Get(string) -> AttributeInstance
+static MonoMethod* g_m_attrinst_add;        // AttributeInstance.Add(AttributeModifier)
+static MonoMethod* g_m_attrmod_ctor;        // AttributeModifier.ctor(string, float, string, bool, bool, bool)
 static float g_morale_mod = 0.f;
 
 static int resolve_stress_morale() {
@@ -695,7 +721,7 @@ static int resolve_stress_morale() {
     return 1;
 }
 
-
+// Enumerate live MinionIdentity objects (raw cache walk, no managed code).
 static MonoObject* g_minions[512];
 static int g_minion_count = 0;
 
@@ -723,7 +749,7 @@ static int collect_live_minions() {
     return g_minion_count;
 }
 
-
+// Get a MinionIdentity's Klei.AI.Modifiers component (field on MinionIdentity).
 static MonoObject* minion_modifiers(MonoObject* identity) {
     MonoClass* mic = m_object_get_class(identity);
     MonoField* mf = m_class_get_field(mic, "modifiers");
@@ -754,13 +780,13 @@ static int set_stress_cap(float cap) {
     return 0;
 }
 
-
-
-
-
-
-
-static MonoObject* g_morale_applied[512];
+// Morale floor: attach a dedicated "Trainer" AttributeModifier to each
+// duplicant's QualityOfLife AttributeInstance. The game owns
+// skillsMoraleModifier (aptitude bonus, recomputed by UpdateMorale on every
+// skill change) — never write it or the expectation modifier. Both normal and
+// bionic duplicants carry QualityOfLife (BionicMinionConfig.GetAttributes
+// includes BaseMinionAttributes), so the same path covers both.
+static MonoObject* g_morale_applied[512];   // resumes we attached a modifier to
 static int g_morale_applied_n = 0;
 
 static void morale_track(MonoObject* resume) {
@@ -770,10 +796,10 @@ static void morale_track(MonoObject* resume) {
         g_morale_applied[g_morale_applied_n++] = resume;
 }
 
-
+// MORALE -1 backstop: clear every resume we touched this session.
 static int set_morale_floor(float floor) {
     g_morale_mod = floor < 0.f ? 0.f : floor;
-    if (floor >= 0.f) return 0;
+    if (floor >= 0.f) return 0;   // per-dupe application goes through MORALERESUME
     int n = 0;
     for (int i = 0; i < g_morale_applied_n; ++i)
         if (morale_resume(g_morale_applied[i], -1.f) == 1) ++n;
@@ -781,17 +807,17 @@ static int set_morale_floor(float floor) {
     return n;
 }
 
-
-
-
-
+// MORALERESUME <addr> <floor>: add/remove our own modifier on the duplicant's
+// QualityOfLife instance. Previous "Trainer" modifiers (including ones saved
+// into the colony and reconstructed on load) are removed first by description
+// scan, so re-applying never stacks.
 static int morale_resume(MonoObject* obj, float floor) {
     logf("morale_resume: enter obj=%p floor=%.1f", obj, floor);
     MonoClass* rc = cls("", "MinionResume");
     if (!rc || !obj) return -1;
     MonoObject* exc = 0;
 
-
+    // 1) qol AttributeInstance via Db.Get().Attributes.QualityOfLife.Lookup(resume)
     MonoClass* dbc = cls("", "Db");
     MonoMethod* get = dbc ? m_class_get_method(dbc, "Get", 0) : 0;
     if (!get) return -2;
@@ -819,8 +845,8 @@ static int morale_resume(MonoObject* obj, float floor) {
     MonoMethod* add = aic ? m_class_get_method(aic, "Add", 1) : 0;
     if (!rem || !add) return -10;
 
-
-
+    // 2) remove existing "Trainer" modifiers (collect first, then remove —
+    //    removing mutates the list we are reading).
     MonoClass* amc = cls("Klei.AI", "AttributeModifier");
     MonoField* mfs = aic ? m_class_get_field(aic, "Modifiers") : 0;
     MonoField* dfs = amc ? m_class_get_field(amc, "Description") : 0;
@@ -849,17 +875,17 @@ static int morale_resume(MonoObject* obj, float floor) {
         }
     }
 
-
+    // 3) floor <= 0: removal only
     if (floor <= 0.f) return 1;
 
+    // Only current morale is modified. QualityOfLifeExpectation is deliberately
+    // never read or written here (skill-driven expectation belongs to the game).
 
-
-
-
-
-
-
-
+    // 4) build AttributeModifier(id, value, description, isMultiplier, uiOnly,
+    //    isReadonly) without running the managed ctor: mono_object_new zeroes
+    //    the object, then write the four fields the ctor would set (its body
+    //    is nothing but trivial stfld setters). Invoking the ctor through
+    //    mono_runtime_invoke threw for every dupe (n:-12, 2026-11-24 13:05).
     MonoString* sid = m_string_new(g_domain, "QualityOfLife");
     MonoString* snm = m_string_new(g_domain, "Trainer");
     MonoObject* mod = (amc && m_object_new) ? m_object_new(g_domain, amc) : 0;
@@ -886,13 +912,13 @@ static int morale_resume(MonoObject* obj, float floor) {
     return 1;
 }
 
-
-
-
-
-
-
-
+// Morale expectation cap: clamp QualityOfLifeExpectation globally via
+// Klei.AI.Attribute.TotalValueUpperBound. Both GetTotalValue() (gameplay
+// QualityOfLifeNeed.Sim4000ms, MinionResume.BelowMoraleExpectation,
+// SkillsScreen) and GetTotalDisplayValue() (info panel & tooltips) clamp
+// through Attribute.ClampTotalValue(). Runtime-only on the Db singleton:
+// zero save-file pollution, covers normal + bionic + newly printed dupes,
+// and survives skill changes. Pass cap < 0 to restore the original bound.
 static float g_orig_morale_exp_upper = 0.f;
 static int g_morale_exp_saved = 0;
 
@@ -923,8 +949,8 @@ static int set_morale_exp_cap(float cap) {
     float target = (cap < 0.f) ? g_orig_morale_exp_upper : cap;
     *ubp = target;
 
-
-
+    // Notify live duplicants' QualityOfLifeExpectation AttributeInstances so
+    // any open UI/listeners update immediately.
     int n = collect_live_minions();
     MonoMethod* lookup = ac ? find_method_chain(ac, "Lookup", 1) : 0;
     MonoClass* aic = cls("Klei.AI", "AttributeInstance");
@@ -948,7 +974,7 @@ static int set_morale_exp_cap(float cap) {
         }
     }
 
-
+    // Mark SkillsScreen dirty so if it is open, it refreshes on the next frame.
     MonoClass* mmc = cls("", "ManagementMenu");
     if (mmc) {
         MonoField* inf = m_class_get_field(mmc, "Instance");
@@ -967,7 +993,7 @@ static int set_morale_exp_cap(float cap) {
     return 1;
 }
 
-
+// ---------------- spawn (SimMessages.ReplaceElement) ----------------
 static int feature_put(int cell, int hash, float mass, float temp) {
     MonoClass* simcls = cls("", "SimMessages");
     if (!simcls) return -1;
@@ -990,7 +1016,7 @@ static int feature_put(int cell, int hash, float mass, float temp) {
     return exc ? -3 : 1;
 }
 
-
+// ---------------- speed ----------------
 static int feature_speed(int speed) {
     if (speed < 1) speed = 1;
     if (speed > 100) speed = 100;
@@ -1001,12 +1027,12 @@ static int feature_speed(int speed) {
         MonoObject* exc = 0;
         MonoObject* inst = m_runtime_invoke(getinst, 0, 0, &exc);
         if (inst && !exc) {
-            int sv = speed;
+            int sv = speed;   // raw value pointer, not a boxed object
             void* a[1] = { &sv };
             m_runtime_invoke(setspd, inst, a, &exc);
         }
     }
-
+    // Directly drive Unity's Time.timeScale to bypass speed clamps.
     MonoClass* timecls = m_class_from_name(g_image_core, "UnityEngine", "Time");
     MonoMethod* setts = m_class_get_method(timecls, "set_timeScale", 1);
     if (setts) {
@@ -1018,8 +1044,8 @@ static int feature_speed(int speed) {
     return speed;
 }
 
-
-
+// ---------------- research ----------------
+// Set complete=1 on every TechInstance reachable from a Tech root chain.
 static int unlock_tech_chain(MonoObject* tech) {
     if (!tech) return 0;
     MonoClass* tc = cls("", "Tech");
@@ -1081,7 +1107,7 @@ static int unlock_tech_chain(MonoObject* tech) {
     return count;
 }
 
-
+// Unlock every tech in Research.Instance.techs (dictionary Values -> CopyTo).
 static int feature_tech_all() {
     MonoClass* tc = cls("", "TechInstance");
     MonoClass* rc = cls("", "Research");
@@ -1111,7 +1137,7 @@ static int feature_tech_all() {
     MonoMethod* ct = m_class_get_method(vc, "CopyTo", 1);
     if (!ct) { logf("tech: no CopyTo"); return -7; }
     MonoClass* ac = m_class_from_name(m_get_corlib(), "System", "Array");
-
+    // Array.CreateInstance(Tech, n): use System.Array with the Tech type via mono_array_new on a generic-free path.
     MonoClass* arrc = m_class_from_name(m_get_corlib(), "System", "Array");
     MonoMethod* ci = arrc ? m_class_get_method(arrc, "CreateInstance", 2) : 0;
     MonoObject* arr = 0;
@@ -1143,7 +1169,7 @@ static int feature_tech_all() {
         MonoObject* exc2 = 0;
         MonoObject* ti = getti ? m_runtime_invoke(getti, research, (void**)&tech, &exc2) : 0;
         if (!ti || exc2) {
-
+            // fallback: read the tech's instance field directly
             if (teoff >= 0) ti = *(MonoObject**)((char*)tech + teoff);
         }
         if (ti && compoff >= 0) {
@@ -1155,9 +1181,9 @@ static int feature_tech_all() {
     return unlocked;
 }
 
-
-
-
+// Proper research completion pipeline: queue the tech (AddTechToQueue also
+// recursively queues every prerequisite) then let Research.CompleteQueue run
+// the game's own completion events, backgrounds and PlanScreen updates.
 static MonoObject* research_instance() {
     MonoClass* rc = cls("", "Research");
     MonoField* inf = rc ? m_class_get_field(rc, "Instance") : 0;
@@ -1174,8 +1200,8 @@ static int queue_tech(MonoObject* tech) {
     MonoMethod* add = rc ? m_class_get_method(rc, "AddTechToQueue", 1) : 0;
     MonoObject* research = research_instance();
     if (!add || !research) return -1;
-
-
+    // Re-arm the target so a previously data-only "complete=1" (broken old F5)
+    // does not make AddTechToQueue skip it and leave UI/build state stale.
     MonoMethod* gti = rc ? m_class_get_method(rc, "GetTechInstance", 1) : 0;
     if (gti) {
         void* ta[1] = { tech };
@@ -1213,12 +1239,12 @@ static int research_reset() {
     return exc ? -2 : 1;
 }
 
-
-
-
+// Validate that a Tech object carries a non-null, non-empty Resource.Id so we
+// never insert a stale/template Tech into Research.Instance.techs (which breaks
+// Research.OnSerializing / PauseScreen.DoSave with NullReferenceException).
 static int tech_has_valid_id(MonoObject* tech) {
     if (!tech) return 0;
-    int idoff = resource_id_offset();
+    int idoff = id_offset_for_obj(tech);
     if (idoff < 0) return 1;
     MonoString* s = *(MonoString**)((char*)tech + idoff);
     if (!s) return 0;
@@ -1239,10 +1265,10 @@ static MonoObject* research_screen_instance() {
     return *(MonoObject**)((char*)mm + m_field_get_offset(rsf));
 }
 
-
-
+// Resolve the tech currently selected on the research screen (or queued target).
+// Pure field reads — safe to call from pipe_thread without a heap scan.
 static MonoObject* current_selected_tech() {
-
+    // 1) ManagementMenu.Instance.researchScreen.currentResearch
     MonoObject* rscreen = research_screen_instance();
     if (rscreen) {
         MonoClass* rsc = cls("", "ResearchScreen");
@@ -1252,7 +1278,7 @@ static MonoObject* current_selected_tech() {
             if (tech_has_valid_id(t)) return t;
         }
     }
-
+    // 2) Fallback: Research.Instance.queuedTech[last].tech or activeResearch.tech
     MonoObject* research = research_instance();
     MonoClass* rc = cls("", "Research");
     MonoClass* tic = cls("", "TechInstance");
@@ -1286,24 +1312,24 @@ static MonoObject* current_selected_tech() {
     return 0;
 }
 
-
-
-
-
-
-
+// The native completion event is GameHashes.ResearchComplete (-107300940) fired
+// on Game.Instance (NOT Research.Instance — see Research.CheckBuyResearch IL).
+// PlanScreen, PlanBuildingToggle, BuildMenu, BuildMenuBuildingsScreen,
+// MaterialSelectionPanel, OverlayMenu, ResearchScreen, ResearchScreenSideBar,
+// SelectModuleSideScreen, ConsumerManager, and MinionBrain all subscribe to
+// Game.Instance for -107300940.
 static int research_complete(MonoObject* ti, MonoObject* tech) {
     if (!tech_has_valid_id(tech)) return 0;
-    (void)ti;
+    (void)ti;   // always resolve the authoritative TechInstance in Research.techs
     MonoClass* tc = cls("", "TechInstance");
     MonoField* cf = tc ? m_class_get_field(tc, "complete") : 0;
     MonoObject* research = research_instance();
     MonoClass* rc = cls("", "Research");
     MonoMethod* gor = rc ? m_class_get_method(rc, "GetOrAdd", 1) : 0;
     if (!cf || !research || !gor) return -1;
-
-
-
+    // Note: Research.GetTechInstance takes a string techID, NOT a Tech object.
+    // Always use Research.GetOrAdd(Tech), which returns the live TechInstance
+    // in Research.techs or creates and adds it if absent.
     void* ga[1] = { tech };
     MonoObject* exc = 0;
     MonoObject* live = m_runtime_invoke(gor, research, ga, &exc);
@@ -1350,16 +1376,16 @@ static int research_complete_path(MonoObject* tech) {
     int vn = 0;
     int count = research_complete_path_inner(tech, visited, &vn, 0);
     research_reset();
-
-
+    // Ensure PlanBuildingToggle.CheckResearch & build menu sync even if techs
+    // were previously marked complete without firing Game.Instance.Trigger.
     trigger_game_event(-107300940, 0);
     refresh_plan();
     return count;
 }
 
-
-
-
+// Unlock every tech directly from Db.Get().Techs.resources (authoritative
+// List<Tech> for the active game/DLCs — no 10GB heap scan, zero risk of
+// inserting null-Id template objects into Research.techs).
 static int research_complete_all() {
     MonoClass* dbc = cls("", "Db");
     MonoMethod* dbget = dbc ? m_class_get_method(dbc, "Get", 0) : 0;
@@ -1387,8 +1413,8 @@ static int research_complete_all() {
 
     research_reset();
 
-
-
+    // Update ResearchScreen nodes silently (notify=false avoids 100+ popup banners
+    // and redundant O(N*M) toggle refreshes in a single frame).
     MonoObject* rscreen = research_screen_instance();
     MonoClass* rsc = cls("", "ResearchScreen");
     MonoMethod* getEntry = (rscreen && rsc) ? m_class_get_method(rsc, "GetEntry", 1) : 0;
@@ -1428,18 +1454,18 @@ static int research_complete_all() {
         if (upd) { exc = 0; m_runtime_invoke(upd, rscreen, 0, &exc); }
     }
 
-
-
-
-
-
+    // Fire GameHashes.ResearchComplete (-107300940) ONCE on Game.Instance with
+    // data=null so every subscriber (PlanBuildingToggle.CheckResearch on all
+    // building buttons, BuildMenuBuildingsScreen, MaterialSelectionPanel,
+    // OverlayMenu, ResearchScreenSideBar, SelectModuleSideScreen,
+    // ConsumerManager, MinionBrain) refreshes cleanly in one pass.
     int tr = trigger_game_event(-107300940, 0);
     int rp = refresh_plan();
     logf("research_complete_all: total=%d newly=%d trigger=%d refresh_plan=%d", total, newly, tr, rp);
     return total;
 }
 
-
+// NOTIFY <screen> <tech>: ResearchScreen.GetEntry(tech).ResearchCompleted(false) + PlanScreen.OnResearchComplete(tech)
 static int notify_tech(MonoObject* screen, MonoObject* tech) {
     if (!tech) return 0;
     int ok = 0;
@@ -1472,10 +1498,10 @@ static int notify_tech(MonoObject* screen, MonoObject* tech) {
     return ok;
 }
 
-
-
-
-
+// ---------------- skills ----------------
+// Build a brand-new MasteryBySkillID dictionary (all valid skills) and atomically
+// swap the field pointer. The game may be enumerating the old dictionary on another
+// thread; it keeps using the old object, so no "Collection was modified" crash.
 static int add_skill_dict(MonoObject* obj, const char* skill) {
     MonoClass* mc = cls("", "MinionResume");
     if (!mc || !obj) return 0;
@@ -1515,10 +1541,10 @@ static int swap_dict(MonoObject* obj) {
     MonoObject* nd = m_object_new(g_domain, dc);
     if (!nd) return 0;
 
-
-
-
-
+    // Per-duplicant model filtering: normal dupes must not receive Bionic skills
+    // (their SkillAttributePerk lambdas dereference missing bionic attributes),
+    // and Bionic dupes must not receive the normal skill tree. Cross-writing
+    // persists into the save and crashes the colony on reload.
     MonoClass* skc = cls("", "Database.Skill");
     MonoField* rmf = skc ? m_class_get_field(skc, "requiredDuplicantModel") : 0;
     int rmoff = rmf ? (int)m_field_get_offset(rmf) : -1;
@@ -1528,13 +1554,12 @@ static int swap_dict(MonoObject* obj) {
     dupe_model(obj, model, sizeof(model));
     int isBionic = (strstr(model, "Bionic") != 0);
 
-    int idoff = resource_id_offset();
     int one = 1, ok = 0;
 
-
-
-
-
+    // Walk the known skill ids; read the real Resource.Id from each Skill object
+    // (field names and ids can differ, e.g. Swimming1). Skills missing from the
+    // database in this game version/DLC are skipped below (see the
+    // skill_registered guard); never force-register them.
     for (int i = 0; i < SKILL_ID_COUNT; ++i) {
         const char* fname = SKILL_IDS[i];
         MonoField* sf = m_class_get_field(sc, fname);
@@ -1554,15 +1579,16 @@ static int swap_dict(MonoObject* obj) {
 
         char id[96];
         id[0] = 0;
+        int idoff = id_offset_for_obj((MonoObject*)skill);
         if (idoff >= 0)
             copy_mono_string(*(MonoString**)((char*)skill + idoff), id, sizeof(id));
         if (!id[0]) strncpy(id, fname, sizeof(id) - 1);
 
-
-
-
-
-
+        // NEVER force-register missing skills into the global database. A skill
+        // that is not registered in this game version/DLC would be persisted
+        // into the save via MasteryBySkillID, and after reloading the colony the
+        // database is clean again -> duplicant AI (chore collection) NREs on the
+        // dangling skill id and the game crashes on startup.
         if (!skill_registered(skills, id, 0, 0)) continue;
 
         MonoString* s = m_string_new(g_domain, id);
@@ -1577,7 +1603,7 @@ static int swap_dict(MonoObject* obj) {
     return ok;
 }
 
-
+// F7 path: master each registered skill via the game's own MinionResume.MasterSkill.
 static int master_skill_all_main(MonoObject* obj) {
     MonoClass* mc = cls("", "MinionResume");
     if (!mc || !obj) return 0;
@@ -1585,16 +1611,16 @@ static int master_skill_all_main(MonoObject* obj) {
     MonoMethod* master = m_class_get_method(mc, "MasterSkill", 1);
     if (!master) return 0;
     if (setpts) {
-
-
-
-        int pts = 50;
+        // mono_runtime_invoke wants a pointer to the raw value for value-type
+        // params; a boxed object made the game read the box's vtable pointer
+        // as the point count (1737960917-point explosion, 2026-11-24).
+        int pts = 50;   // per-dupe skill point cap; also repairs corrupted XP
         void* pa[1] = { &pts };
         MonoObject* exc = 0;
         m_runtime_invoke(setpts, obj, pa, &exc);
     }
-
-
+    // Rebuild the mastery dictionary first: purges cross-model / unregistered
+    // entries left by older builds, then MasterSkill re-applies perks below.
     swap_dict(obj);
     MonoObject* skillsDb = get_skills_db();
     if (!skillsDb) return 0;
@@ -1608,13 +1634,12 @@ static int master_skill_all_main(MonoObject* obj) {
     int rmoff = rmf ? (int)m_field_get_offset(rmf) : -1;
     MonoField* depf = skc ? m_class_get_field(skc, "deprecated") : 0;
     int depoff = depf ? (int)m_field_get_offset(depf) : -1;
-    int idoff = resource_id_offset();
 
-
-
-
-
-
+    // Bionic duplicants (Ceres/Frosty Planet) must only receive Bionic skills
+    // and never the normal skill tree; normal duplicants must never receive
+    // Bionic skills. Cross-writing persists into the save and crashes the
+    // colony on reload (StandardChoreBase.CollectChores NRE, 2026-11-24).
+    // Model tag strings are "Minion" / "BionicMinion" (Tag.ToString).
     int isBionic = (strstr(model, "Bionic") != 0);
     int ok = 0;
     for (int i = 0; i < SKILL_ID_COUNT; ++i) {
@@ -1634,6 +1659,7 @@ static int master_skill_all_main(MonoObject* obj) {
         }
         char id[96];
         id[0] = 0;
+        int idoff = id_offset_for_obj((MonoObject*)skill);
         if (idoff >= 0)
             copy_mono_string(*(MonoString**)((char*)skill + idoff), id, sizeof(id));
         if (!id[0]) strncpy(id, fname, sizeof(id) - 1);
@@ -1650,7 +1676,7 @@ static int master_dict_all(MonoObject* obj) {
     MonoClass* mc = cls("", "MinionResume");
     if (!mc || !obj) return 0;
 
-
+    // Filter out skill ids that are not registered in this game version/DLC.
     MonoObject* skillsDb = get_skills_db();
     if (!skillsDb) return 0;
 
@@ -1676,11 +1702,11 @@ static int has_skill(MonoObject* obj, const char* skill) {
     return *(unsigned char*)m_object_unbox(r) ? 1 : 0;
 }
 
-
-static int live_ids(char* out, int outsz) {
+// Enumerate a Components.Cmps<T> static collection without touching managed code.
+static int read_cmps_ptrs(const char* fieldName, const char* tag, char* out, int outsz) {
     MonoClass* cc = cls("", "Components");
     if (!cc) return -1;
-    MonoField* f = m_class_get_field(cc, "LiveMinionIdentities");
+    MonoField* f = m_class_get_field(cc, fieldName);
     if (!f) return -2;
     MonoVTable* vt = m_class_vtable ? m_class_vtable(g_domain, cc) : 0;
     void* sd = (vt && m_vtable_static_data) ? m_vtable_static_data(vt) : 0;
@@ -1695,12 +1721,22 @@ static int live_ids(char* out, int outsz) {
     int n = *(int*)((char*)list + 24);
     if (!arr || n < 0 || n > 512) return -7;
     void* data = (char*)arr + 32;
-    int used = snprintf(out, outsz, "OK liveids:%d", n);
+    int used = snprintf(out, outsz, "OK %s:%d", tag, n);
     for (int i = 0; i < n && used < outsz - 24; ++i) {
         void* id = *(void**)((char*)data + i * 8);
         used += snprintf(out + used, outsz - used, " %llx", (unsigned long long)(uintptr_t)id);
     }
     return n;
+}
+
+// Enumerate Components.LiveMinionIdentities without touching managed code.
+static int live_ids(char* out, int outsz) {
+    return read_cmps_ptrs("LiveMinionIdentities", "liveids", out, outsz);
+}
+
+// Enumerate Components.MinionResumes without touching managed code.
+static int live_resumes(char* out, int outsz) {
+    return read_cmps_ptrs("MinionResumes", "liveresumes", out, outsz);
 }
 
 static int skill_count(MonoObject* obj) {
@@ -1714,10 +1750,10 @@ static int skill_count(MonoObject* obj) {
     return unbox_i(r);
 }
 
-
-
-
-
+// ---------------- grid / elements ----------------
+// Read the live Grid element index / mass of one cell (elementIdx is a double-buffered
+// shadow array; the real backing array is one indirection deeper when the wrapper
+// length equals CellCount).
 static int grid_cell(int cell, int* idx, float* mass) {
     MonoClass* gc = cls("", "Grid");
     if (!gc) return -1;
@@ -1756,12 +1792,12 @@ static int element_state(int idx) {
     MonoClass* ec = cls("", "Element");
     MonoField* sf = ec ? m_class_get_field(ec, "state") : 0;
     if (!elem || !sf) return -1;
-
-
+    // Element.State is a byte-sized flags enum (base state in low 2 bits,
+    // 4/8/16 = Unbreakable/Unstable/TemperatureInsulated). Read one byte only.
     return (int)(*(unsigned char*)((char*)elem + m_field_get_offset(sf)));
 }
 
-
+// Dump every loaded Element: idx, hash id, state, maxMass, lowTemp, highTemp, name.
 static void dump_elements(char* out, int outsz) {
     MonoClass* ec = cls("", "Element");
     MonoClass* elc = cls("", "ElementLoader");
@@ -1798,7 +1834,7 @@ static void dump_elements(char* out, int outsz) {
         if (!e) continue;
         int id = *(int*)((char*)e + off_id);
         int idx = *(unsigned short*)((char*)e + off_idx);
-        int state = (int)(*(unsigned char*)((char*)e + off_st));
+        int state = (int)(*(unsigned char*)((char*)e + off_st));  // byte-sized flags enum
         float mm = *(float*)((char*)e + off_mm);
         float lo = *(float*)((char*)e + off_lo);
         float hi = *(float*)((char*)e + off_hi);
@@ -1811,15 +1847,15 @@ static void dump_elements(char* out, int outsz) {
     }
 }
 
-
-
-
-
-
-
-
-
-
+// Reveal fog of war on Unity's main thread (QC_REVEAL):
+// 1) Reveals all discovered non-rocket worlds (plus activeWorld) by updating
+//    Grid.Visible = 255, Grid.Spawnable = 255, and Grid.VisMasks = (mask & ~2) | 1
+//    (clears PreventFogOfWarReveal so sealed Gravitas POI rooms unseal cleanly
+//    and persist via PreventFOWRevealTracker.OnSerialize).
+// 2) Invokes WorldGenSpawner.Spawnable.TrySpawn() on every unspawned object
+//    inside revealed cells (volcanoes, geysers, Gravitas POI buildings/backwalls,
+//    critters, plants) so they materialize immediately with zero blank rooms and
+//    no reload required — and also heals saves previously revealed without Spawnable.
 static int reveal_all() {
     MonoClass* gc = cls("", "Grid");
     if (!gc) return -1;
@@ -1867,9 +1903,9 @@ static int reveal_all() {
     int worldsRevealed = 0;
     int cellsRevealed = 0;
 
-
-
-
+    // Prefer per-world reveal using ClusterManager.Instance.m_worldContainers
+    // so undiscovered Spaced Out asteroids, rocket interiors, and void padding
+    // (WorldIdx == 255) are never corrupted.
     MonoClass* cmc = cls("", "ClusterManager");
     MonoField* cmif = cmc ? m_class_get_field(cmc, "Instance") : 0;
     MonoVTable* cmvt = (cmc && m_class_vtable) ? m_class_vtable(g_domain, cmc) : 0;
@@ -1930,7 +1966,7 @@ static int reveal_all() {
         }
     }
 
-
+    // Fallback when ClusterManager has no matching worlds (e.g. pure vanilla edge case)
     if (cellsRevealed == 0) {
         for (int c = 0; c < n; ++c) {
             if (wiData && wiData[c] == 255) continue;
@@ -1941,8 +1977,8 @@ static int reveal_all() {
         }
     }
 
-
-
+    // Materialize every deferred WorldGenSpawner.Spawnable (volcanoes, geysers,
+    // Gravitas POI buildings/backwalls, critters, plants) inside revealed cells.
     int spawned = 0, spExc = 0;
     MonoClass* sgc = cls("", "SaveGame");
     MonoField* sgif = sgc ? m_class_get_field(sgc, "Instance") : 0;
@@ -1997,7 +2033,7 @@ static int reveal_all() {
     return spawned;
 }
 
-
+// ---------------- Game.Update hook ----------------
 static void game_update_hook(MonoObject* self);
 
 static void qc_dispatch(QcCmd* c) {
@@ -2023,6 +2059,14 @@ static void qc_dispatch(QcCmd* c) {
         case QC_REVEAL: { res = reveal_all(); logf("main reveal:%d", res); break; }
         case QC_HELPER_CMD: { res = run_helper_exec(g_hcmd_in, g_hcmd_out, sizeof(g_hcmd_out)); logf("main helper:%d", res); break; }
         case QC_PREVIEW: { res = run_helper_preview(g_prev_in, g_prev_out, sizeof(g_prev_out)); logf("main preview:%d", res); break; }
+        case QC_CAM_OFF: {
+            g_cam_offset = 0;
+            g_cam_tick_exc = 0;
+            run_helper_exec("CAMOFFSET 0 0", 0, 0);
+            logf("main cam_off");
+            res = 1;
+            break;
+        }
         case QC_SURVIVAL: {
             g_survival_mask = c->i1;
             if (g_survival_mask != 0) run_helper_tick(g_survival_mask);
@@ -2032,6 +2076,10 @@ static void qc_dispatch(QcCmd* c) {
         }
         case QC_CLEANUP: {
             g_survival_mask = 0;
+            g_logistics_mask = 0;
+            g_printpod_lock = 0;
+            g_cam_offset = 0;
+            g_cam_tick_exc = 0;
             if (c->i1) feature_speed(1);
             if (c->i2) set_stress_cap(-1.f);
             if (c->f1 > 0.f) set_morale_floor(-1.f);
@@ -2051,6 +2099,18 @@ static void qc_dispatch(QcCmd* c) {
 
 static void game_update_hook(MonoObject* self) {
     if (self && self != g_game_inst) {
+        // 新的 Game 实例 = 换档/读档：固定镜头偏移必须清零，避免把上一个存档的偏移带进来
+        if (g_game_inst && g_cam_offset) {
+            g_cam_offset = 0;
+            g_cam_tick_exc = 0;
+            run_helper_exec("CAMOFFSET 0 0", 0, 0);
+            logf("cam: reset on new game instance");
+        }
+        if (g_game_inst && g_logistics_mask) {
+            g_logistics_mask = 0;
+            run_helper_exec("LOGISTICS_RESET", 0, 0);
+            logf("logistics: reset on new game instance");
+        }
         g_game_inst = self;
         ensure_game_main_thread();
     } else {
@@ -2058,10 +2118,12 @@ static void game_update_hook(MonoObject* self) {
     }
     QcCmd c;
     while (qc_dequeue(&c)) qc_dispatch(&c);
+    if (g_cam_offset) run_helper_cam_tick();
     unsigned int f = (unsigned int)(++g_frame);
     if ((f & 31u) == 0u) {
         if (g_stress_cap >= 0.f) clamp_stress_all(g_stress_cap);
-        if (g_survival_mask != 0) run_helper_tick(g_survival_mask);
+        int tickMask = g_survival_mask | (g_printpod_lock ? 256 : 0) | g_logistics_mask;
+        if (tickMask != 0) run_helper_tick(tickMask);
     }
     ((void(*)(MonoObject*))g_game_update_tramp)(self);
 }
@@ -2070,21 +2132,21 @@ static bool install_game_update_hook() {
     if (g_game_update_tramp) return true;
     MonoClass* gc = cls("", "Game");
     MonoMethod* um = gc ? m_class_get_method(gc, "Update", 0) : 0;
-    if (!um || !m_compile_method) { logf("sync: no update entry"); return false; }
+    if (!um || !m_compile_method) { logf("hook: no Game.Update"); return false; }
     unsigned char* code = (unsigned char*)m_compile_method(um);
-    if (!code) { logf("sync: no code"); return false; }
+    if (!code) { logf("hook: no code"); return false; }
 
-    int need = 14;
+    int need = 14;                 // FF 25 imm32 + 8-byte absolute address
     int total = 0;
     while (total < need) {
         int l = insn_len(code + total);
-        if (l < 0) { logf("sync: undecodable opcode at +%d (0x%02x)", total, code[total]); return false; }
+        if (l < 0) { logf("hook: undecodable opcode at +%d (0x%02x)", total, code[total]); return false; }
         total += l;
     }
-    logf("sync: prologue %d bytes at %p", total, code);
+    logf("hook: prologue %d bytes at %p", total, code);
 
     void* mem = VirtualAlloc(0, 256, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-    if (!mem) { logf("sync: allocation failed"); return false; }
+    if (!mem) { logf("hook: VirtualAlloc failed"); return false; }
     unsigned char* tramp = (unsigned char*)mem;
     memcpy(tramp, code, total);
     tramp[total] = 0xFF; tramp[total + 1] = 0x25;
@@ -2093,7 +2155,7 @@ static bool install_game_update_hook() {
 
     DWORD oldp = 0;
     if (!VirtualProtect(code, total, PAGE_EXECUTE_READWRITE, &oldp)) {
-        logf("sync: permission setup failed");
+        logf("hook: VirtualProtect failed");
         VirtualFree(mem, 0, MEM_RELEASE);
         return false;
     }
@@ -2105,7 +2167,7 @@ static bool install_game_update_hook() {
     FlushInstructionCache(GetCurrentProcess(), tramp, total + 14);
 
     g_game_update_tramp = tramp;
-    logf("sync: update handler installed code=%p tramp=%p", code, tramp);
+    logf("hook: Game.Update installed code=%p tramp=%p", code, tramp);
     return true;
 }
 
@@ -2122,8 +2184,8 @@ static int refresh_plan() {
 
     MonoObject* exc = 0;
 
-
-
+    // 1) Clear PlanScreen._researchedDefs cache so IsDefResearched re-queries
+    //    Db.Get().TechItems.IsTechItemComplete for every BuildingDef.
     MonoField* rdf = m_class_get_field(pc, "_researchedDefs");
     if (rdf) {
         MonoObject* dict = *(MonoObject**)((char*)inst + m_field_get_offset(rdf));
@@ -2133,9 +2195,9 @@ static int refresh_plan() {
         }
     }
 
-
-
-
+    // 2) Refresh every ToggleEntry in PlanScreen.toggleEntries so locked
+    //    categories (Automation, Shipping, Rocketry, Medicine, etc.) mark
+    //    _areAnyRequiredTechItemsAvailable = true.
     MonoField* tef = m_class_get_field(pc, "toggleEntries");
     if (tef) {
         MonoObject* list = *(MonoObject**)((char*)inst + m_field_get_offset(tef));
@@ -2154,7 +2216,7 @@ static int refresh_plan() {
         }
     }
 
-
+    // 3) Recompute _buildableStatesByID for ALL BuildingDefs immediately.
     MonoMethod* rbs = m_class_get_method(pc, "RefreshBuildableStates", 1);
     if (rbs) {
         unsigned char force = 1;
@@ -2167,7 +2229,7 @@ static int refresh_plan() {
         }
     }
 
-
+    // 4) Force all category buttons and building toggles to refresh immediately.
     MonoMethod* fuc = m_class_get_method(pc, "ForceUpdateAllCategoryToggles", 1);
     if (fuc) {
         void* a[1] = { 0 };
@@ -2214,9 +2276,11 @@ static void reply_sync(char* out, int outsz, QcCmd c, int timeoutMs) {
 
 static MonoImage* g_helper_img = 0;
 static MonoMethod* g_helper_preview = 0;
+static MonoMethod* g_helper_starmap = 0;
 static MonoMethod* g_helper_exec_main = 0;
 static MonoMethod* g_helper_tick_main = 0;
 static MonoMethod* g_helper_exec_menu = 0;
+static MonoMethod* g_helper_cam_tick = 0;   // Entry.TickCameraOffset（固定镜头偏移每帧校准）
 static char g_helper_path[512] = {0};
 
 static int invoke_helper_str(MonoMethod* m, const char* inStr, char* outBuf, int outCap) {
@@ -2265,6 +2329,26 @@ static int run_helper_preview(const char* inStr, char* outBuf, int outCap) {
     return invoke_helper_str(g_helper_preview, inStr, outBuf, outCap);
 }
 
+static int run_helper_starmap(const char* inStr, char* outBuf, int outCap) {
+    return invoke_helper_str(g_helper_starmap, inStr, outBuf, outCap);
+}
+
+// 固定镜头偏移：每 Unity Update 调用一次（仅在 g_cam_offset 开启时），成本 = 一次运行时反射调用
+static void run_helper_cam_tick(void) {
+    if (!g_helper_cam_tick) return;
+    MonoObject* exc = 0;
+    m_runtime_invoke(g_helper_cam_tick, 0, 0, &exc);
+    if (exc) {
+        g_cam_tick_exc = g_cam_tick_exc + 1;
+        if (g_cam_tick_exc > 240) {
+            g_cam_offset = 0;
+            logf("cam: auto-off after helper exceptions");
+        }
+    } else {
+        g_cam_tick_exc = 0;
+    }
+}
+
 static void run_helper_tick(int mask) {
     if (!g_helper_tick_main || mask == 0) return;
     void* a[1] = { &mask };
@@ -2276,20 +2360,135 @@ static void run_helper_tick(int mask) {
     }
 }
 
+// ---------------- tech catalog (read-only) ----------------
+// Copies Tech.Resource.Id into out. Returns 1 when a non-empty id was written.
+static int tech_id_copy(MonoObject* tech, char* out, int outsz) {
+    if (out && outsz > 0) out[0] = 0;
+    if (!tech) return 0;
+    int idoff = id_offset_for_obj(tech);
+    if (idoff < 0) return 0;
+    copy_mono_string(*(MonoString**)((char*)tech + idoff), out, outsz);
+    return out[0] ? 1 : 0;
+}
 
+// Iterates Db.Get().Techs.resources (same authoritative list as research_complete_all)
+// and reports id + prerequisite id. Pure field reads, no dictionary access, safe on
+// the pipe thread.
+static void dump_techs(char* out, int outsz) {
+    MonoClass* dbc = cls("", "Db");
+    MonoMethod* dbget = dbc ? m_class_get_method(dbc, "Get", 0) : 0;
+    if (!dbget) { snprintf(out, outsz, "ERR no-db"); return; }
+    MonoObject* exc = 0;
+    MonoObject* db = m_runtime_invoke(dbget, 0, 0, &exc);
+    if (exc || !db) { snprintf(out, outsz, "ERR no-db-instance"); return; }
+    MonoField* tsf = m_class_get_field(dbc, "Techs");
+    MonoObject* techsDb = tsf ? *(MonoObject**)((char*)db + m_field_get_offset(tsf)) : 0;
+    if (!techsDb) { snprintf(out, outsz, "ERR no-techs-db"); return; }
+    MonoField* resf = find_field_chain(m_object_get_class(techsDb), "resources");
+    MonoObject* list = resf ? *(MonoObject**)((char*)techsDb + m_field_get_offset(resf)) : 0;
+    if (!list) { snprintf(out, outsz, "ERR no-tech-list"); return; }
+    void* arr = *(void**)((char*)list + 16);
+    int n = *(int*)((char*)list + 24);
+    if (!arr || n <= 0 || n > 1024) { snprintf(out, outsz, "ERR empty"); return; }
+
+    MonoClass* tc = cls("", "Tech");
+    MonoField* rqf = tc ? m_class_get_field(tc, "requiredTech") : 0;
+    int reqoff = rqf ? (int)m_field_get_offset(rqf) : -1;
+
+    // Build rows into a scratch buffer first, then emit "OK techs:N\n" + rows in one
+    // pass. The old code patched the header in place and left stale bytes behind
+    // ("OK techs:100" -> "OK techs:000"); this can never leave residue.
+    static char scratch[32768];
+    int used = 0;
+    int count = 0;
+    for (int i = 0; i < n; ++i) {
+        MonoObject* tech = *(MonoObject**)((char*)arr + 32 + i * 8);
+        if (!tech_has_valid_id(tech)) continue;
+        char id[96];
+        if (!tech_id_copy(tech, id, sizeof(id))) continue;
+        char req[96];
+        req[0] = 0;
+        if (reqoff >= 0) {
+            MonoObject* rt = *(MonoObject**)((char*)tech + reqoff);
+            tech_id_copy(rt, req, sizeof(req));
+        }
+        int need = (int)strlen(id) + (int)strlen(req) + 3;
+        if (used + need >= (int)sizeof(scratch)) break;
+        used += snprintf(scratch + used, sizeof(scratch) - used, "%s\t%s\n", id, req);
+        ++count;
+    }
+
+    char head[48];
+    int hlen = snprintf(head, sizeof(head), "OK techs:%d\n", count);
+    int total = hlen + used;
+    if (total > outsz - 1) total = outsz - 1;
+    if (total < 0) total = 0;
+    if (out && outsz > 0) {
+        int copyHead = hlen < total ? hlen : total;
+        int copyRows = total - copyHead;
+        memcpy(out, head, (size_t)copyHead);
+        if (copyRows > used) copyRows = used;
+        if (copyRows > 0) memcpy(out + copyHead, scratch, (size_t)copyRows);
+        out[total] = 0;
+    }
+    logf("TECHLIST: db=%d valid=%d used=%d reply=%s", n, count, used, (count > 0 ? "ok" : "empty"));
+}
+
+// Resolve a Tech object by its Resource.Id from the authoritative Techs list.
+static MonoObject* tech_by_id(const char* want) {
+    if (!want || !want[0]) return 0;
+    MonoClass* dbc = cls("", "Db");
+    MonoMethod* dbget = dbc ? m_class_get_method(dbc, "Get", 0) : 0;
+    if (!dbget) return 0;
+    MonoObject* exc = 0;
+    MonoObject* db = m_runtime_invoke(dbget, 0, 0, &exc);
+    if (exc || !db) return 0;
+    MonoField* tsf = m_class_get_field(dbc, "Techs");
+    MonoObject* techsDb = tsf ? *(MonoObject**)((char*)db + m_field_get_offset(tsf)) : 0;
+    if (!techsDb) return 0;
+    MonoField* resf = find_field_chain(m_object_get_class(techsDb), "resources");
+    MonoObject* list = resf ? *(MonoObject**)((char*)techsDb + m_field_get_offset(resf)) : 0;
+    if (!list) return 0;
+    void* arr = *(void**)((char*)list + 16);
+    int n = *(int*)((char*)list + 24);
+    if (!arr || n <= 0 || n > 1024) return 0;
+    for (int i = 0; i < n; ++i) {
+        MonoObject* tech = *(MonoObject**)((char*)arr + 32 + i * 8);
+        if (!tech_has_valid_id(tech)) continue;
+        char id[96];
+        if (!tech_id_copy(tech, id, sizeof(id))) continue;
+        if (!_stricmp(id, want)) return tech;
+    }
+    return 0;
+}
+
+// ---------------- command dispatch ----------------
 static void proc_cmd(char* buf, char* out, int outsz) {
-
+    // trim
     while (*buf == ' ' || *buf == '\r' || *buf == '\n') memmove(buf, buf + 1, strlen(buf) + 1);
     size_t l = strlen(buf);
     while (l && (buf[l - 1] == ' ' || buf[l - 1] == '\r' || buf[l - 1] == '\n')) buf[--l] = 0;
 
     if (!_stricmp(buf, "PING")) {
         if (!g_ready) { init(); }
-
-
+        // Only install Game.Update hook after World.Instance exists (save loaded),
+        // so Game..cctor is guaranteed to run on Unity's real main thread.
         if (g_ready && !g_game_update_tramp && world_instance()) { install_game_update_hook(); }
         if (g_ready) { snprintf(out, outsz, "OK ready"); }
         else snprintf(out, outsz, "ERR not-ready");
+        return;
+    }
+    if (!_stricmp(buf, "CAPS")) {
+        // Static capability handshake: pure bookkeeping, no Mono call, safe in menu and in save.
+        if (!g_ready) { init(); }
+        if (!g_ready) { snprintf(out, outsz, "ERR not-ready"); return; }
+        const char* feats = "camoffset,geysertooltip,immigrantsreroll,dupeprofiles,nomanualdelivery,efficientsupply,betterinfocards,gasoverlay,mapoverlay,automationoverlay";
+        int hook = g_game_update_tramp ? 1 : 0;
+        int helper = g_helper_exec_main ? 1 : 0;
+        int save = world_instance() ? 1 : 0;
+        snprintf(out, outsz, "OK proto:1|queue:1|hook:%d|helper:%d|save:%d|features:%s",
+                 hook, helper, save, feats[0] ? feats : "-");
+        logf("CAPS: hook=%d helper=%d save=%d features=%s", hook, helper, save, feats[0] ? feats : "-");
         return;
     }
     if (!_strnicmp(buf, "LOADHELPER ", 11)) {
@@ -2322,14 +2521,28 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         }
         g_helper_img = hi;
         g_helper_preview = em;
+        g_helper_starmap = m_class_get_method(ec, "GenerateStarmap", 1);
         g_helper_exec_main = m_class_get_method(ec, "ExecMainThread", 1);
         g_helper_tick_main = m_class_get_method(ec, "TickMainThread", 1);
         g_helper_exec_menu = m_class_get_method(ec, "ExecMenuThread", 1);
+        g_helper_cam_tick = m_class_get_method(ec, "TickCameraOffset", 0);   // 0 参数方法，arity=0
+        g_cam_offset = 0;
+        g_cam_tick_exc = 0;
         strncpy(g_helper_path, path, sizeof(g_helper_path) - 1);
         g_helper_path[sizeof(g_helper_path) - 1] = 0;
-        logf("LOADHELPER: ok img=%p prev=%p main=%p tick=%p menu=%p",
-             hi, em, g_helper_exec_main, g_helper_tick_main, g_helper_exec_menu);
+        logf("LOADHELPER: ok img=%p prev=%p main=%p tick=%p menu=%p camtick=%p",
+             hi, em, g_helper_exec_main, g_helper_tick_main, g_helper_exec_menu, g_helper_cam_tick);
         snprintf(out, outsz, "OK loaded");
+        return;
+    }
+    if (!_strnicmp(buf, "STARMAP ", 8)) {
+        if (!g_ready) init();
+        if (!g_ready) { snprintf(out, outsz, "ERR not-ready"); return; }
+        if (world_instance()) { snprintf(out, outsz, "ERR in-save"); return; }
+        if (!g_helper_starmap) { snprintf(out, outsz, "ERR no-helper"); return; }
+        const char* pargs = buf + 8;
+        while (*pargs == ' ') ++pargs;
+        invoke_helper_str(g_helper_starmap, pargs, out, outsz);
         return;
     }
     if (!_strnicmp(buf, "PREVIEW ", 8)) {
@@ -2339,7 +2552,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         while (*pargs == ' ') ++pargs;
         if (world_instance()) {
             if (!g_game_update_tramp && !install_game_update_hook()) {
-                snprintf(out, outsz, "ERR no-sync");
+                snprintf(out, outsz, "ERR no-hook");
                 return;
             }
             if (!g_helper_preview) {
@@ -2368,7 +2581,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "MENUCMD ", 8)) {
-
+        // Gate strictly on World.Instance == null (never touch Game class while on Main Menu).
         if (world_instance()) {
             snprintf(out, outsz, "ERR in-save");
             return;
@@ -2381,7 +2594,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "HELPERCMD ", 10)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         if (!g_helper_exec_main) { snprintf(out, outsz, "ERR no-helper"); return; }
         const char* pargs = buf + 10;
         while (*pargs == ' ') ++pargs;
@@ -2403,8 +2616,49 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         }
         return;
     }
+    if (!_strnicmp(buf, "CAMOFFSET ", 11)) {
+        // 固定镜头偏移：把参数转给 Helper 主线程执行，成功后由 game_update_hook 每帧重设
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_helper_exec_main) { snprintf(out, outsz, "ERR no-helper"); return; }
+        if (!g_helper_cam_tick) { snprintf(out, outsz, "ERR no-cam-tick"); return; }
+        const char* pargs = buf + 11;
+        while (*pargs == ' ') ++pargs;
+        if (!pargs[0]) { snprintf(out, outsz, "ERR args"); return; }
+        snprintf(g_hcmd_in, sizeof(g_hcmd_in), "CAMOFFSET %s", pargs);
+        g_hcmd_out[0] = 0;
+        QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_HELPER_CMD;
+        int res = 0;
+        int st = qc_run_sync(c, 5000, &res);
+        if (st == 1) {
+            strncpy(out, g_hcmd_out, outsz - 1);
+            out[outsz - 1] = 0;
+            g_cam_offset = (strstr(g_hcmd_out, "enabled:1") != 0) ? 1 : 0;
+            if (g_cam_offset) g_cam_tick_exc = 0;
+        } else if (st == 0) {
+            snprintf(out, outsz, "ERR main-timeout");
+        } else if (st == -2) {
+            snprintf(out, outsz, "ERR not-in-save");
+        } else {
+            snprintf(out, outsz, "ERR queue:%d", st);
+        }
+        return;
+    }
+    if (!_strnicmp(buf, "PRINTPODLOCK ", 12)) {
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_helper_tick_main) { snprintf(out, outsz, "ERR no-helper"); return; }
+        g_printpod_lock = atoi(buf + 12) ? 1 : 0;
+        snprintf(out, outsz, "OK done:%d", g_printpod_lock);
+        return;
+    }
+    if (!_strnicmp(buf, "LOGISTICSMASK ", 14)) {
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_helper_tick_main) { snprintf(out, outsz, "ERR no-helper"); return; }
+        g_logistics_mask = atoi(buf + 14) & (512 | 1024);
+        snprintf(out, outsz, "OK done:%d", g_logistics_mask);
+        return;
+    }
     if (!_strnicmp(buf, "SURVIVAL", 8)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         if (!g_helper_tick_main) { snprintf(out, outsz, "ERR no-helper"); return; }
         int mask = atoi(buf + 8);
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SURVIVAL; c.i1 = mask;
@@ -2414,8 +2668,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
     if (!_stricmp(buf, "SAVESTATE")) {
         if (!g_ready) init();
         if (!g_ready) { snprintf(out, outsz, "OK loading"); return; }
-
-
+        // Check World.Instance FIRST — World..cctor has zero thread dependence.
+        // Do NOT touch Game's vtable/static data while on the main menu!
         if (!world_instance()) {
             g_game_inst = 0;
             snprintf(out, outsz, "OK menu");
@@ -2425,8 +2679,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
             snprintf(out, outsz, "OK loading");
             return;
         }
-
-
+        // Wait until Unity's main thread has entered Game.Update at least once
+        // (and ensure_game_main_thread has verified Game.MainThread).
         if (!g_game_inst) { snprintf(out, outsz, "OK loading"); return; }
         MonoObject* g = game_instance();
         MonoObject* r = research_instance();
@@ -2468,8 +2722,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         reply_sync(out, outsz, c, 2500);
         return;
     }
-
-
+    // NOTE: MORALERESUME / MORALEEXP must be checked BEFORE MORALE — both start
+    // with "MORALE" and would otherwise be misparsed as MORALE.
     if (!_strnicmp(buf, "MORALEEXP", 9)) {
         float cap = (float)atof(buf + 9);
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_MORALE_EXP; c.f1 = cap;
@@ -2497,8 +2751,33 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         int n = feature_tech_all();
         snprintf(out, outsz, n < 0 ? "ERR techall:%d" : "OK techall:%d", n); return;
     }
+    if (!_stricmp(buf, "TECHLIST")) {
+        if (!g_ready) init();
+        if (!g_ready) { snprintf(out, outsz, "ERR not-ready"); return; }
+        if (!world_instance()) { snprintf(out, outsz, "ERR not-in-save"); return; }
+        dump_techs(out, outsz);
+        logf("TECHLIST: reply head=%.24s bytes=%d", out, (int)strlen(out));
+        return;
+    }
+    if (!_strnicmp(buf, "QUEUETECHID ", 12)) {
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        const char* id = buf + 12;
+        while (*id == ' ') ++id;
+        if (!id[0]) { snprintf(out, outsz, "ERR args"); return; }
+        MonoObject* tech = tech_by_id(id);
+        if (!tech) {
+            logf("QUEUETECHID: not-found id=%s", id);
+            snprintf(out, outsz, "ERR no-tech");
+            return;
+        }
+        QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_TECH_QUEUE; c.a = (uintptr_t)tech;
+        int qok = qc_enqueue(c);
+        logf("QUEUETECHID: id=%s queued=%d", id, qok);
+        snprintf(out, outsz, qok ? "OK queued" : "ERR queue-full");
+        return;
+    }
     if (!_strnicmp(buf, "QUEUETECH ", 9)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         unsigned long long a = 0;
         if (sscanf(buf + 9, "%llx", &a) != 1) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_TECH_QUEUE; c.a = (uintptr_t)a;
@@ -2506,13 +2785,13 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_stricmp(buf, "COMPLETEQUEUE")) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_COMPLETE_QUEUE;
         snprintf(out, outsz, qc_enqueue(c) ? "OK queued" : "ERR queue-full");
         return;
     }
     if (!_stricmp(buf, "RESETRESEARCH")) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_RESEARCH_RESET;
         snprintf(out, outsz, qc_enqueue(c) ? "OK queued" : "ERR queue-full");
         return;
@@ -2523,7 +2802,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_stricmp(buf, "RESEARCHPATHCUR")) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         MonoObject* tech = current_selected_tech();
         if (!tech) { snprintf(out, outsz, "ERR no-selection"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_RESEARCH_PATH; c.a = (uintptr_t)tech;
@@ -2531,7 +2810,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "CLEANUP ", 8)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         int spd = 0, str = 0, mor = 0, mexp = 0;
         if (sscanf(buf + 8, "%d %d %d %d", &spd, &str, &mor, &mexp) < 3) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_CLEANUP;
@@ -2540,7 +2819,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "RESEARCHCOMPLETE ", 17)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         unsigned long long a = 0, b = 0;
         if (sscanf(buf + 17, "%llx %llx", &a, &b) != 2) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_RESEARCH_COMPLETE; c.a = (uintptr_t)a; c.b = (uintptr_t)b;
@@ -2548,7 +2827,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "RESEARCHPATH ", 13)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         unsigned long long a = 0;
         if (sscanf(buf + 13, "%llx", &a) != 1) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_RESEARCH_PATH; c.a = (uintptr_t)a;
@@ -2556,15 +2835,15 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_stricmp(buf, "TECHCOMPLETE")) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR hook"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_TECH_ALL;
         snprintf(out, outsz, qc_enqueue(c) ? "OK queued" : "ERR queue-full");
         return;
     }
     if (!_stricmp(buf, "SKILL_ADD")) {
         int n = 0;
-
-
+        // +1 skill point for every duplicant: handled fully by the trainer (XP write);
+        // bridge-side fallback uses ForceAddSkillPoint on the main thread.
         MonoClass* mc = cls("", "MinionResume");
         MonoMethod* fa = mc ? m_class_get_method(mc, "ForceAddSkillPoint", 0) : 0;
         if (fa) {
@@ -2612,7 +2891,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         snprintf(out, outsz, n >= 0 ? "OK spawn:%d" : "ERR spawn:%d", n); return;
     }
     if (!_stricmp(buf, "REFRESHPLAN")) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_REFRESH_PLAN;
         snprintf(out, outsz, qc_enqueue(c) ? "OK queued" : "ERR queue-full");
         return;
@@ -2625,7 +2904,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "MASTERALL ", 10)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         unsigned long long a = 0;
         if (sscanf(buf + 10, "%llx", &a) != 1) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SKILL_ALL; c.a = (uintptr_t)a;
@@ -2646,7 +2925,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         snprintf(out, outsz, "OK skillcount:%d", n); return;
     }
     if (!_strnicmp(buf, "NOTIFY ", 7)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         unsigned long long a = 0, b = 0;
         if (sscanf(buf + 7, "%llx %llx", &a, &b) != 2) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_NOTIFY; c.a = (uintptr_t)a; c.b = (uintptr_t)b;
@@ -2670,7 +2949,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "TECHPATH ", 9)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         unsigned long long a = 0;
         if (sscanf(buf + 9, "%llx", &a) != 1) { snprintf(out, outsz, "ERR args"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_TECH_PATH; c.a = (uintptr_t)a;
@@ -2686,8 +2965,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         char nb[512];
         nb[0] = 0;
         MonoObject* exc = 0;
-
-
+        // 1) MinionIdentity.GetProperName() forwards to selectable.GetProperName()
+        //    and can NRE when the selectable component is missing.
         MonoField* sf = m_class_get_field(mic, "selectable");
         MonoObject* sel = sf ? *(MonoObject**)((char*)ident + m_field_get_offset(sf)) : 0;
         if (sel) {
@@ -2699,19 +2978,19 @@ static void proc_cmd(char* buf, char* out, int outsz) {
                 if (r && !exc) copy_mono_string((MonoString*)r, nb, sizeof(nb));
             }
         }
-
+        // 2) identity-level GetProperName (safe path when selectable exists).
         if (!nb[0]) {
             MonoMethod* gp = m_class_get_method(mic, "GetProperName", 0);
             exc = 0;
             MonoObject* r = gp ? m_runtime_invoke(gp, ident, 0, &exc) : 0;
             if (r && !exc) copy_mono_string((MonoString*)r, nb, sizeof(nb));
         }
-
+        // 3) raw name field.
         if (!nb[0]) {
             MonoField* nf = m_class_get_field(mic, "name");
             if (nf) copy_mono_string(*(MonoString**)((char*)ident + m_field_get_offset(nf)), nb, sizeof(nb));
         }
-
+        // 4) localized name via Strings.Get(nameStringKey).
         if (!nb[0]) {
             MonoField* nkf = m_class_get_field(mic, "<nameStringKey>k__BackingField");
             MonoString* key = nkf ? *(MonoString**)((char*)ident + m_field_get_offset(nkf)) : 0;
@@ -2726,8 +3005,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
                 }
             }
         }
-
-
+        // Also report the duplicant model (e.g. "Bionic") so the trainer can
+        // label unnamed duplicants meaningfully.
         char model[64];
         model[0] = 0;
         MonoField* mdf = m_class_get_field(mic, "model");
@@ -2757,6 +3036,11 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         if (n < 0) snprintf(out, outsz, "ERR liveids:%d", n);
         return;
     }
+    if (!_strnicmp(buf, "LIVERESUMES", 11)) {
+        int n = live_resumes(out, outsz);
+        if (n < 0) snprintf(out, outsz, "ERR liveresumes:%d", n);
+        return;
+    }
     if (!_strnicmp(buf, "CELLINFO ", 9)) {
         int cell = 0; int idx = -1; float mass = 0;
         if (sscanf(buf + 9, "%d", &cell) != 1) { snprintf(out, outsz, "ERR args"); return; }
@@ -2775,8 +3059,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         int r = grid_cell(cell, &idx, &cmass);
         if (r != 0) { snprintf(out, outsz, "ERR cellinfo:%d", r); return; }
         int st = element_state(idx);
-
-
+        // Element.State base phase: 0 vacuum / 1 gas / 2 liquid / 3 solid (flags 4/8/16).
+        // Reject only solid cells; (st == 1) used to wrongly reject plain gas cells.
         if ((st & 3) == 3) { snprintf(out, outsz, "ERR solid idx:%d", idx); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SPAWN;
         c.i1 = cell; c.i2 = hash; c.f1 = mass; c.f2 = temp;
@@ -2788,7 +3072,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         if (sscanf(buf + 4, "%d %d %f %f", &cell, &hash, &mass, &temp) < 2) {
             snprintf(out, outsz, "ERR args"); return;
         }
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-sync"); return; }
+        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SPAWN;
         c.i1 = cell; c.i2 = hash; c.f1 = mass; c.f2 = temp;
         snprintf(out, outsz, qc_enqueue(c) ? "OK queued" : "ERR queue-full");
@@ -2820,8 +3104,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         MonoClass* c = cls_dotted(cn);
         if (!c) { snprintf(out, outsz, "ERR no-class"); return; }
         MonoVTable* vt = m_class_vtable ? m_class_vtable(g_domain, c) : 0;
-        if (!vt) { snprintf(out, outsz, "ERR no-info"); return; }
-        snprintf(out, outsz, "OK ready %p", vt);
+        if (!vt) { snprintf(out, outsz, "ERR no-vtable"); return; }
+        snprintf(out, outsz, "OK vtable %p", vt);
         return;
     }
     if (!_strnicmp(buf, "FIELD ", 6)) {
@@ -2844,8 +3128,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         MonoVTable* vt = m_class_vtable ? m_class_vtable(g_domain, c) : 0;
         void* sd = (vt && m_vtable_static_data) ? m_vtable_static_data(vt) : 0;
         if (!sd) { snprintf(out, outsz, "ERR no-static"); return; }
-
-
+        // Return the ADDRESS of the static field (base + offset); the trainer
+        // reads the field's value from that address via ReadProcessMemory.
         snprintf(out, outsz, "OK static %p off:%d",
                  (char*)sd + (int)m_field_get_offset(f), (int)m_field_get_offset(f));
         return;
@@ -2864,12 +3148,12 @@ static void proc_cmd(char* buf, char* out, int outsz) {
     snprintf(out, outsz, "ERR unknown");
 }
 
-
-
-
-
-
-
+// ---------------- pipe server ----------------
+// NOTE: do NOT mono_thread_detach around the blocking pipe waits. Detach runs
+// Mono thread cleanup (finalizers etc.) on this thread; SimDLL native code
+// reached that way asserts thread affinity and raises a fatal SimDLL crash
+// (2026-11-24 12:56 dump: pipe_gc_detach -> mono_thread_detach -> SimDLL fatal).
+// The thread stays attached for the whole pipe loop, as in all verified builds.
 static DWORD WINAPI pipe_thread(void* p) {
     char name[256];
     HMODULE base = 0;
@@ -2901,23 +3185,31 @@ static DWORD WINAPI pipe_thread(void* p) {
             DWORD w = 0;
             if (!WriteFile(h, out, (DWORD)strlen(out) + 1, &w, 0)) break;
         }
+        // 修改器断开（关闭/崩溃）时立刻停止每帧校准并把 Helper 状态清零，避免镜头被永久锁死
+        if (g_cam_offset) {
+            g_cam_offset = 0;
+            g_cam_tick_exc = 0;
+            logf("cam: client disconnected, offset reset");
+            QcCmd co; memset(&co, 0, sizeof(co)); co.type = QC_CAM_OFF;
+            qc_enqueue(co);
+        }
         DisconnectNamedPipe(h);
     }
     return 0;
 }
 
-
+// ---------------- entry ----------------
 static DWORD WINAPI worker(void* p) {
     logf("worker start pid=%lu", (unsigned long)GetCurrentProcessId());
     g_cmd_done_evt = CreateEventA(0, TRUE, FALSE, 0);
-
+    // If injected early during game startup, wait briefly for Mono + assemblies.
     for (int i = 0; i < 60 && !g_ready; ++i) {
         if (GetModuleHandleA("mono-2.0-bdwgc.dll")) init();
         if (!g_ready) Sleep(250);
     }
     logf("init done ready=%d", g_ready);
     if (g_ready && world_instance()) {
-        logf("sync preinstall=%d", install_game_update_hook());
+        logf("hook preinstall=%d", install_game_update_hook());
     }
     pipe_thread(0);
     return 0;

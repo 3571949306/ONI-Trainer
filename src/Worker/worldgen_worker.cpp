@@ -1,6 +1,6 @@
-
-
-
+// Headless Mono host for ONI-Trainer parallel WorldGen screening & out-of-process map preview.
+// Loads Oxygen Not Included's own mono-2.0-bdwgc.dll and registers minimal Unity InternalCall stubs.
+// Usage: ONIWorldGenWorker.exe "<gameDir>" "<helperDllPath>"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -111,7 +111,7 @@ static void FillSpanAscii(ManagedSpanWrapper* ret, const char* src) {
     ret->length = (int32_t)len;
 }
 
-
+// ---------------- Unity InternalCall stubs ----------------
 
 static void* icall_Malloc(int32_t size) {
     return malloc(size > 0 ? (size_t)size : 1);
@@ -156,8 +156,8 @@ static void icall_App_get_emptyString_Injected(ManagedSpanWrapper* ret) {
 static uint8_t icall_App_get_isPlaying() { return 1; }
 static uint8_t icall_App_get_isEditor() { return 0; }
 static uint8_t icall_App_get_isBatchMode() { return 1; }
-static int32_t icall_App_get_platform() { return 2; }
-static int32_t icall_App_get_systemLanguage() { return 10; }
+static int32_t icall_App_get_platform() { return 2; } // RuntimePlatform.WindowsPlayer
+static int32_t icall_App_get_systemLanguage() { return 10; } // English
 static uint8_t icall_App_HasARGV_Injected(void*) { return 0; }
 static void icall_App_SetLogCallbackDefined(uint8_t) {}
 static uint8_t icall_App_IsPlaying_Injected(void*) { return 1; }

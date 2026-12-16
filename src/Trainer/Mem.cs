@@ -1,11 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace ONITrainer
 {
-
+    // External memory access. No game files are modified; only Read/WriteProcessMemory.
     public static class Mem
     {
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
@@ -86,7 +86,7 @@ namespace ONITrainer
         }
         public static void WriteFloat(long addr, float v) { Write(new IntPtr(addr), BitConverter.GetBytes(v)); }
 
-
+        // MonoString in this runtime: vtable@0, length(int32)@16, UTF-16 data@24
         public static string ReadMonoString(long addr)
         {
             if (addr == 0) return "";
@@ -117,7 +117,7 @@ namespace ONITrainer
             return list;
         }
 
-
+        // Find every 8-byte-aligned slot equal to a Mono vtable pointer.
         public static unsafe List<long> ScanPointer(ulong needle)
         {
             List<long> res = new List<long>();
@@ -148,7 +148,7 @@ namespace ONITrainer
             return res;
         }
 
-
+        // Locate the 164 MB native region hosting UnityEngine.Time static fields.
         public static IntPtr FindTimeScaleAddress()
         {
             foreach (Region r in Regions())
