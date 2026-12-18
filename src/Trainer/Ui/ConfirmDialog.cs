@@ -22,12 +22,12 @@ namespace ONITrainer.Ui
 
         public ConfirmDialog(string title, string message, string danger, string continueText)
         {
-            string t = string.IsNullOrEmpty(title) ? "请确认" : title;
-            string m = string.IsNullOrEmpty(message) ? "" : message.Trim();
-            string d = string.IsNullOrEmpty(danger) ? "" : danger.Trim();
-            string c = string.IsNullOrEmpty(continueText) ? "继续" : continueText;
+            string t = string.IsNullOrEmpty(title) ? TrainerL10n.T("请确认", "Confirm") : TrainerL10n.Translate(title);
+            string m = string.IsNullOrEmpty(message) ? "" : TrainerL10n.Translate(message.Trim());
+            string d = string.IsNullOrEmpty(danger) ? "" : TrainerL10n.Translate(danger.Trim());
+            string c = string.IsNullOrEmpty(continueText) ? TrainerL10n.T("继续", "Continue") : TrainerL10n.Translate(continueText);
 
-            Text = "请确认 · ONI 修改器";
+            Text = TrainerL10n.T("请确认 · ONI 修改器", "Confirm · ONI-Trainer");
             BackColor = C(BG);
             Font = _fontMsg;
             StartPosition = FormStartPosition.CenterParent;
@@ -84,7 +84,7 @@ namespace ONITrainer.Ui
                 y += 14;
                 card.Controls.Add(new Label
                 {
-                    Text = "注意：" + d,
+                    Text = TrainerL10n.T("注意：", "Warning: ") + d,
                     ForeColor = C(ERR),
                     BackColor = Color.Transparent,
                     Font = _fontDanger,
@@ -116,7 +116,7 @@ namespace ONITrainer.Ui
 
             _btnCancel = new UiButton
             {
-                Text = "取消",
+                Text = TrainerL10n.T("取消", "Cancel"),
                 Location = new Point(clientW - padX - 108 - 12 - 108, btnY),
                 Size = new Size(108, buttonH),
                 Font = _fontBtn,
@@ -149,7 +149,7 @@ namespace ONITrainer.Ui
 
         public static bool Show(IWin32Window owner, string title, string message, string danger)
         {
-            return Show(owner, title, message, danger, "继续");
+            return Show(owner, title, message, danger, TrainerL10n.T("继续", "Continue"));
         }
 
         protected override void OnShown(EventArgs e)

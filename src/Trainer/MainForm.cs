@@ -93,6 +93,15 @@ namespace ONITrainer
             float s = GetDpiScale(f);
             s_lastScale = s;
             ScaleLayoutForScale(f, s);
+            TrainerL10n.AttachAndApply(f);
+        }
+
+        internal static void ScaleBoundsForSubtree(Control root, float s)
+        {
+            if (root == null || Math.Abs(s - 1f) < 0.01f) return;
+            root.Location = new Point((int)Math.Round(root.Left * s), (int)Math.Round(root.Top * s));
+            root.Size = new Size((int)Math.Round(root.Width * s), (int)Math.Round(root.Height * s));
+            ScaleBounds(root, s, new HashSet<Control>());
         }
 
         internal static void ScaleLayoutForScale(Form f, float s)
@@ -298,12 +307,20 @@ namespace ONITrainer
         SaveHeaderInfo _saveHeader;
         readonly CheckBox[] _chkSurv = new UiCheck[5];
         Action _settingsChangedHandler;
+        Action _languageChangedHandler;
         string _detectedGameDir;
         List<DlcEntry> _detectedDlcs;
         SeedFinderForm _seedFinderForm;
         OverlayForm _overlayForm;
-        UiCard _firstRunGuide;      // 批A·A1 首次启动向导浮层
-        ToolTip _uiTip;             // 批A·A2 原始错误串 tooltip（展示层只给人话）
+        UiCard _firstRunGuide;
+        Label _lblGuideTitle;
+        Label _lblGuideBody;
+        Label _lblGuidePage;
+        UiButton _btnGuidePrev;
+        UiButton _btnGuideNext;
+        UiButton _btnGuideOk;
+        int _guidePageIndex;
+        ToolTip _uiTip;
 
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
@@ -327,6 +344,8 @@ namespace ONITrainer
 
             _settingsChangedHandler = OnGlobalSettingsChanged;
             TrainerSettings.SettingsChanged += _settingsChangedHandler;
+            _languageChangedHandler = OnGlobalLanguageChanged;
+            TrainerSettings.LanguageChanged += _languageChangedHandler;
             UpdateOverlayButtonVisual();
         }
 
@@ -336,8 +355,9 @@ namespace ONITrainer
             if (_closing || IsDisposed) return;
             if (_bridge == null || !_inSave)
             {
-                if (_lblGameState != null && _lblGameState.Text != "游戏状态：未连接")
-                    _lblGameState.Text = "游戏状态：未连接";
+                string disconn = TrainerL10n.T("游戏状态：未连接", "Colony: Disconnected");
+                if (_lblGameState != null && _lblGameState.Text != disconn)
+                    _lblGameState.Text = disconn;
                 return;
             }
             if (Interlocked.CompareExchange(ref _gameStatePolling, 1, 0) != 0) return;
@@ -438,15 +458,15 @@ namespace ONITrainer
             };
             top.Controls.Add(_lblGameState);
 
-            Button btnSeed = B("开局种子筛选", 306, 12, 112, 32, true);
+            Button btnSeed = B("开局种子筛选", 302, 12, 108, 32, true);
             btnSeed.Click += (s, e) => OpenSeedFinder();
             top.Controls.Add(btnSeed);
 
-            _btnOverlayToggle = B("浮窗", 424, 12, 60, 32, false);
+            _btnOverlayToggle = B("浮窗", 416, 12, 66, 32, false);
             _btnOverlayToggle.Click += (s, e) => ToggleOverlayButton();
             top.Controls.Add(_btnOverlayToggle);
 
-            Button btnSettings = B("设置", 490, 12, 60, 32, false);
+            Button btnSettings = B("设置", 488, 12, 64, 32, false);
             btnSettings.Click += (s, e) => OpenSettings();
             top.Controls.Add(btnSettings);
 
@@ -534,7 +554,7 @@ namespace ONITrainer
             TabPage tabDupe = new TabPage("复制人");
             TabPage tabWorld = new TabPage("物质与世界");
             TabPage tabTools = new TabPage("工具与存档");
-            TabPage tabWorkshop = new TabPage("工坊功能");
+            TabPage tabWorkshop = new TabPage("实用辅助");
 
             Panel pBasic = NewTabCanvas(tabBasic);
             Panel pDupe = NewTabCanvas(tabDupe);
@@ -855,44 +875,122 @@ namespace ONITrainer
             if (_uiTip != null && _btnOverlayToggle != null)
                 _uiTip.SetToolTip(_btnOverlayToggle, "开关游戏内高透明迷你浮窗（游戏内随时 Alt+~ 显隐 · Alt+Z 展开面板 · Ctrl+Alt+~ 穿透）");
 
-            BuildFirstRunGuide();
+            BuildFirstRunGuide(false);
         }
 
-        // ---------- 批A·A1：首次启动向导（右下角浮层，不阻塞主界面） ----------
-        void BuildFirstRunGuide()
+        void BuildFirstRunGuide(bool forceShow)
         {
-            if (TrainerSettings.FirstRunDone) return;
+            if (!forceShow && TrainerSettings.FirstRunDone) return;
+            ShowFirstRunGuide(forceShow, !forceShow);
+        }
 
+        void ShowFirstRunGuide(bool forceShow, bool designTimeBeforeScale)
+        {
+            if (!forceShow && TrainerSettings.FirstRunDone) return;
+            if (_firstRunGuide != null && !_firstRunGuide.IsDisposed)
+            {
+                _guidePageIndex = 0;
+                RefreshFirstRunGuideText();
+                _firstRunGuide.BringToFront();
+                _firstRunGuide.Visible = true;
+                return;
+            }
+
+            _guidePageIndex = 0;
             UiCard card = new UiCard
             {
-                Text = "新手引导 · 3 步就能开始",
-                Location = new Point(444, 372),
-                Size = new Size(380, 150),
+                Text = "功能总览与使用引导",
+                Location = new Point(356, 276),
+                Size = new Size(468, 250),
                 ForeColor = C(ACC),
                 BackColor = C(CARD),
                 Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold),
                 Anchor = AnchorStyles.Bottom | AnchorStyles.Right
             };
 
-            card.Controls.Add(GuideLine("1. 启动游戏并进入存档：状态条会自己变绿，不用点「连接」", 30));
-            card.Controls.Add(GuideLine("2. 试一下：按 F5 一键解锁全部科技", 54));
-            card.Controls.Add(GuideLine("3. 更多功能在顶部五个页签；高级功能在「设置」里开启", 78));
-
-            UiButton btnOk = new UiButton
+            _lblGuideTitle = new Label
             {
-                Text = "知道了",
-                Location = new Point(272, 110),
-                Size = new Size(94, 27),
+                ForeColor = C(ACC),
+                BackColor = Color.Transparent,
+                Font = _fontBold,
+                Location = new Point(16, 30),
+                Size = new Size(436, 22),
+                AutoEllipsis = true
+            };
+            card.Controls.Add(_lblGuideTitle);
+
+            _lblGuideBody = new Label
+            {
+                ForeColor = C(TXT),
+                BackColor = Color.Transparent,
+                Font = _fontReg,
+                Location = new Point(16, 56),
+                Size = new Size(436, 146)
+            };
+            card.Controls.Add(_lblGuideBody);
+
+            _btnGuidePrev = new UiButton
+            {
+                Text = "< 上一页",
+                Location = new Point(16, 208),
+                Size = new Size(88, 28),
+                Font = _fontReg,
+                Cursor = Cursors.Hand
+            };
+            _btnGuidePrev.FlatAppearance.BorderSize = 1;
+            _btnGuidePrev.FlatAppearance.BorderColor = C(BORDER);
+            _btnGuidePrev.BackColor = C(BTN);
+            _btnGuidePrev.ForeColor = C(TXT);
+            _btnGuidePrev.Click += (s, e) =>
+            {
+                if (_guidePageIndex > 0) { _guidePageIndex--; RefreshFirstRunGuideText(); }
+            };
+            card.Controls.Add(_btnGuidePrev);
+
+            _lblGuidePage = new Label
+            {
+                Text = "1 / 5",
+                ForeColor = C(SUB),
+                BackColor = Color.Transparent,
+                Font = _fontBold,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Location = new Point(110, 211),
+                Size = new Size(58, 22)
+            };
+            card.Controls.Add(_lblGuidePage);
+
+            _btnGuideNext = new UiButton
+            {
+                Text = "下一页 >",
+                Location = new Point(174, 208),
+                Size = new Size(88, 28),
+                Font = _fontReg,
+                Cursor = Cursors.Hand
+            };
+            _btnGuideNext.FlatAppearance.BorderSize = 1;
+            _btnGuideNext.FlatAppearance.BorderColor = C(BORDER);
+            _btnGuideNext.BackColor = C(BTN);
+            _btnGuideNext.ForeColor = C(TXT);
+            _btnGuideNext.Click += (s, e) =>
+            {
+                if (_guidePageIndex < 4) { _guidePageIndex++; RefreshFirstRunGuideText(); }
+            };
+            card.Controls.Add(_btnGuideNext);
+
+            _btnGuideOk = new UiButton
+            {
+                Text = "知道了（不再提示）",
+                Location = new Point(292, 208),
+                Size = new Size(160, 28),
                 Font = _fontBold,
                 Cursor = Cursors.Hand
             };
-            btnOk.FlatAppearance.BorderSize = 1;
-            btnOk.FlatAppearance.BorderColor = C(ACC_HOV);
-            btnOk.BackColor = C(ACC);
-            btnOk.ForeColor = C(0x0E231C);
-            btnOk.Click += (s, e) =>
+            _btnGuideOk.FlatAppearance.BorderSize = 1;
+            _btnGuideOk.FlatAppearance.BorderColor = C(ACC_HOV);
+            _btnGuideOk.BackColor = C(ACC);
+            _btnGuideOk.ForeColor = C(0x0E231C);
+            _btnGuideOk.Click += (s, e) =>
             {
-                // 关闭即写 FirstRunDone=1，之后不再自动弹出
                 TrainerSettings.SetFirstRunDone(true);
                 if (_firstRunGuide != null)
                 {
@@ -901,25 +999,109 @@ namespace ONITrainer
                     _firstRunGuide = null;
                 }
             };
-            card.Controls.Add(btnOk);
+            card.Controls.Add(_btnGuideOk);
 
             _firstRunGuide = card;
+            RefreshFirstRunGuideText();
+            if (!designTimeBeforeScale)
+            {
+                float s = DpiHelper.GetDpiScale(this);
+                DpiHelper.ScaleBoundsForSubtree(card, s);
+                int padR = (int)Math.Round(16 * s);
+                int padB = (int)Math.Round(12 * s);
+                int bottomBarTop = ClientSize.Height - (int)Math.Round(108 * s);
+                card.Location = new Point(
+                    Math.Max(8, ClientSize.Width - card.Width - padR),
+                    Math.Max(8, bottomBarTop - card.Height - padB));
+            }
             Controls.Add(card);
             card.BringToFront();
         }
 
-        static Label GuideLine(string text, int y)
+        void RefreshFirstRunGuideText()
         {
-            return new Label
+            if (_firstRunGuide == null || _firstRunGuide.IsDisposed) return;
+            string[] zhTitles = new string[]
             {
-                Text = text,
-                ForeColor = Color.FromArgb(0xF2, 0xF5, 0xF8),
-                BackColor = Color.Transparent,
-                Font = new Font("Microsoft YaHei UI", 8.25F),
-                Location = new Point(14, y),
-                Size = new Size(352, 20),
-                AutoEllipsis = true
+                "1. 快速上手与自动连接",
+                "2. 常用基础与游戏内浮窗",
+                "3. 复制人养成与模板",
+                "4. 物质改造、喷泉与存档保护",
+                "5. 实用辅助、诊断与语言设置"
             };
+            string[] enTitles = new string[]
+            {
+                "1. Quick Start & Auto Connection",
+                "2. Quick Cheats & Mini Overlay",
+                "3. Duplicant Editor & Templates",
+                "4. World Matter, Geysers & Snapshots",
+                "5. Utility Suite, Diagnostics & Language"
+            };
+            string[] zhBodies = new string[]
+            {
+                "• 无需安装 Mod，也不修改游戏本体文件，不会影响 Steam 成就。\r\n" +
+                "• 直接启动游戏并进入存档，顶部状态条会自动变绿显示已就绪。\r\n" +
+                "• 如同时使用 OniMoono，请确保启动器里的 Sandbox 选项设为关闭 (Off)。\r\n" +
+                "• 点击「设置」可切换简体中文 / English 界面，随时可再次打开本引导。",
+                "• 常用基础：一键解锁全部科技 [F5]、解锁选中前置路径 [F9]、1x–100x 倍速。\r\n" +
+                "• 技能与打印舱：全体技能点 +1 [F6]、全学满 [F7]、打印舱立刻就绪与重抽。\r\n" +
+                "• 游戏内浮窗：在桌面/无边框游戏上方悬浮快捷面板；Alt+~ 显隐，Alt+Z 展开，\r\n" +
+                "  Ctrl+Alt+~ 开启/关闭鼠标穿透，可自由拖动位置。",
+                "• 状态与效率：零压力上限、士气加成、士气需求上限、建造/挖掘工作提速。\r\n" +
+                "• 生存持续锁：可单独勾选不饿/满电、不困、不内急、不窒息、满血抗辐，\r\n" +
+                "  或一键立即补满全员。\r\n" +
+                "• 属性与特质编辑器：精确修改 12 维工作属性、正负面特质与打印舱预设模板。",
+                "• 目标格元素刷出 [F8]：自定义元素、质量与温度，支持收藏循环与单格/管道清理，\r\n" +
+                "  并且所有格级/管道操作均可一步撤销。\r\n" +
+                "• 间歇泉与火山编辑器：分析全部喷孔、修改产率/周期或直接替换种类与镜头定位。\r\n" +
+                "• 持久化快照：修改前自动备份 .sav.bak，可随时手动创建/恢复安全快照。",
+                "• 实用辅助页：研究队列、禁人力运送、高效补给、增强信息卡、气体/实时地图与\r\n" +
+                "  自动化信号只读覆盖层。\r\n" +
+                "• 殖民地诊断：统计杂物堆/生物/管道负载，支持同格无损合并杂物降卡顿。\r\n" +
+                "• 开局种子筛选：按 DLC、星球特质、喷孔 S-A-B-C 评级快速寻种并预览高清星图。"
+            };
+            string[] enBodies = new string[]
+            {
+                "• Works externally without installing mods or modifying game files — achievement safe.\r\n" +
+                "• Launch Oxygen Not Included and load any save; the top badge turns green automatically.\r\n" +
+                "• If using OniMoono, keep Sandbox turned Off in its launcher settings.\r\n" +
+                "• Switch between English & Simplified Chinese anytime inside Settings.",
+                "• Quick Basics: Unlock All Research [F5], Tech Prereqs [F9], custom 1x–100x speed.\r\n" +
+                "• Skills & Pod: +1 Skill Point [F6], Max All Skills [F7], instant pod & care reroll.\r\n" +
+                "• Mini Floating HUD: Alt+~ toggles HUD, Alt+Z expands quick drawer,\r\n" +
+                "  Ctrl+Alt+~ toggles click-through; drag top bar to reposition.",
+                "• Colony Buffs: Stress cap, Morale bonus, lower morale need, build/dig speed boost.\r\n" +
+                "• Vital Locks: Continuous toggles for Calories/Charge, Sleep, Bladder, Breath, HP/Rads,\r\n" +
+                "  plus one-click Heal All Now.\r\n" +
+                "• Deep Editor: Adjust all 12 Duplicant attributes, traits & Pod preset templates.",
+                "• Cell Element Spawner [F8]: Spawn gas/liquid/solid with custom mass & temp, favorite\r\n" +
+                "  cycle, vacuum/decontaminate conduits, with instant Undo.\r\n" +
+                "• Geyser/Volcano Editor: Analyze all, tune yields/cycles, replace type, focus camera.\r\n" +
+                "• Safe Snapshots: Auto-backups .sav.bak before first edit plus manual restore points.",
+                "• Utility Suite Tab: Research Queue, No Manual Delivery, Efficient Supply, Info Card,\r\n" +
+                "  Gas/Live Map & Automation Overlays.\r\n" +
+                "• Lag Diagnostics: Inspect heavy debris/critter/pipe load & merge same-cell debris.\r\n" +
+                "• Seed Finder: Multi-core search for traits, S/A/B/C geysers & HD asteroid maps."
+            };
+            int p = Math.Max(0, Math.Min(4, _guidePageIndex));
+            _firstRunGuide.Text = TrainerL10n.T("功能总览与使用引导", "Feature Overview & Guide");
+            if (_lblGuideTitle != null) _lblGuideTitle.Text = TrainerL10n.IsEnglish ? enTitles[p] : zhTitles[p];
+            if (_lblGuideBody != null) _lblGuideBody.Text = TrainerL10n.IsEnglish ? enBodies[p] : zhBodies[p];
+            if (_lblGuidePage != null) _lblGuidePage.Text = (p + 1) + " / 5";
+            if (_btnGuidePrev != null)
+            {
+                _btnGuidePrev.Text = TrainerL10n.T("< 上一页", "< Prev");
+                _btnGuidePrev.Enabled = (p > 0);
+            }
+            if (_btnGuideNext != null)
+            {
+                _btnGuideNext.Text = TrainerL10n.T("下一页 >", "Next >");
+                _btnGuideNext.Enabled = (p < 4);
+            }
+            if (_btnGuideOk != null)
+            {
+                _btnGuideOk.Text = TrainerL10n.T("知道了（不再提示）", "Got It (Don't Show)");
+            }
         }
 
         // ---------- 批A·A8：清空执行记录属不可逆操作，统一走 ConfirmDialog ----------
@@ -1138,13 +1320,31 @@ namespace ONITrainer
             });
         }
 
+        void OnGlobalLanguageChanged()
+        {
+            SetUi(() =>
+            {
+                RefreshHotkeyLabels();
+                UpdateOverlayButtonVisual();
+                RefreshFirstRunGuideText();
+                RefreshSaveHeader();
+                PollGameState();
+                if (_uiTip != null && _btnOverlayToggle != null)
+                {
+                    _uiTip.SetToolTip(_btnOverlayToggle, TrainerL10n.T(
+                        "开关游戏内高透明迷你浮窗（游戏内随时 Alt+~ 显隐 · Alt+Z 展开面板 · Ctrl+Alt+~ 穿透）",
+                        "Toggle mini HUD overlay (Alt+~ toggle · Alt+Z expand · Ctrl+Alt+~ click-through)"));
+                }
+            });
+        }
+
         void UpdateOverlayButtonVisual()
         {
             if (_btnOverlayToggle == null) return;
             bool on = TrainerSettings.OverlayEnabled;
             _btnOverlayToggle.BackColor = on ? C(ACC) : C(BTN);
             _btnOverlayToggle.ForeColor = on ? C(0x0E231C) : C(TXT);
-            _btnOverlayToggle.Text = on ? "浮窗✓" : "浮窗";
+            _btnOverlayToggle.Text = on ? TrainerL10n.T("浮窗✓", "HUD✓") : TrainerL10n.T("浮窗", "HUD");
         }
 
         void ToggleOverlayButton()
@@ -1226,7 +1426,7 @@ namespace ONITrainer
                     if (_featurePage != null)
                     {
                         int n = _featurePage.CloseAllFloatingToolWindows();
-                        Log(n > 0 ? ("[工坊] 已关闭 " + n + " 个工坊浮层") : "[工坊] 当前没有打开的工坊浮层");
+                        Log(n > 0 ? ("[实用] 已关闭 " + n + " 个辅助浮窗") : "[实用] 当前没有打开的辅助浮窗");
                     }
                 },
                 OpenImmigrantsReroll = () => OpenToolFromOverlay(OpenImmigrantsReroll),
@@ -1507,12 +1707,12 @@ namespace ONITrainer
             string s3 = (en && keys[3] > 0) ? ("  [" + TrainerSettings.FormatVkName(keys[3]) + "]") : "";
             string s4 = (en && keys[4] > 0) ? ("  [" + TrainerSettings.FormatVkName(keys[4]) + "]") : "";
             string s5 = (en && keys[5] > 0) ? ("  [" + TrainerSettings.FormatVkName(keys[5]) + "]") : "";
-            if (_btnTech != null) _btnTech.Text = "全部科技解锁" + s0;
-            if (_btnSkillAdd != null) _btnSkillAdd.Text = "全体技能点 +1" + s1;
-            if (_btnSkillAll != null) _btnSkillAll.Text = "全体技能学满" + s2;
-            if (_btnSpawn != null) _btnSpawn.Text = "写入目标格" + s3;
-            if (_btnTechPath != null) _btnTechPath.Text = "选中科技路径" + s4;
-            if (_btnDupe != null) _btnDupe.Text = "按名字指定技能点…" + s5;
+            if (_btnTech != null) _btnTech.Text = TrainerL10n.T("全部科技解锁", "Unlock All Research") + s0;
+            if (_btnSkillAdd != null) _btnSkillAdd.Text = TrainerL10n.T("全体技能点 +1", "All Dupes +1 Skill Pt") + s1;
+            if (_btnSkillAll != null) _btnSkillAll.Text = TrainerL10n.T("全体技能学满", "Max All Dupe Skills") + s2;
+            if (_btnSpawn != null) _btnSpawn.Text = TrainerL10n.T("写入目标格", "Spawn at Target Cell") + s3;
+            if (_btnTechPath != null) _btnTechPath.Text = TrainerL10n.T("选中科技路径", "Unlock Tech Prereqs") + s4;
+            if (_btnDupe != null) _btnDupe.Text = TrainerL10n.T("按名字指定技能点…", "Give Skill Points by Dupe...") + s5;
         }
 
         void Log(string s)
@@ -1523,20 +1723,20 @@ namespace ONITrainer
                 try { _log.BeginInvoke((Action)(() => Log(s))); } catch { }
                 return;
             }
-            // 批A·A2：纯 UI 展示层统一人话化；tooltip 与 trainer.log 的 [详情] 行保留原始串
             string stamp = "[" + DateTime.Now.ToString("HH:mm:ss") + "] ";
             string humanText = UiMessage.HumanizeLine(s);
-            string line = stamp + humanText;
+            string displayHuman = TrainerL10n.IsEnglish ? TrainerL10n.Translate(humanText) : humanText;
+            string line = stamp + displayHuman;
             AppendLogLine(line, LogColorFor(humanText));
 
             bool humanized = !string.Equals(humanText, s, StringComparison.Ordinal);
             if (humanized && _uiTip != null)
-                _uiTip.SetToolTip(_log, "最近一次错误的原始信息：\r\n" + UiMessage.Detail(s));
+                _uiTip.SetToolTip(_log, TrainerL10n.T("最近一次详细信息：\r\n", "Latest detail:\r\n") + UiMessage.Detail(s));
 
             try
             {
                 string logPath = Path.Combine(Bridge.RuntimeDir, "trainer.log");
-                File.AppendAllText(logPath, line + "\r\n");
+                File.AppendAllText(logPath, stamp + humanText + "\r\n");
                 if (humanized) File.AppendAllText(logPath, stamp + "[详情] " + UiMessage.Detail(s) + "\r\n");
             }
             catch { }
@@ -1546,7 +1746,7 @@ namespace ONITrainer
                  humanText.StartsWith("[未就绪]") || humanText.StartsWith("[取消]")))
             {
                 bool isErr = humanText.StartsWith("[失败]") || humanText.StartsWith("[未就绪]");
-                _overlayForm.ShowStatusToast(humanText, isErr);
+                _overlayForm.ShowStatusToast(displayHuman, isErr);
             }
         }
 
@@ -1662,7 +1862,7 @@ namespace ONITrainer
 
         void OpenSettings()
         {
-            using (SettingsForm f = new SettingsForm(RequestExitForUpdate))
+            using (SettingsForm f = new SettingsForm(RequestExitForUpdate, () => ShowFirstRunGuide(true, false)))
                 f.ShowDialog(this);
         }
 
@@ -1786,7 +1986,7 @@ namespace ONITrainer
                         if (warnedPid != gp.Pid)
                         {
                             warnedPid = gp.Pid;
-                            SetStatus(ConnPhase.Error, "● OniMoono 已开启沙盒，暂不支持连接", WARN, "OniMoono 运行在 AppContainer 沙盒中");
+                            SetStatus(ConnPhase.Error, "● OniMoono 已开启沙盒，暂不支持连接", WARN, "Sandbox enabled");
                             Log("[提示] 检测到 OniMoono 已启用沙盒模式（Sandbox）。请在 Moono 启动器中将 Sandbox 设为 Off（关闭）后重新启动游戏。");
                         }
                         _stopWatch.Wait(2500);
@@ -1861,7 +2061,7 @@ namespace ONITrainer
                         if (dllPath == null)
                         {
                             failedPid = _pid;
-                            SetStatus(ConnPhase.Error, "● 桥接组件异常", ERR, dllErr);
+                            SetStatus(ConnPhase.Error, "● 启动组件异常", ERR, dllErr);
                             Log("[失败] " + dllErr);
                             _stopWatch.Wait(2500);
                             continue;
@@ -1878,7 +2078,7 @@ namespace ONITrainer
                             {
                                 failedPid = _pid;
                                 SetStatus(ConnPhase.Error, "● 连接游戏失败", ERR, connErr);
-                                Log("[失败] " + (connErr ?? "桥接连接失败"));
+                                Log("[失败] " + (connErr ?? "连接游戏失败"));
                             }
                             _stopWatch.Wait(2500);
                             continue;
@@ -1892,8 +2092,8 @@ namespace ONITrainer
                                 if (connectRetries >= 3)
                                 {
                                     failedPid = _pid;
-                                    SetStatus(ConnPhase.Error, "● CoreCLR 桥接初始化失败", ERR, helpErr);
-                                    Log("[失败] " + (helpErr ?? "加载 CoreCLR 组件失败"));
+                                    SetStatus(ConnPhase.Error, "● 连接游戏失败", ERR, helpErr);
+                                    Log("[失败] " + (helpErr ?? "连接游戏失败"));
                                 }
                                 _stopWatch.Wait(2500);
                                 continue;
@@ -1905,7 +2105,7 @@ namespace ONITrainer
                         if (br.IsCoreClr)
                         {
                             SetStatus(ConnPhase.WaitingSave, "● 游戏已运行 (Moono)，等待进入存档…", WARN);
-                            Log("[状态] 检测到 OniMoono（.NET 10），等待进入存档…");
+                            Log("[状态] 已检测到游戏（OniMoono），等待进入存档…");
                         }
                         else
                         {
@@ -3458,6 +3658,8 @@ namespace ONITrainer
                 _overlayForm.Close();
             if (_settingsChangedHandler != null)
                 TrainerSettings.SettingsChanged -= _settingsChangedHandler;
+            if (_languageChangedHandler != null)
+                TrainerSettings.LanguageChanged -= _languageChangedHandler;
             for (int i = 1; i <= 12; i++)
                 UnregisterHotKey(Handle, i);
 

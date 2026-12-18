@@ -9055,7 +9055,7 @@ namespace ONIPreviewHelper
                             : (s_noManualSweeperOnly ? "命中列表且在清扫器范围内" : "命中禁止手搬列表");
                         AppendRingEvent(s_noManualEvents, string.Format(CultureInfo.InvariantCulture,
                             "{0}|{1}|{2}|{3},{4}|{5}|{6}|{7}",
-                            DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                            System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                             pid, bName, cx, cy,
                             string.IsNullOrEmpty(choreTypeId) ? "Fetch" : choreTypeId,
                             act, reason));
@@ -9311,7 +9311,7 @@ namespace ONIPreviewHelper
                             int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
                             AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
                                 "{0}|低库存提权|{1}|{2},{3}|余量 {4:0}% <= {5}%（+{6} 权重）",
-                                DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                                System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                                 ReadBuildingDisplayName(dest, pid), cx, cy, ratio * 100f, s_effLowPct, s_effPriorityBoost));
                         }
                     }
@@ -9393,7 +9393,7 @@ namespace ONIPreviewHelper
                         if (stId != 0) s_effMergeCooldownTick[stId] = nowTick;
                         AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
                             "{0}|合并重复搬运|{1}|-|取消 {2} 条冗余待领单，保留最大量",
-                            DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                            System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                             string.IsNullOrEmpty(bName) ? "设备" : bName,
                             canceledNow));
                     }

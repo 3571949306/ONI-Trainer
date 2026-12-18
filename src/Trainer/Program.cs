@@ -4,11 +4,11 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("ONI 修改器")]
-[assembly: AssemblyDescription("Oxygen Not Included 外部修改器（独立单文件版）")]
+[assembly: AssemblyTitle("ONI-Trainer")]
+[assembly: AssemblyDescription("Oxygen Not Included External Trainer (Standalone Portable)")]
 [assembly: AssemblyProduct("ONI-Trainer")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace ONITrainer
 {
@@ -23,8 +23,7 @@ namespace ONITrainer
             catch { try { SetProcessDPIAware(); } catch { } }
         }
 
-        // 统一 UI 线程异常兜底：界面上偶发异常（含可访问性/UIA 在列表刷新瞬间的越界查询）
-        // 不再弹出 .NET 崩溃对话框或直接退出，而是记录到 %APPDATA%\ONITrainer\ui-exception.log 并给出人话提示。
+        // 统一 UI 线程异常兜底：记录到 %APPDATA%\ONITrainer\ui-exception.log 并给出清晰提示，不崩溃退出。
         static void InstallUiExceptionGuard()
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -34,15 +33,19 @@ namespace ONITrainer
                 try
                 {
                     detail = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + e.Exception;
-                    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ONITrainer");
+                    string dir = TrainerSettings.AppDataDir;
                     Directory.CreateDirectory(dir);
                     File.AppendAllText(Path.Combine(dir, "ui-exception.log"), detail + "\r\n\r\n");
                 }
                 catch { }
                 try
                 {
-                    MessageBox.Show("界面出现了一次异常，已记录日志，修改器会继续运行。\r\n\r\n如果反复出现，请把 「设置 → 打开日志目录」里的 ui-exception.log 发给作者。",
-                        "ONI 修改器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(
+                        ONITrainer.Ui.TrainerL10n.T(
+                            "界面出现了一次异常，已记录日志，修改器会继续运行。\r\n\r\n如果反复出现，请在「设置 → 打开日志目录」查看 ui-exception.log。",
+                            "A minor UI error occurred and was logged. The trainer will continue running.\r\n\r\nIf this keeps happening, check ui-exception.log via Settings -> Open Logs."),
+                        ONITrainer.Ui.TrainerL10n.T("ONI 修改器", "ONI-Trainer"),
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 catch { }
             };

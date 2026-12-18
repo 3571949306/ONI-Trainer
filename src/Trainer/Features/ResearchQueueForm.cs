@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
+using ONITrainer.Ui;
 
 namespace ONITrainer.Features
 {
@@ -139,7 +140,7 @@ namespace ONITrainer.Features
 
         void LoadTechs()
         {
-            if (_bridge == null) { SetStatus("未连接桥接", true); return; }
+            if (_bridge == null) { SetStatus(TrainerL10n.T("未连接游戏", "Not connected"), true); return; }
             string err;
             List<TechEntry> list = _bridge.TechList(out err);
             if (list == null)
@@ -254,7 +255,7 @@ namespace ONITrainer.Features
         {
             if (_applying) return;
             if (_queue.Count == 0) { SetStatus("队列为空", true); return; }
-            if (_bridge == null) { SetStatus("未连接桥接", true); return; }
+            if (_bridge == null) { SetStatus(TrainerL10n.T("未连接游戏", "Not connected"), true); return; }
             _applying = true;
             _btnApply.Enabled = false;
             List<string> snapshot = new List<string>(_queue);

@@ -23,8 +23,7 @@ namespace ONITrainer.Features
         {
             get
             {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ONITrainer");
-                return Path.Combine(dir, "features.ini");
+                return Path.Combine(TrainerSettings.AppDataDir, "features.ini");
             }
         }
 

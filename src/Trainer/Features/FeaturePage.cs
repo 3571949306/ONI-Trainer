@@ -82,7 +82,7 @@ namespace ONITrainer.Features
             // ---------- 页头 ----------
             Label title = new Label
             {
-                Text = "工坊功能",
+                Text = "实用辅助",
                 ForeColor = C(TXT),
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 16F, FontStyle.Bold),
@@ -93,7 +93,7 @@ namespace ONITrainer.Features
 
             Label sub = new Label
             {
-                Text = "社区 Mod 行为规格自研实现 · 不装 Mod · 不引 Harmony · 进入存档后自动探测桥接能力",
+                Text = "进入存档后自动探测可用辅助功能 · 无需安装 Mod · 不修改游戏文件",
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 8.75F),
@@ -114,8 +114,8 @@ namespace ONITrainer.Features
             };
             canvas.Controls.Add(_badgeReady);
 
-            // ---------- 能力握手 ----------
-            UiCard gCaps = Card("桥接能力握手（CAPS）", 16, 72, 800, 84);
+            // ---------- 游戏连接状态 ----------
+            UiCard gCaps = Card("游戏连接状态", 16, 72, 800, 84);
             _lblCaps = new Label
             {
                 Text = "● 未连接（进入存档后自动探测）",
@@ -1099,17 +1099,18 @@ namespace ONITrainer.Features
             _caps = BridgeCapabilities.Parse(resp);
             if (string.IsNullOrEmpty(resp) || !resp.StartsWith("OK"))
             {
-                SetCapsText("● 能力探测失败：" + (string.IsNullOrEmpty(resp) ? "无响应" : resp), WARN);
+                SetCapsText(TrainerL10n.T("● 游戏连接暂未就绪", "● Game connection not ready"), WARN);
                 return;
             }
-            string text = string.Format(
-                "proto {0} · 主线程队列 {1} · 主线程钩子 {2} · Helper {3} · 存档 {4} · 桥接功能 {5}",
-                _caps.Proto, Yn(_caps.QueueReady), Yn(_caps.HookReady), Yn(_caps.HelperReady), Yn(_caps.InSave),
-                _caps.Features.Length == 0 ? "无" : string.Join(",", _caps.Features));
-            SetCapsText("● " + text, ACC);
+            string text;
+            if (_caps.InSave && _caps.HelperReady)
+                text = "● 游戏已连接 · 存档就绪 · 辅助功能可用";
+            else if (_caps.HelperReady)
+                text = "● 游戏已连接 · 等待进入存档";
+            else
+                text = "● 正在初始化游戏连接…";
+            SetCapsText(text, (_caps.InSave && _caps.HelperReady) ? ACC : WARN);
         }
-
-        static string Yn(bool v) { return v ? "是" : "否"; }
 
         void SetCapsText(string text, int rgb)
         {

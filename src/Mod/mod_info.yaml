@@ -1,0 +1,4 @@
+minimumSupportedBuild: 700000
+version: 2.3.0
+APIVersion: 2
+requiredDlcIds: []

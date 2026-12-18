@@ -30,6 +30,7 @@ namespace ONITrainer
         static int _overlayPosY = -1;
         static bool _autoCheckUpdate;
         static bool _firstRunDone;
+        static string _language = "zh";
         static string _lastSeedCoord = "";
         static int _parallelWorkers = -1; // -1 = auto, 0 = in-game single-thread, 1..12 = worker count
         static string _seedDbRepo = "3571949306/ONI-Seed-DB";
@@ -57,8 +58,9 @@ namespace ONITrainer
         public static int OverlayPosX { get { EnsureLoaded(); return _overlayPosX; } }
         public static int OverlayPosY { get { EnsureLoaded(); return _overlayPosY; } }
         public static bool AutoCheckUpdate { get { EnsureLoaded(); return _autoCheckUpdate; } }
-        // 批A·A1：首次启动向导是否已看过的标记；旧 settings.ini 无此字段时按 false（会弹一次向导）
         public static bool FirstRunDone { get { EnsureLoaded(); return _firstRunDone; } }
+        public static string Language { get { EnsureLoaded(); return _language; } }
+        public static bool IsEnglish { get { EnsureLoaded(); return string.Equals(_language, "en", StringComparison.OrdinalIgnoreCase); } }
         public static string LastSeedCoord { get { EnsureLoaded(); return _lastSeedCoord; } }
         public static int ParallelWorkers { get { EnsureLoaded(); return _parallelWorkers; } }
         public static string SeedDbRepo { get { EnsureLoaded(); return _seedDbRepo; } }
@@ -80,13 +82,24 @@ namespace ONITrainer
 
         public static event Action AdvancedModeChanged;
         public static event Action SettingsChanged;
+        public static event Action LanguageChanged;
+
+        public static string AppDataDir
+        {
+            get
+            {
+                string ov = Environment.GetEnvironmentVariable("ONI_TRAINER_CONFIG_DIR");
+                if (!string.IsNullOrEmpty(ov))
+                    return Path.Combine(ov.Trim(), "ONITrainer");
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ONITrainer");
+            }
+        }
 
         public static string SettingsPath
         {
             get
             {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ONITrainer");
-                return Path.Combine(dir, "settings.ini");
+                return Path.Combine(AppDataDir, "settings.ini");
             }
         }
 
@@ -112,8 +125,14 @@ namespace ONITrainer
                 try
                 {
                     string path = SettingsPath;
-                    if (!File.Exists(path)) return;
-                    string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+                    string loadPath = path;
+                    if (!File.Exists(loadPath) || new FileInfo(loadPath).Length == 0)
+                    {
+                        if (File.Exists(path + ".bak") && new FileInfo(path + ".bak").Length > 0) loadPath = path + ".bak";
+                        else if (File.Exists(path + ".tmp") && new FileInfo(path + ".tmp").Length > 0) loadPath = path + ".tmp";
+                    }
+                    if (!File.Exists(loadPath)) return;
+                    string[] lines = File.ReadAllLines(loadPath, Encoding.UTF8);
                     for (int i = 0; i < lines.Length; i++)
                     {
                         string raw = lines[i];
@@ -165,6 +184,8 @@ namespace ONITrainer
                             _autoCheckUpdate = ParseBool(v, false);
                         else if (string.Equals(k, "FirstRunDone", StringComparison.OrdinalIgnoreCase))
                             _firstRunDone = ParseBool(v, false);
+                        else if (string.Equals(k, "Language", StringComparison.OrdinalIgnoreCase))
+                            _language = string.Equals(v, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "zh";
                         else if (string.Equals(k, "LastSeedCoord", StringComparison.OrdinalIgnoreCase))
                             _lastSeedCoord = v ?? "";
                         else if (string.Equals(k, "ParallelWorkers", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
@@ -207,6 +228,7 @@ namespace ONITrainer
             _overlayPosY = -1;
             _autoCheckUpdate = false;
             _firstRunDone = false;
+            _language = "zh";
             _lastSeedCoord = "";
             _parallelWorkers = -1;
             _seedDbRepo = "3571949306/ONI-Seed-DB";
@@ -371,7 +393,6 @@ namespace ONITrainer
             RaiseEvent(SettingsChanged);
         }
 
-        // 批A·A1：关闭首次启动向导时写 FirstRunDone=1（旧配置缺字段时默认 false -> 首启仍会显示向导）
         public static void SetFirstRunDone(bool done)
         {
             lock (_lock)
@@ -380,6 +401,24 @@ namespace ONITrainer
                 if (_firstRunDone == done) return;
                 _firstRunDone = done;
                 SaveInternal();
+            }
+        }
+
+        public static void SetLanguage(string lang)
+        {
+            string norm = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "zh";
+            bool changed;
+            lock (_lock)
+            {
+                EnsureLoaded();
+                changed = !string.Equals(_language, norm, StringComparison.OrdinalIgnoreCase);
+                _language = norm;
+                if (changed) SaveInternal();
+            }
+            if (changed)
+            {
+                RaiseEvent(LanguageChanged);
+                RaiseEvent(SettingsChanged);
             }
         }
 
@@ -473,6 +512,7 @@ namespace ONITrainer
                 sb.AppendLine("OverlayPosY=" + _overlayPosY);
                 sb.AppendLine("AutoCheckUpdate=" + (_autoCheckUpdate ? "1" : "0"));
                 sb.AppendLine("FirstRunDone=" + (_firstRunDone ? "1" : "0"));
+                sb.AppendLine("Language=" + (_language ?? "zh"));
                 sb.AppendLine("LastSeedCoord=" + (_lastSeedCoord ?? ""));
                 sb.AppendLine("ParallelWorkers=" + _parallelWorkers);
                 sb.AppendLine("SeedDbRepo=" + (_seedDbRepo ?? "3571949306/ONI-Seed-DB"));
@@ -480,14 +520,35 @@ namespace ONITrainer
                 sb.AppendLine("SeedDbMirror=" + (_seedDbMirror ?? ""));
                 sb.AppendLine("SeedDbAutoPull=" + (_seedDbAutoPull ? "1" : "0"));
                 sb.AppendLine("SeedDbGitHubToken=" + (_seedDbGitHubToken ?? ""));
-                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
+                string tmp = path + ".tmp";
+                string bak = path + ".bak";
+                using (FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                {
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+                if (File.Exists(path))
+                {
+                    try { File.Replace(tmp, path, bak, true); }
+                    catch
+                    {
+                        File.Copy(tmp, path, true);
+                        try { File.Delete(tmp); } catch { }
+                    }
+                }
+                else
+                {
+                    File.Move(tmp, path);
+                }
+                try { if (File.Exists(bak)) File.Delete(bak); } catch { }
             }
             catch { }
         }
 
         public static string FormatVkName(int vk)
         {
-            if (vk <= 0) return "禁用";
+            if (vk <= 0) return ONITrainer.Ui.TrainerL10n.T("禁用", "Off");
             if (vk >= 0x70 && vk <= 0x87) return "F" + (vk - 0x6F);
             if (vk >= 'A' && vk <= 'Z') return ((char)vk).ToString();
             if (vk >= '0' && vk <= '9') return ((char)vk).ToString();

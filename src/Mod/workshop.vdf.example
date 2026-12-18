@@ -1,0 +1,11 @@
+"workshopitem"
+{
+	"appid"		"457140"
+	"publishedfileid"		"0"
+	"contentfolder"		"c:\\Users\\ttc\\Desktop\\ONI-Trainer\\dist\\mod\\ONITrainer"
+	"previewfile"		"c:\\Users\\ttc\\Desktop\\ONI-Trainer\\dist\\mod\\ONITrainer\\preview.png"
+	"visibility"		"2"
+	"title"		"ONI-Trainer (缺氧修改器 Mod版)"
+	"description"		"与独立修改器共享核心的游戏内全功能修改器，同时兼容原版 Mono 与 OniMoono。"
+	"changenote"		"v2.2.0: 初始 Steam 创意工坊完全体发布（原版 Mono & OniMoono 双兼容）"
+}

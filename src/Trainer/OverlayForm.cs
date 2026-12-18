@@ -106,6 +106,7 @@ namespace ONITrainer
         bool _initialPositioned;
         bool _menuOpen;
         bool _closing;
+        Action _langHandler;
         int _leaveTicks;
         DateTime _toastUntilUtc = DateTime.MinValue;
         bool _toastErr;
@@ -133,6 +134,9 @@ namespace ONITrainer
 
             BuildUI();
             DpiHelper.ScaleLayout(this);
+            TrainerL10n.AttachMenuStrip(_ctxMenu);
+            _langHandler = OnLanguageChanged;
+            TrainerSettings.LanguageChanged += _langHandler;
 
             float scale = DpiHelper.GetDpiScale(this);
             _capsuleRadius = Math.Max(8, (int)Math.Round(11 * scale));
@@ -671,9 +675,9 @@ namespace ONITrainer
             int hover = Math.Max(clamped, TrainerSettings.OverlayHoverOpacity);
             TrainerSettings.SetOverlayAppearance(clamped, hover,
                 TrainerSettings.OverlayAutoFade, TrainerSettings.OverlayAutoCollapse, TrainerSettings.OverlayHideOutsideGame);
-            if (_btnAlpha != null) _btnAlpha.Text = "透" + clamped + "%";
+            if (_btnAlpha != null) _btnAlpha.Text = TrainerL10n.T("透", "Op") + clamped + "%";
             Opacity = clamped / 100.0;
-            ShowStatusToast("待机透明度已设为 " + clamped + "%", false);
+            ShowStatusToast(TrainerL10n.F("待机透明度已设为 {0}%", "Idle opacity set to {0}%", clamped), false);
         }
 
         void RunAction(Action action, bool allowAutoCollapse = true)
@@ -733,9 +737,11 @@ namespace ONITrainer
                 _btnClickThrough.Active = enabled;
                 _btnClickThrough.ActiveForeColor = enabled ? C(WARN) : C(ACC);
                 _btnClickThrough.ActiveBorderColor = enabled ? C(WARN) : C(ACC);
-                _btnClickThrough.Text = enabled ? "已穿透" : "穿透";
+                _btnClickThrough.Text = enabled ? TrainerL10n.T("已穿透", "Pass✓") : TrainerL10n.T("穿透", "Pass");
             }
-            ShowStatusToast(enabled ? "已开启鼠标穿透（Ctrl+Alt+~ 关闭）" : "已关闭鼠标穿透", false);
+            ShowStatusToast(enabled
+                ? TrainerL10n.T("已开启鼠标穿透（Ctrl+Alt+~ 关闭）", "Click-through ON (Ctrl+Alt+~ to exit)")
+                : TrainerL10n.T("已关闭鼠标穿透", "Click-through OFF"), false);
         }
 
         public void ShowNoActivate()
@@ -780,9 +786,25 @@ namespace ONITrainer
         {
             if (_closing || IsDisposed) return;
             if (_btnAlpha != null)
-                _btnAlpha.Text = "透" + TrainerSettings.OverlayIdleOpacity + "%";
+                _btnAlpha.Text = TrainerL10n.T("透", "Op") + TrainerSettings.OverlayIdleOpacity + "%";
             if (!IsHovering())
                 Opacity = TrainerSettings.OverlayIdleOpacity / 100.0;
+        }
+
+        void OnLanguageChanged()
+        {
+            if (_closing || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke((Action)(delegate
+                {
+                    if (_closing || IsDisposed) return;
+                    if (_ctxMenu != null) TrainerL10n.AttachMenuStrip(_ctxMenu);
+                    ReloadAppearanceFromSettings();
+                    RefreshState();
+                }));
+            }
+            catch { }
         }
 
         void UpdateToastLabel()
@@ -795,7 +817,9 @@ namespace ONITrainer
             }
             else
             {
-                _lblToast.Text = "Alt+~ 显隐 · 滚轮调透明度 · Ctrl+Alt+~ 穿透";
+                _lblToast.Text = TrainerL10n.T(
+                    "Alt+~ 显隐 · 滚轮调透明度 · Ctrl+Alt+~ 穿透",
+                    "Alt+~ Toggle · Wheel Opacity · Ctrl+Alt+~ Pass");
                 _lblToast.ForeColor = C(SUB);
             }
         }
@@ -865,16 +889,16 @@ namespace ONITrainer
 
                 if (_lblCapsule != null)
                 {
-                    _lblCapsule.Text = ready ? ("ONI " + spd + "x") : ("ONI · " + (st.Contains("存档") ? "待档" : "待机"));
+                    _lblCapsule.Text = ready ? ("ONI " + spd + "x") : ("ONI · " + (st.Contains("存档") ? TrainerL10n.T("待档", "Save") : TrainerL10n.T("待机", "Idle")));
                     _lblCapsule.ForeColor = ready ? C(TXT) : C(SUB);
                 }
                 if (_lblExpTitle != null)
                 {
-                    _lblExpTitle.Text = ready ? ("ONI · " + spd + "x") : ("ONI · " + st);
+                    _lblExpTitle.Text = ready ? ("ONI · " + spd + "x") : ("ONI · " + TrainerL10n.Translate(st));
                     _lblExpTitle.ForeColor = ready ? C(ACC) : C(SUB);
                 }
                 if (_btnAlpha != null)
-                    _btnAlpha.Text = "透" + TrainerSettings.OverlayIdleOpacity + "%";
+                    _btnAlpha.Text = TrainerL10n.T("透", "Op") + TrainerSettings.OverlayIdleOpacity + "%";
 
                 if (_expanded)
                 {
@@ -897,7 +921,7 @@ namespace ONITrainer
                     if (_btnPrintLock != null) _btnPrintLock.Active = ready && _ctx.GetPrintPodLock != null && _ctx.GetPrintPodLock();
 
                     // Tab 2
-                    string elem = _ctx.GetCurrentElement != null ? _ctx.GetCurrentElement() : "未选";
+                    string elem = _ctx.GetCurrentElement != null ? _ctx.GetCurrentElement() : TrainerL10n.T("未选", "None");
                     if (_btnElement != null) _btnElement.Text = "F8: " + elem + " ↻";
 
                     // Tab 3
@@ -989,6 +1013,7 @@ namespace ONITrainer
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             _closing = true;
+            if (_langHandler != null) TrainerSettings.LanguageChanged -= _langHandler;
             try { _refreshTimer.Stop(); _refreshTimer.Dispose(); } catch { }
             try { _fadeTimer.Stop(); _fadeTimer.Dispose(); } catch { }
             try { if (_topGuard != null) _topGuard.Dispose(); } catch { }

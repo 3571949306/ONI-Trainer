@@ -1,0 +1,1005 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using UnityEngine;
+
+namespace ONITrainerMod
+{
+    public enum ModGasViewMode
+    {
+        ByElement = 0,
+        ByPressure = 1,
+        ByTemperature = 2,
+        ByOxygen = 3
+    }
+
+    public enum ModMapViewMode
+    {
+        ElementColor = 0,
+        Temperature = 1,
+        RevealFog = 2
+    }
+
+    public enum ModPreviewViewMode
+    {
+        ElementColor = 0,
+        ZoneBiome = 1,
+        Temperature = 2
+    }
+
+    public sealed class ModInfoCardData
+    {
+        public int WorldId;
+        public int CellX, CellY;
+        public string WorldName = "";
+        public string ElementName = "";
+        public int ElementState;
+        public float MassKg;
+        public float TempC;
+        public string GermName = "";
+        public int GermCount;
+        public int Lux;
+        public float Rads;
+        public string BuildingName = "";
+        public string BuildingId = "";
+        public string BuildingOp = "";
+        public string BuildingPower = "";
+        public string[] StorageItems = new string[0];
+        public string LogicInfo = "";
+        public string[] Entities = new string[0];
+        public string RoomName = "";
+        public int RoomCells;
+
+        public static ModInfoCardData Parse(string resp)
+        {
+            if (string.IsNullOrEmpty(resp)) return null;
+            string body = resp.StartsWith("OK ", StringComparison.Ordinal) ? resp.Substring(3) : resp;
+            if (!body.StartsWith("infocard|", StringComparison.Ordinal)) return null;
+            string[] cols = body.Split('|');
+            if (cols.Length < 19) return null;
+
+            ModInfoCardData d = new ModInfoCardData();
+            int.TryParse(cols[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.WorldId);
+            string[] xy = cols[2].Split(',');
+            if (xy.Length >= 2)
+            {
+                int.TryParse(xy[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.CellX);
+                int.TryParse(xy[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.CellY);
+            }
+            d.WorldName = cols[3];
+            d.ElementName = cols[4];
+            int.TryParse(cols[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.ElementState);
+            float.TryParse(cols[6], NumberStyles.Float, CultureInfo.InvariantCulture, out d.MassKg);
+            float.TryParse(cols[7], NumberStyles.Float, CultureInfo.InvariantCulture, out d.TempC);
+            d.GermName = cols[8];
+            int.TryParse(cols[9], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.GermCount);
+            int.TryParse(cols[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.Lux);
+            float.TryParse(cols[11], NumberStyles.Float, CultureInfo.InvariantCulture, out d.Rads);
+            d.BuildingName = cols[12];
+            d.BuildingId = cols[13];
+            d.BuildingOp = cols[14];
+            d.BuildingPower = cols[15];
+            d.StorageItems = string.IsNullOrEmpty(cols[16]) ? new string[0] : cols[16].Split(new char[] { '^' }, StringSplitOptions.RemoveEmptyEntries);
+            d.LogicInfo = cols[17];
+            d.Entities = string.IsNullOrEmpty(cols[18]) ? new string[0] : cols[18].Split(new char[] { '^' }, StringSplitOptions.RemoveEmptyEntries);
+            if (cols.Length > 19) d.RoomName = cols[19];
+            if (cols.Length > 20) int.TryParse(cols[20], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.RoomCells);
+            return d;
+        }
+    }
+
+    public sealed class ModOverlayWorldSummary
+    {
+        public int Id;
+        public string Name = "";
+        public int Width;
+        public int Height;
+    }
+
+    public sealed class ModOverlayElementEntry
+    {
+        public string Id = "";
+        public string Name = "";
+        public byte State;
+        public byte R, G, B;
+    }
+
+    public sealed class ModGasTotalEntry
+    {
+        public ushort ElemIdx;
+        public string ElemId = "";
+        public string ElemName = "";
+        public float TotalKg;
+        public byte R, G, B;
+        public bool IsLiquid;
+    }
+
+    public sealed class ModGasSnapshot
+    {
+        public int WorldId;
+        public string WorldName = "";
+        public int OffX, OffY, WorldW, WorldH;
+        public int Step, SampleW, SampleH;
+        public readonly List<ModOverlayWorldSummary> Worlds = new List<ModOverlayWorldSummary>();
+        public readonly List<ModOverlayElementEntry> Palette = new List<ModOverlayElementEntry>();
+        public byte[] Kind = new byte[0];
+        public ushort[] ElemIdx = new ushort[0];
+        public float[] Mass = new float[0];
+        public float[] TempC = new float[0];
+        public readonly List<ModGasTotalEntry> Totals = new List<ModGasTotalEntry>();
+        public readonly List<ModGasTotalEntry> LiquidTotals = new List<ModGasTotalEntry>();
+        readonly HashSet<ushort> _oxygenSet = new HashSet<ushort>();
+
+        public bool IsOxygen(ushort idx) { return _oxygenSet.Contains(idx); }
+
+        public static ModGasSnapshot Read(string path)
+        {
+            byte[] raw = File.ReadAllBytes(path);
+            using (MemoryStream ms = new MemoryStream(raw))
+            using (BinaryReader br = new BinaryReader(ms, Encoding.UTF8))
+            {
+                byte[] magic = br.ReadBytes(4);
+                if (magic.Length != 4 || magic[0] != 'O' || magic[1] != 'N' || magic[2] != 'I' || magic[3] != 'G') return null;
+                int ver = br.ReadInt32();
+                if (ver != 1 && ver != 2) return null;
+
+                ModGasSnapshot s = new ModGasSnapshot
+                {
+                    WorldId = br.ReadInt32(),
+                    WorldName = br.ReadString(),
+                    OffX = br.ReadInt32(),
+                    OffY = br.ReadInt32(),
+                    WorldW = br.ReadInt32(),
+                    WorldH = br.ReadInt32(),
+                    Step = br.ReadInt32(),
+                    SampleW = br.ReadInt32(),
+                    SampleH = br.ReadInt32()
+                };
+                int wc = br.ReadInt32();
+                for (int i = 0; i < wc; i++)
+                    s.Worlds.Add(new ModOverlayWorldSummary { Id = br.ReadInt32(), Name = br.ReadString(), Width = br.ReadInt32(), Height = br.ReadInt32() });
+                int pc = br.ReadInt32();
+                for (int i = 0; i < pc; i++)
+                {
+                    ModOverlayElementEntry pe = new ModOverlayElementEntry
+                    {
+                        Id = br.ReadString(),
+                        Name = br.ReadString(),
+                        State = br.ReadByte(),
+                        R = br.ReadByte(),
+                        G = br.ReadByte(),
+                        B = br.ReadByte()
+                    };
+                    if (string.Equals(pe.Id, "Oxygen", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(pe.Id, "ContaminatedOxygen", StringComparison.OrdinalIgnoreCase))
+                        s._oxygenSet.Add((ushort)i);
+                    s.Palette.Add(pe);
+                }
+                int n = s.SampleW * s.SampleH;
+                s.Kind = new byte[n];
+                s.ElemIdx = new ushort[n];
+                s.Mass = new float[n];
+                s.TempC = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    s.Kind[i] = br.ReadByte();
+                    s.ElemIdx[i] = br.ReadUInt16();
+                    s.Mass[i] = br.ReadSingle();
+                    s.TempC[i] = br.ReadSingle();
+                }
+                int tc = br.ReadInt32();
+                for (int i = 0; i < tc; i++)
+                {
+                    ushort ei = br.ReadUInt16();
+                    float kg = br.ReadSingle();
+                    s.Totals.Add(MakeTotal(s, ei, kg, false));
+                }
+                s.Totals.Sort((a, b) => b.TotalKg.CompareTo(a.TotalKg));
+                if (ver >= 2)
+                {
+                    int lc = br.ReadInt32();
+                    for (int i = 0; i < lc; i++)
+                    {
+                        ushort ei = br.ReadUInt16();
+                        float kg = br.ReadSingle();
+                        s.LiquidTotals.Add(MakeTotal(s, ei, kg, true));
+                    }
+                    s.LiquidTotals.Sort((a, b) => b.TotalKg.CompareTo(a.TotalKg));
+                }
+                return s;
+            }
+        }
+
+        static ModGasTotalEntry MakeTotal(ModGasSnapshot s, ushort ei, float kg, bool liquid)
+        {
+            ModOverlayElementEntry pe = ei < s.Palette.Count ? s.Palette[ei] : null;
+            return new ModGasTotalEntry
+            {
+                ElemIdx = ei,
+                ElemId = pe != null ? pe.Id : ("E" + ei),
+                ElemName = pe != null ? pe.Name : ((liquid ? ModL10n.T("液体#", "Liquid#") : ModL10n.T("气体#", "Gas#")) + ei),
+                TotalKg = kg,
+                R = pe != null ? pe.R : (byte)140,
+                G = pe != null ? pe.G : (byte)200,
+                B = pe != null ? pe.B : (byte)255,
+                IsLiquid = liquid
+            };
+        }
+
+        public void RenderToTexture(ModGasViewMode mode, string filterElemId, ref Texture2D tex)
+        {
+            if (SampleW <= 0 || SampleH <= 0) return;
+            tex = ModTextureHelper.EnsureTexture(tex, SampleW, SampleH);
+            Color32[] px = new Color32[SampleW * SampleH];
+            bool hasFilter = !string.IsNullOrEmpty(filterElemId);
+            bool filterGasOnly = hasFilter && mode == ModGasViewMode.ByElement;
+
+            // ONIG stores bottom-to-top rows (sy=0 is bottom); Texture2D.SetPixels32 expects bottom-to-top!
+            for (int i = 0; i < px.Length; i++)
+            {
+                byte k = Kind[i];
+                if (k == 0) px[i] = new Color32(6, 7, 9, 255);
+                else if (k == 1) px[i] = new Color32(27, 32, 48, 255);
+                else
+                {
+                    ushort ei = ElemIdx[i];
+                    ModOverlayElementEntry pal = ei < Palette.Count ? Palette[ei] : null;
+                    bool isGas = k == 2;
+                    bool isLiq = k == 4;
+                    bool isSol = k == 3;
+                    if (hasFilter && (pal == null || !string.Equals(pal.Id, filterElemId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        px[i] = (filterGasOnly || isGas) ? new Color32(26, 30, 40, 255) : ScaledPal(pal, isLiq ? 0.55f : 0.35f, isLiq);
+                    }
+                    else if (isGas && mode == ModGasViewMode.ByPressure) px[i] = ModOverlayScales.EvalColor32(ModOverlayScales.Pressure, Mass[i]);
+                    else if (isGas && mode == ModGasViewMode.ByTemperature) px[i] = ModOverlayScales.EvalColor32(ModOverlayScales.Temperature, TempC[i]);
+                    else if (isGas && mode == ModGasViewMode.ByOxygen) px[i] = IsOxygen(ei) ? ModOverlayScales.EvalColor32(ModOverlayScales.Oxygen, Mass[i]) : new Color32(26, 30, 40, 255);
+                    else if (isLiq) px[i] = ScaledPal(pal, 1f, true);
+                    else if (isSol) px[i] = ScaledPal(pal, 0.42f, false);
+                    else
+                    {
+                        byte r = pal != null ? pal.R : (byte)130;
+                        byte g = pal != null ? pal.G : (byte)200;
+                        byte b = pal != null ? pal.B : (byte)255;
+                        float boost = Math.Max(0.45f, Math.Min(1.25f, 0.45f + Mass[i] / 2.2f));
+                        px[i] = new Color32(ClampByte(r * boost), ClampByte(g * boost), ClampByte(b * boost), 255);
+                    }
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+        }
+
+        static Color32 ScaledPal(ModOverlayElementEntry pal, float gain, bool liq)
+        {
+            byte r = pal != null ? pal.R : (byte)(liq ? 60 : 70);
+            byte g = pal != null ? pal.G : (byte)(liq ? 110 : 74);
+            byte b = pal != null ? pal.B : (byte)(liq ? 190 : 86);
+            return new Color32(ClampByte(r * gain), ClampByte(g * gain), ClampByte(b * gain), 255);
+        }
+
+        static byte ClampByte(float v) { return (byte)(v <= 0f ? 0 : (v >= 255f ? 255 : (int)v)); }
+    }
+
+    public sealed class ModMapMarker
+    {
+        public string Name = "";
+        public int X, Y;
+        public bool IsBionic;
+    }
+
+    public sealed class ModMapSnapshot
+    {
+        public int WorldId;
+        public string WorldName = "";
+        public int OffX, OffY, WorldW, WorldH;
+        public int Step, SampleW, SampleH, BuildingCount;
+        public readonly List<ModOverlayWorldSummary> Worlds = new List<ModOverlayWorldSummary>();
+        public readonly List<ModOverlayElementEntry> Palette = new List<ModOverlayElementEntry>();
+        public byte[] Revealed = new byte[0];
+        public byte[] State = new byte[0];
+        public byte[] R = new byte[0];
+        public byte[] G = new byte[0];
+        public byte[] B = new byte[0];
+        public float[] TempC = new float[0];
+        public ushort[] ElemIdx = new ushort[0];
+        public float[] Mass = new float[0];
+        public readonly List<ModMapMarker> Geysers = new List<ModMapMarker>();
+        public readonly List<ModMapMarker> Dupes = new List<ModMapMarker>();
+
+        public static ModMapSnapshot Read(string path)
+        {
+            byte[] raw = File.ReadAllBytes(path);
+            using (MemoryStream ms = new MemoryStream(raw))
+            using (BinaryReader br = new BinaryReader(ms, Encoding.UTF8))
+            {
+                byte[] magic = br.ReadBytes(4);
+                if (magic.Length != 4 || magic[0] != 'O' || magic[1] != 'N' || magic[2] != 'I' || magic[3] != 'M') return null;
+                int ver = br.ReadInt32();
+                if (ver != 1 && ver != 2) return null;
+
+                ModMapSnapshot s = new ModMapSnapshot
+                {
+                    WorldId = br.ReadInt32(),
+                    WorldName = br.ReadString(),
+                    OffX = br.ReadInt32(),
+                    OffY = br.ReadInt32(),
+                    WorldW = br.ReadInt32(),
+                    WorldH = br.ReadInt32(),
+                    Step = br.ReadInt32(),
+                    SampleW = br.ReadInt32(),
+                    SampleH = br.ReadInt32(),
+                    BuildingCount = br.ReadInt32()
+                };
+                int wc = br.ReadInt32();
+                for (int i = 0; i < wc; i++)
+                    s.Worlds.Add(new ModOverlayWorldSummary { Id = br.ReadInt32(), Name = br.ReadString(), Width = br.ReadInt32(), Height = br.ReadInt32() });
+                if (ver >= 2)
+                {
+                    int pc = br.ReadInt32();
+                    for (int i = 0; i < pc; i++)
+                        s.Palette.Add(new ModOverlayElementEntry { Id = br.ReadString(), Name = br.ReadString(), State = br.ReadByte(), R = br.ReadByte(), G = br.ReadByte(), B = br.ReadByte() });
+                }
+                int n = s.SampleW * s.SampleH;
+                s.Revealed = new byte[n];
+                s.State = new byte[n];
+                s.R = new byte[n];
+                s.G = new byte[n];
+                s.B = new byte[n];
+                s.TempC = new float[n];
+                bool hasElem = false;
+                if (ver >= 2)
+                {
+                    hasElem = br.ReadByte() != 0;
+                    if (hasElem) { s.ElemIdx = new ushort[n]; s.Mass = new float[n]; }
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    s.Revealed[i] = br.ReadByte();
+                    s.State[i] = br.ReadByte();
+                    s.R[i] = br.ReadByte();
+                    s.G[i] = br.ReadByte();
+                    s.B[i] = br.ReadByte();
+                    s.TempC[i] = br.ReadSingle();
+                    if (hasElem) { s.ElemIdx[i] = br.ReadUInt16(); s.Mass[i] = br.ReadSingle(); }
+                }
+                int gc = br.ReadInt32();
+                for (int i = 0; i < gc; i++)
+                {
+                    br.ReadInt32();
+                    s.Geysers.Add(new ModMapMarker { Name = br.ReadString(), X = br.ReadInt32(), Y = br.ReadInt32() });
+                }
+                int dc = br.ReadInt32();
+                for (int i = 0; i < dc; i++)
+                {
+                    s.Dupes.Add(new ModMapMarker { Name = br.ReadString(), IsBionic = br.ReadByte() != 0, X = br.ReadInt32(), Y = br.ReadInt32() });
+                }
+                return s;
+            }
+        }
+
+        public void RenderToTexture(ModMapViewMode mode, bool showDupes, bool showGeysers, ref Texture2D tex)
+        {
+            if (SampleW <= 0 || SampleH <= 0) return;
+            tex = ModTextureHelper.EnsureTexture(tex, SampleW, SampleH);
+            Color32[] px = new Color32[SampleW * SampleH];
+            for (int i = 0; i < px.Length; i++)
+            {
+                bool vis = Revealed[i] != 0;
+                if (!vis && mode != ModMapViewMode.RevealFog) px[i] = new Color32(12, 14, 20, 255);
+                else if (mode == ModMapViewMode.Temperature) px[i] = State[i] == 0 ? new Color32(20, 24, 32, 255) : ModOverlayScales.EvalColor32(ModOverlayScales.Temperature, TempC[i]);
+                else
+                {
+                    int r = R[i], g = G[i], b = B[i];
+                    if (State[i] == 0) { r = 18; g = 21; b = 29; }
+                    else if (!vis) { r = (r * 7) / 10; g = (g * 7) / 10; b = Math.Min(255, (b * 8) / 10 + 18); }
+                    px[i] = new Color32((byte)r, (byte)g, (byte)b, 255);
+                }
+            }
+            int step = Math.Max(1, Step);
+            if (showGeysers)
+            {
+                Color32 cG = new Color32(242, 196, 91, 255);
+                for (int i = 0; i < Geysers.Count; i++)
+                    ModTextureHelper.PlotMarker(px, SampleW, SampleH, Geysers[i].X / step, Geysers[i].Y / step, 2, cG, new Color32(0, 0, 0, 255));
+            }
+            if (showDupes)
+            {
+                Color32 cNorm = new Color32(54, 214, 164, 255);
+                Color32 cBio = new Color32(95, 190, 255, 255);
+                for (int i = 0; i < Dupes.Count; i++)
+                    ModTextureHelper.PlotMarker(px, SampleW, SampleH, Dupes[i].X / step, Dupes[i].Y / step, 1, Dupes[i].IsBionic ? cBio : cNorm, new Color32(0, 0, 0, 255));
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+        }
+    }
+
+    public sealed class ModAutoPoint
+    {
+        public int X, Y;
+        public bool IsRibbon;
+        public int Value;
+        public string Name = "";
+    }
+
+    public sealed class ModAutoNet
+    {
+        public int NetId;
+        public int OutputValue;
+        public int BitsUsed;
+        public bool Overloaded;
+        public int WireCount;
+        public string AnomalyCode = "";
+        public string AnomalyText = "";
+        public readonly List<ModAutoPoint> Wires = new List<ModAutoPoint>();
+        public readonly List<ModAutoPoint> Senders = new List<ModAutoPoint>();
+        public readonly List<ModAutoPoint> Receivers = new List<ModAutoPoint>();
+    }
+
+    public sealed class ModAutoSnapshot
+    {
+        public int WorldId;
+        public string WorldName = "";
+        public int OffX, OffY, WorldW, WorldH;
+        public readonly List<ModOverlayWorldSummary> Worlds = new List<ModOverlayWorldSummary>();
+        public readonly List<ModAutoNet> Networks = new List<ModAutoNet>();
+
+        public static ModAutoSnapshot Read(string path)
+        {
+            byte[] raw = File.ReadAllBytes(path);
+            using (MemoryStream ms = new MemoryStream(raw))
+            using (BinaryReader br = new BinaryReader(ms, Encoding.UTF8))
+            {
+                byte[] magic = br.ReadBytes(4);
+                if (magic.Length != 4 || magic[0] != 'O' || magic[1] != 'N' || magic[2] != 'I' || magic[3] != 'A') return null;
+                if (br.ReadInt32() != 1) return null;
+
+                ModAutoSnapshot s = new ModAutoSnapshot
+                {
+                    WorldId = br.ReadInt32(),
+                    WorldName = br.ReadString(),
+                    OffX = br.ReadInt32(),
+                    OffY = br.ReadInt32(),
+                    WorldW = br.ReadInt32(),
+                    WorldH = br.ReadInt32()
+                };
+                int wc = br.ReadInt32();
+                for (int i = 0; i < wc; i++)
+                    s.Worlds.Add(new ModOverlayWorldSummary { Id = br.ReadInt32(), Name = br.ReadString(), Width = br.ReadInt32(), Height = br.ReadInt32() });
+                int nc = br.ReadInt32();
+                for (int i = 0; i < nc; i++)
+                {
+                    ModAutoNet n = new ModAutoNet
+                    {
+                        NetId = br.ReadInt32(),
+                        OutputValue = br.ReadInt32(),
+                        BitsUsed = br.ReadInt32(),
+                        Overloaded = br.ReadByte() != 0,
+                        WireCount = br.ReadInt32()
+                    };
+                    int wCnt = br.ReadInt32();
+                    for (int k = 0; k < wCnt; k++) n.Wires.Add(new ModAutoPoint { X = br.ReadInt32(), Y = br.ReadInt32(), IsRibbon = br.ReadByte() != 0 });
+                    int sCnt = br.ReadInt32();
+                    for (int k = 0; k < sCnt; k++) n.Senders.Add(new ModAutoPoint { X = br.ReadInt32(), Y = br.ReadInt32(), Value = br.ReadInt32(), Name = br.ReadString() });
+                    int rCnt = br.ReadInt32();
+                    for (int k = 0; k < rCnt; k++) n.Receivers.Add(new ModAutoPoint { X = br.ReadInt32(), Y = br.ReadInt32(), Name = br.ReadString() });
+
+                    if (n.Overloaded) { n.AnomalyCode = "OVERLOADED"; n.AnomalyText = ModL10n.T("信号线过载", "Overloaded"); }
+                    else if (n.Senders.Count == 0 && n.Receivers.Count > 0) { n.AnomalyCode = "NO_SENDER"; n.AnomalyText = ModL10n.T("缺信号输入源", "No Sender"); }
+                    else if (n.Senders.Count > 0 && n.Receivers.Count == 0 && n.WireCount > 0) { n.AnomalyCode = "NO_RECEIVER"; n.AnomalyText = ModL10n.T("信号线悬空", "No Receiver"); }
+                    else if (n.Senders.Count > 1)
+                    {
+                        bool hasAct = false, hasZ = false;
+                        for (int k = 0; k < n.Senders.Count; k++) { if (n.Senders[k].Value > 0) hasAct = true; else hasZ = true; }
+                        if (hasAct && hasZ) { n.AnomalyCode = "MULTI_SENDER_MIX"; n.AnomalyText = ModL10n.T("多输出端冲突", "Multi-Sender Mix"); }
+                    }
+                    s.Networks.Add(n);
+                }
+                return s;
+            }
+        }
+
+        public void RenderToTexture(int highlightNetId, bool onlyAnomalies, int hoverNetId, ref Texture2D tex)
+        {
+            if (WorldW <= 0 || WorldH <= 0) return;
+            tex = ModTextureHelper.EnsureTexture(tex, WorldW, WorldH);
+            Color32[] px = new Color32[WorldW * WorldH];
+            Color32 bg = new Color32(14, 17, 24, 255);
+            for (int i = 0; i < px.Length; i++) px[i] = bg;
+
+            Color32 cGreen = new Color32(44, 230, 155, 255);
+            Color32 cRed = new Color32(232, 93, 104, 255);
+            Color32 cWarn = new Color32(242, 196, 91, 255);
+            Color32 cHi = new Color32(255, 255, 255, 255);
+
+            for (int i = 0; i < Networks.Count; i++)
+            {
+                ModAutoNet net = Networks[i];
+                bool isSel = (net.NetId == highlightNetId || net.NetId == hoverNetId);
+                if (onlyAnomalies && string.IsNullOrEmpty(net.AnomalyCode) && !isSel) continue;
+
+                Color32 baseC = net.Overloaded ? cWarn : (net.OutputValue > 0 ? cGreen : cRed);
+                for (int w = 0; w < net.Wires.Count; w++)
+                {
+                    int x = net.Wires[w].X;
+                    int y = net.Wires[w].Y;
+                    if (x < 0 || x >= WorldW || y < 0 || y >= WorldH) continue;
+                    px[y * WorldW + x] = isSel ? cHi : baseC;
+                }
+                for (int k = 0; k < net.Senders.Count; k++)
+                    ModTextureHelper.PlotMarker(px, WorldW, WorldH, net.Senders[k].X, net.Senders[k].Y, 1, cWarn, bg);
+                for (int k = 0; k < net.Receivers.Count; k++)
+                    ModTextureHelper.PlotMarker(px, WorldW, WorldH, net.Receivers[k].X, net.Receivers[k].Y, 1, new Color32(105, 190, 255, 255), bg);
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+        }
+    }
+
+    public sealed class ModPreviewElement
+    {
+        public byte R, G, B, State;
+        public string Name = "";
+    }
+
+    public sealed class ModPreviewPoi
+    {
+        public string PrefabId = "";
+        public string Category = "";
+        public string DisplayName = "";
+        public int X, Y;
+        public bool IsRandomGeyser;
+        public bool HasGeyserStats;
+        public float AvgYieldGps, EruptRateGps, OutputTempC, EruptSec, IdleSec, ActiveCycles, DormantCycles, Percentile;
+        public byte Grade;
+        public int DistFromStart;
+
+        public string GradeText
+        {
+            get
+            {
+                if (Grade == 1) return "S";
+                if (Grade == 2) return "A";
+                if (Grade == 3) return "B";
+                return Grade == 4 ? "C" : "-";
+            }
+        }
+    }
+
+    public sealed class ModMapPreviewData
+    {
+        public bool IsPoiOnly;
+        public string ClusterFilePath = "";
+        public int Seed;
+        public int WorldIndex;
+        public string WorldName = "";
+        public int Width, Height, WorldOffsetX, WorldOffsetY, BaseStartX, BaseStartY, ElapsedMs;
+        public string TraitsSummary = "";
+        public ModPreviewElement[] Elements = new ModPreviewElement[0];
+        public ushort[] ElemIdx = new ushort[0];
+        public short[] TempDeciC = new short[0];
+        public byte[] ZoneType = new byte[0];
+        public readonly List<ModPreviewPoi> Pois = new List<ModPreviewPoi>();
+
+        static readonly Color32[] s_zonePalette = new Color32[]
+        {
+            new Color32(95, 210, 125, 255),   // 0 Temperate / Sandstone
+            new Color32(215, 145, 70, 255),   // 1 HotMarsh
+            new Color32(150, 95, 195, 255),   // 2 Swamp / Marsh
+            new Color32(180, 120, 75, 255),   // 3 Wasteland
+            new Color32(85, 155, 235, 255),   // 4 Frozen
+            new Color32(235, 95, 70, 255),    // 5 Magma
+            new Color32(115, 175, 105, 255),  // 6 Forest
+            new Color32(215, 185, 85, 255),   // 7 Sedimentary / Rust
+            new Color32(75, 195, 200, 255),   // 8 Ocean
+            new Color32(235, 175, 110, 255),  // 9 OilField
+            new Color32(145, 155, 175, 255),  // 10 Space
+            new Color32(175, 230, 110, 255),  // 11 Radioactive
+            new Color32(125, 195, 225, 255),  // 12 Cool / Ice
+            new Color32(190, 130, 210, 255),  // 13 Moo / Metallic
+            new Color32(130, 200, 170, 255),  // 14
+        };
+
+        public static ModMapPreviewData Read(string path)
+        {
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                int b0 = fs.ReadByte();
+                int b1 = fs.ReadByte();
+                fs.Position = 0;
+                if (b0 == 0x1F && b1 == 0x8B)
+                {
+                    using (GZipStream gz = new GZipStream(fs, CompressionMode.Decompress))
+                        return ReadStream(gz);
+                }
+                return ReadStream(fs);
+            }
+        }
+
+        static ModMapPreviewData ReadStream(Stream stream)
+        {
+            using (BinaryReader br = new BinaryReader(stream, Encoding.UTF8))
+            {
+                byte[] magic = br.ReadBytes(4);
+                if (magic.Length != 4 || magic[0] != 'O' || magic[1] != 'N' || magic[2] != 'I' || magic[3] != 'P') return null;
+                int ver = br.ReadInt32();
+                if (ver != 1 && ver != 2 && ver != 3) return null;
+
+                ModMapPreviewData d = new ModMapPreviewData
+                {
+                    IsPoiOnly = (ver == 3),
+                    ClusterFilePath = br.ReadString(),
+                    Seed = br.ReadInt32(),
+                    WorldIndex = br.ReadInt32(),
+                    WorldName = br.ReadString(),
+                    Width = br.ReadInt32(),
+                    Height = br.ReadInt32(),
+                    WorldOffsetX = br.ReadInt32(),
+                    WorldOffsetY = br.ReadInt32(),
+                    BaseStartX = br.ReadInt32(),
+                    BaseStartY = br.ReadInt32(),
+                    ElapsedMs = br.ReadInt32(),
+                    TraitsSummary = br.ReadString()
+                };
+
+                if (ver != 3)
+                {
+                    int ec = br.ReadInt32();
+                    d.Elements = new ModPreviewElement[ec];
+                    for (int i = 0; i < ec; i++)
+                        d.Elements[i] = new ModPreviewElement { R = br.ReadByte(), G = br.ReadByte(), B = br.ReadByte(), State = br.ReadByte(), Name = br.ReadString() };
+                    int total = d.Width * d.Height;
+                    d.ElemIdx = new ushort[total];
+                    d.TempDeciC = new short[total];
+                    for (int i = 0; i < total; i++) d.ElemIdx[i] = br.ReadUInt16();
+                    for (int i = 0; i < total; i++) d.TempDeciC[i] = br.ReadInt16();
+                    d.ZoneType = br.ReadBytes(total);
+                }
+
+                int pc = br.ReadInt32();
+                for (int i = 0; i < pc; i++)
+                {
+                    string pid = br.ReadString();
+                    string cat = br.ReadString();
+                    string disp = br.ReadString();
+                    int px = br.ReadInt32();
+                    int py = br.ReadInt32();
+                    bool isRand = br.ReadByte() != 0;
+                    bool hasStats = false;
+                    float avgY = 0f, eruptY = 0f, tempC = 0f, eSec = 0f, iSec = 0f, aCyc = 0f, dCyc = 0f, pct = 0f;
+                    byte grade = 0;
+                    if (ver >= 2)
+                    {
+                        hasStats = br.ReadByte() != 0;
+                        avgY = br.ReadSingle();
+                        eruptY = br.ReadSingle();
+                        tempC = br.ReadSingle();
+                        eSec = br.ReadSingle();
+                        iSec = br.ReadSingle();
+                        aCyc = br.ReadSingle();
+                        dCyc = br.ReadSingle();
+                        grade = br.ReadByte();
+                        pct = br.ReadSingle();
+                    }
+                    int dist = (int)Math.Round(Math.Sqrt((px - d.BaseStartX) * (px - d.BaseStartX) + (py - d.BaseStartY) * (py - d.BaseStartY)));
+                    d.Pois.Add(new ModPreviewPoi
+                    {
+                        PrefabId = pid,
+                        Category = cat,
+                        DisplayName = string.IsNullOrEmpty(disp) ? pid : disp,
+                        X = px,
+                        Y = py,
+                        IsRandomGeyser = isRand,
+                        HasGeyserStats = hasStats,
+                        AvgYieldGps = avgY,
+                        EruptRateGps = eruptY,
+                        OutputTempC = tempC,
+                        EruptSec = eSec,
+                        IdleSec = iSec,
+                        ActiveCycles = aCyc,
+                        DormantCycles = dCyc,
+                        Grade = grade,
+                        Percentile = pct,
+                        DistFromStart = dist
+                    });
+                }
+                return d;
+            }
+        }
+
+        public void RenderToTexture(ModPreviewViewMode mode, ref Texture2D tex)
+        {
+            if (IsPoiOnly || Width <= 0 || Height <= 0 || ElemIdx.Length != Width * Height) return;
+            tex = ModTextureHelper.EnsureTexture(tex, Width, Height);
+            Color32[] px = new Color32[Width * Height];
+            for (int i = 0; i < px.Length; i++)
+            {
+                if (mode == ModPreviewViewMode.Temperature)
+                {
+                    float tc = TempDeciC[i] * 0.1f;
+                    px[i] = ModOverlayScales.EvalColor32(ModOverlayScales.Temperature, tc);
+                }
+                else if (mode == ModPreviewViewMode.ZoneBiome)
+                {
+                    byte z = ZoneType[i];
+                    px[i] = s_zonePalette[z % s_zonePalette.Length];
+                }
+                else
+                {
+                    ushort ei = ElemIdx[i];
+                    if (ei < Elements.Length)
+                    {
+                        ModPreviewElement e = Elements[ei];
+                        px[i] = new Color32(e.R, e.G, e.B, 255);
+                    }
+                    else px[i] = new Color32(20, 22, 28, 255);
+                }
+            }
+            for (int i = 0; i < Pois.Count; i++)
+            {
+                ModPreviewPoi p = Pois[i];
+                Color32 mc = p.Grade == 1 ? new Color32(54, 214, 164, 255) : new Color32(242, 196, 91, 255);
+                ModTextureHelper.PlotMarker(px, Width, Height, p.X, p.Y, 2, mc, new Color32(0, 0, 0, 255));
+            }
+            if (BaseStartX > 0 && BaseStartY > 0)
+                ModTextureHelper.PlotMarker(px, Width, Height, BaseStartX, BaseStartY, 3, new Color32(255, 255, 255, 255), new Color32(0, 0, 0, 255));
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+        }
+
+        public string ComputeLedgerSummary()
+        {
+            double waterKgS = 0, powerW = 0, metalGS = 0;
+            int waterCnt = 0, powerCnt = 0, metalCnt = 0;
+            for (int i = 0; i < Pois.Count; i++)
+            {
+                ModPreviewPoi p = Pois[i];
+                if (!p.HasGeyserStats || p.AvgYieldGps <= 0f) continue;
+                string pid = (p.PrefabId ?? "").ToLowerInvariant();
+                if (pid.Contains("water") || pid.Contains("steam") || pid.Contains("slush") || pid.Contains("brine"))
+                {
+                    waterKgS += p.AvgYieldGps * 0.001;
+                    waterCnt++;
+                }
+                else if (pid.Contains("natural_gas") || pid.Contains("methane") || pid.Contains("hot_hydrogen"))
+                {
+                    double g = p.AvgYieldGps;
+                    powerW += pid.Contains("hydrogen") ? (g / 100.0) * 800.0 : (g / 90.0) * 800.0;
+                    powerCnt++;
+                }
+                else if (pid.Contains("copper") || pid.Contains("iron") || pid.Contains("gold") || pid.Contains("aluminum") || pid.Contains("cobalt") || pid.Contains("tungsten") || pid.Contains("niobium"))
+                {
+                    metalGS += p.AvgYieldGps;
+                    metalCnt++;
+                }
+            }
+            // Electrolyzer: 1 kg/s water -> ~888 g/s O2 -> supports ~8.88 standard dupes (reserve 85% conservative -> ~7.5)
+            int consDupes = (int)Math.Floor((waterKgS * 888.0 * 0.85) / 100.0);
+            int maxDupes = (int)Math.Floor((waterKgS * 888.0) / 100.0);
+            return ModL10n.F(
+                "总账：数据源={0}个 · 等效供水 {1:0.##} kg/s（约养 {2}~{3} 名标准复制人）· 气泉发电 {4:0} W（{5}个）· 金属火山 {6:0.##} g/s（{7}座）",
+                "Ledger: {0} Sources · Water {1:0.##} kg/s (~{2}-{3} Dupes) · Gas Power {4:0} W ({5}) · Metal {6:0.##} g/s ({7})",
+                Pois.Count, waterKgS, consDupes, maxDupes, powerW, powerCnt, metalGS, metalCnt);
+        }
+    }
+
+    public sealed class ModStarmapWorld
+    {
+        public int Index, X, Y;
+        public bool IsStart;
+        public string WorldId = "";
+        public string WorldName = "";
+    }
+
+    public sealed class ModStarmapPoi
+    {
+        public int Q, R;
+        public string PrefabId = "";
+        public string DisplayName = "";
+    }
+
+    public sealed class ModStarmapData
+    {
+        public string ClusterPath = "";
+        public int Seed;
+        public int NumRings;
+        public int StartX, StartY;
+        public readonly List<ModStarmapWorld> Worlds = new List<ModStarmapWorld>();
+        public readonly List<ModStarmapPoi> Pois = new List<ModStarmapPoi>();
+
+        public static ModStarmapData Read(string path)
+        {
+            if (!File.Exists(path)) return null;
+            string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+            if (lines.Length < 4 || lines[0].Trim() != "ONIS1") return null;
+            ModStarmapData d = new ModStarmapData();
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string ln = lines[i].Trim();
+                if (ln.Length == 0) continue;
+                string[] p = ln.Split('\t');
+                if (p.Length < 2) continue;
+                if (p[0] == "CLUSTER") d.ClusterPath = p[1];
+                else if (p[0] == "SEED") int.TryParse(p[1], out d.Seed);
+                else if (p[0] == "RINGS") int.TryParse(p[1], out d.NumRings);
+                else if (p[0] == "WORLD" && p.Length >= 7)
+                {
+                    ModStarmapWorld w = new ModStarmapWorld
+                    {
+                        Index = int.Parse(p[1], CultureInfo.InvariantCulture),
+                        X = int.Parse(p[2], CultureInfo.InvariantCulture),
+                        Y = int.Parse(p[3], CultureInfo.InvariantCulture),
+                        IsStart = p[4] == "1",
+                        WorldId = p[5],
+                        WorldName = p[6]
+                    };
+                    if (w.IsStart) { d.StartX = w.X; d.StartY = w.Y; }
+                    d.Worlds.Add(w);
+                }
+                else if (p[0] == "POI" && p.Length >= 5)
+                {
+                    d.Pois.Add(new ModStarmapPoi
+                    {
+                        Q = int.Parse(p[1], CultureInfo.InvariantCulture),
+                        R = int.Parse(p[2], CultureInfo.InvariantCulture),
+                        PrefabId = p[3],
+                        DisplayName = p[4]
+                    });
+                }
+            }
+            return d;
+        }
+
+        public void RenderToTexture(ref Texture2D tex)
+        {
+            int sz = 360;
+            tex = ModTextureHelper.EnsureTexture(tex, sz, sz);
+            Color32[] px = new Color32[sz * sz];
+            Color32 bg = new Color32(14, 17, 24, 255);
+            for (int i = 0; i < px.Length; i++) px[i] = bg;
+
+            int rings = Math.Max(3, NumRings);
+            float hexScale = (sz * 0.40f) / (rings * 1.75f);
+            float cx = sz * 0.5f, cy = sz * 0.5f;
+
+            for (int i = 0; i < Pois.Count; i++)
+            {
+                float pxX = cx + hexScale * (1.73205f * (Pois[i].Q + Pois[i].R * 0.5f));
+                float pxY = cy + hexScale * (1.5f * Pois[i].R);
+                ModTextureHelper.PlotMarker(px, sz, sz, (int)pxX, (int)pxY, 3, new Color32(242, 196, 91, 255), bg);
+            }
+            for (int i = 0; i < Worlds.Count; i++)
+            {
+                ModStarmapWorld w = Worlds[i];
+                float pxX = cx + hexScale * (1.73205f * (w.X + w.Y * 0.5f));
+                float pxY = cy + hexScale * (1.5f * w.Y);
+                Color32 c = w.IsStart ? new Color32(54, 214, 164, 255) : new Color32(95, 190, 255, 255);
+                ModTextureHelper.PlotMarker(px, sz, sz, (int)pxX, (int)pxY, w.IsStart ? 7 : 5, c, new Color32(255, 255, 255, 255));
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+        }
+    }
+
+    public sealed class ModTextureCanvasState
+    {
+        public float Zoom = 1f;
+        public Vector2 Pan = Vector2.zero;
+        public bool HoverValid;
+        public int HoverSampleX;
+        public int HoverSampleY;
+        bool _dragging;
+        Vector2 _lastDragPos;
+        double _lastClickAt;
+
+        public void Reset()
+        {
+            Zoom = 1f;
+            Pan = Vector2.zero;
+            HoverValid = false;
+        }
+
+        public bool DrawAndHandle(Rect viewRect, Texture2D tex, int texW, int texH, out int clickedX, out int clickedY)
+        {
+            clickedX = -1;
+            clickedY = -1;
+            ModUiTheme.DrawSolidRect(viewRect, new Color(0.04f, 0.05f, 0.07f, 1f));
+            if (tex == null || texW <= 0 || texH <= 0) return false;
+
+            float baseScale = Math.Min((viewRect.width - 8f) / texW, (viewRect.height - 8f) / texH);
+            if (baseScale <= 0.01f) baseScale = 0.01f;
+            float drawW = texW * baseScale * Zoom;
+            float drawH = texH * baseScale * Zoom;
+            Rect drawRect = new Rect(
+                viewRect.x + (viewRect.width - drawW) * 0.5f + Pan.x,
+                viewRect.y + (viewRect.height - drawH) * 0.5f + Pan.y,
+                drawW, drawH);
+
+            GUI.BeginGroup(viewRect);
+            Rect localDraw = new Rect(drawRect.x - viewRect.x, drawRect.y - viewRect.y, drawRect.width, drawRect.height);
+            GUI.DrawTexture(localDraw, tex, ScaleMode.StretchToFill);
+            GUI.EndGroup();
+
+            Event ev = Event.current;
+            bool inside = viewRect.Contains(ev.mousePosition);
+            HoverValid = false;
+            if (inside && drawRect.Contains(ev.mousePosition))
+            {
+                float nx = (ev.mousePosition.x - drawRect.x) / Math.Max(1f, drawRect.width);
+                float ny = 1f - (ev.mousePosition.y - drawRect.y) / Math.Max(1f, drawRect.height);
+                HoverSampleX = Math.Max(0, Math.Min(texW - 1, (int)(nx * texW)));
+                HoverSampleY = Math.Max(0, Math.Min(texH - 1, (int)(ny * texH)));
+                HoverValid = true;
+            }
+
+            if (inside && ev.type == EventType.ScrollWheel)
+            {
+                float factor = ev.delta.y < 0 ? 1.18f : (1f / 1.18f);
+                Zoom = Math.Max(0.5f, Math.Min(8f, Zoom * factor));
+                ev.Use();
+            }
+            else if (inside && ev.type == EventType.MouseDown && ev.button == 0)
+            {
+                double now = Time.realtimeSinceStartup;
+                if (ev.clickCount >= 2 || (now - _lastClickAt < 0.32 && HoverValid))
+                {
+                    clickedX = HoverSampleX;
+                    clickedY = HoverSampleY;
+                    _lastClickAt = 0;
+                    ev.Use();
+                    return clickedX >= 0;
+                }
+                _lastClickAt = now;
+                _dragging = true;
+                _lastDragPos = ev.mousePosition;
+                ev.Use();
+            }
+            else if (_dragging && ev.type == EventType.MouseDrag)
+            {
+                Pan += ev.mousePosition - _lastDragPos;
+                _lastDragPos = ev.mousePosition;
+                ev.Use();
+            }
+            else if (_dragging && ev.type == EventType.MouseUp)
+            {
+                _dragging = false;
+            }
+            return false;
+        }
+    }
+
+    public static class ModTextureHelper
+    {
+        public static Texture2D EnsureTexture(Texture2D existing, int w, int h)
+        {
+            if (existing != null && existing.width == w && existing.height == h) return existing;
+            if (existing != null) UnityEngine.Object.Destroy(existing);
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            tex.filterMode = FilterMode.Point;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            return tex;
+        }
+
+        public static void PlotMarker(Color32[] px, int w, int h, int cx, int cy, int radius, Color32 fill, Color32 border)
+        {
+            for (int dy = -radius - 1; dy <= radius + 1; dy++)
+            {
+                int y = cy + dy;
+                if (y < 0 || y >= h) continue;
+                for (int dx = -radius - 1; dx <= radius + 1; dx++)
+                {
+                    int x = cx + dx;
+                    if (x < 0 || x >= w) continue;
+                    int d2 = dx * dx + dy * dy;
+                    if (d2 <= radius * radius) px[y * w + x] = fill;
+                    else if (d2 <= (radius + 1) * (radius + 1)) px[y * w + x] = border;
+                }
+            }
+        }
+    }
+}

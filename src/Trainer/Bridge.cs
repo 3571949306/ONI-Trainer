@@ -230,12 +230,12 @@ namespace ONITrainer
                 }
                 string local = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ONIBridge.dll");
                 if (File.Exists(local)) return local;
-                err = "缺少内置桥接组件 ONIBridge.dll";
+                err = "缺少内部组件 ONIBridge.dll";
                 return null;
             }
             catch (Exception e)
             {
-                err = "释放桥接组件失败：" + e.Message;
+                err = "解压内部组件失败：" + e.Message;
                 return null;
             }
         }
@@ -833,7 +833,7 @@ namespace ONITrainer
                     if (cleanResp.Contains("in-save"))
                         err = "存档内生成地图预览未能完成，请重试或返回主菜单再试。";
                     else if (cleanResp.Contains("no-hook"))
-                        err = "存档主线程桥接尚未就绪，请稍等 1 秒后重试。";
+                        err = "游戏连接尚未就绪，请稍等 1 秒后重试。";
                     else if (cleanResp.Contains("gen-offline:") || cleanResp.Contains("render-offline:"))
                         err = "该种子地形生成失败（多特质冲突导致游戏坏种子）：" + cleanResp;
                     else
@@ -1000,7 +1000,7 @@ namespace ONITrainer
 
             if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
             {
-                err = "缺少桥接组件 ONIBridge.dll";
+                err = "缺少内部组件 ONIBridge.dll";
                 return null;
             }
             if (!Inject(pid, dllPath, out err)) return null;
@@ -1011,12 +1011,12 @@ namespace ONITrainer
                 Thread.Sleep(200);
                 pipe = FindPipe(pid, dllDir);
             }
-            if (pipe == null) { err = "未检测到桥接通道（可能被安全软件拦截）"; return null; }
+            if (pipe == null) { err = "未能连接到游戏（可能被安全软件拦截）"; return null; }
 
             Bridge b = new Bridge { _name = pipe };
             if (!WaitPing(b, 20, 250))
             {
-                err = "桥接通道无响应";
+                err = "游戏连接无响应";
                 return null;
             }
             return b;

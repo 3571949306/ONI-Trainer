@@ -698,7 +698,7 @@ namespace ONITrainer
             if (text.IndexOf("ERR in-save", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "太空星图只能在游戏主菜单生成，请先退回主菜单。";
             if (text.IndexOf("ERR unknown", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "游戏内桥接组件版本较旧，请重启《缺氧》后重试。";
+                return "游戏内组件版本较旧，请重启《缺氧》后重试。";
             if (text.IndexOf("no-starmap-api", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "当前游戏版本缺少星图所需接口，请更新《缺氧》或修改器后重试。";
             if (text.StartsWith("ERR ", StringComparison.Ordinal)) text = text.Substring(4).Trim();

@@ -76,6 +76,22 @@ namespace ONIPreviewHelper
                 Type t = s_asmMoonoEngine.GetType(fullName, false);
                 if (t != null) return t;
             }
+            try
+            {
+                Assembly[] asms = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < asms.Length; i++)
+                {
+                    Assembly a = asms[i];
+                    if (a == s_asmCore || a == s_asmMoonoEngine) continue;
+                    string an = a.GetName().Name;
+                    if (an != null && an.StartsWith("UnityEngine", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Type t = a.GetType(fullName, false);
+                        if (t != null) return t;
+                    }
+                }
+            }
+            catch { }
             return null;
         }
 
@@ -163,7 +179,7 @@ namespace ONIPreviewHelper
                         MethodInfo addM = ev != null ? ev.GetAddMethod(true) : null;
                         if (addM != null)
                         {
-                            addM.Invoke(null, new object[] { new Action(OnMoonoMainFrame) });
+                            addM.Invoke(null, new object[] { new System.Action(OnMoonoMainFrame) });
                             s_moonoHookInstalled = true;
                             return true;
                         }
@@ -174,16 +190,46 @@ namespace ONIPreviewHelper
             }
         }
 
-        static void OnMoonoMainFrame()
+        public static void ModBindMainThread()
         {
             s_moonoMainThreadId = Thread.CurrentThread.ManagedThreadId;
+            s_moonoHookInstalled = true;
+        }
 
-            bool worldAlive = false;
+        public static bool ModIsInSave()
+        {
+            try { return IsWorldPresent(); }
+            catch { return false; }
+        }
+
+        public static string ModExec(string cmd)
+        {
+            ModBindMainThread();
+            try
+            {
+                return DispatchCoreClrCommand(cmd);
+            }
+            catch (Exception ex)
+            {
+                Exception inner = ex;
+                while (inner.InnerException != null) inner = inner.InnerException;
+                return "ERR exc:" + (inner.Message ?? inner.GetType().Name);
+            }
+        }
+
+        public static void ModTickFrame()
+        {
+            ModBindMainThread();
+            object curGame = TrackSaveTransition();
+            TickPeriodicMaintenance(curGame);
+        }
+
+        static object TrackSaveTransition()
+        {
             object curGame = null;
             try
             {
-                worldAlive = IsWorldPresent();
-                if (worldAlive) curGame = GetGameInstanceSafe();
+                if (IsWorldPresent()) curGame = GetGameInstanceSafe();
             }
             catch { }
 
@@ -206,6 +252,34 @@ namespace ONIPreviewHelper
                 catch { }
             }
             s_moonoLastGameObj = curGame;
+            return curGame;
+        }
+
+        static void TickPeriodicMaintenance(object curGame)
+        {
+            if (curGame == null) return;
+            try
+            {
+                if (s_moonoCamOffset)
+                {
+                    TickCameraOffset();
+                    if (!s_camOffEnabled) s_moonoCamOffset = false;
+                }
+                unchecked { s_moonoFrame++; }
+                if ((s_moonoFrame & 31) == 0)
+                {
+                    if (s_moonoStressCap >= 0f) CoreClampStressAll(s_moonoStressCap);
+                    int tickMask = s_moonoSurvivalMask | (s_moonoPrintPodLock ? 256 : 0) | s_moonoLogisticsMask;
+                    if (tickMask != 0) TickMainThread(tickMask);
+                }
+            }
+            catch { }
+        }
+
+        static void OnMoonoMainFrame()
+        {
+            s_moonoMainThreadId = Thread.CurrentThread.ManagedThreadId;
+            object curGame = TrackSaveTransition();
 
             List<PendingMainTask> batch = null;
             lock (s_mainQueueLock)
@@ -240,25 +314,7 @@ namespace ONIPreviewHelper
                 }
             }
 
-            if (curGame != null)
-            {
-                try
-                {
-                    if (s_moonoCamOffset)
-                    {
-                        TickCameraOffset();
-                        if (!s_camOffEnabled) s_moonoCamOffset = false;
-                    }
-                    unchecked { s_moonoFrame++; }
-                    if ((s_moonoFrame & 31) == 0)
-                    {
-                        if (s_moonoStressCap >= 0f) CoreClampStressAll(s_moonoStressCap);
-                        int tickMask = s_moonoSurvivalMask | (s_moonoPrintPodLock ? 256 : 0) | s_moonoLogisticsMask;
-                        if (tickMask != 0) TickMainThread(tickMask);
-                    }
-                }
-                catch { }
-            }
+            TickPeriodicMaintenance(curGame);
         }
 
         static string RunOnMainThreadSync(Func<string> work, int timeoutMs)

@@ -16,8 +16,10 @@ namespace ONITrainer
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
         readonly Action _onRequestAppExit;
-        readonly ToolTip _tip = new ToolTip();   // 批A·A2：原始错误串放 tooltip
+        readonly Action _onShowGuide;
+        readonly ToolTip _tip = new ToolTip();
 
+        ComboBox _cmbLanguage;
         CheckBox _chkAdvanced;
         CheckBox _chkEnableHotkeys;
         CheckBox _chkToast;
@@ -43,9 +45,10 @@ namespace ONITrainer
             "打开单个复制人技能编辑器："
         };
 
-        public SettingsForm(Action onRequestAppExit = null)
+        public SettingsForm(Action onRequestAppExit = null, Action onShowGuide = null)
         {
             _onRequestAppExit = onRequestAppExit;
+            _onShowGuide = onShowGuide;
             _hotkeys = TrainerSettings.GetHotkeys();
 
             Text = "设置与关于  ·  ONI Trainer";
@@ -74,8 +77,30 @@ namespace ONITrainer
                 Font = new Font("Microsoft YaHei UI", 12F, FontStyle.Bold),
                 ForeColor = C(ACC),
                 Location = new Point(16, 9),
-                Size = new Size(280, 26)
+                Size = new Size(248, 26)
             });
+            top.Controls.Add(new Label
+            {
+                Text = "语言 / Language:",
+                Font = _fontReg,
+                ForeColor = C(SUB),
+                Location = new Point(268, 12),
+                Size = new Size(134, 20),
+                TextAlign = ContentAlignment.MiddleRight
+            });
+            _cmbLanguage = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(408, 9),
+                Size = new Size(136, 24),
+                BackColor = C(0x252B36),
+                ForeColor = C(TXT),
+                Font = _fontReg
+            };
+            _cmbLanguage.Items.Add("简体中文");
+            _cmbLanguage.Items.Add("English");
+            _cmbLanguage.SelectedIndex = TrainerSettings.IsEnglish ? 1 : 0;
+            top.Controls.Add(_cmbLanguage);
 
             // 1. 高级功能开关
             GroupBox grpAdv = new GroupBox
@@ -203,12 +228,11 @@ namespace ONITrainer
             btnResetHk.FlatAppearance.MouseOverBackColor = C(BTN_HOV);
             btnResetHk.Click += (s, e) =>
             {
-                // 批A·A8：恢复默认热键会覆盖自定义设置，统一走自绘确认框（默认焦点=取消）
                 if (!ConfirmDialog.Show(this,
-                    "恢复默认热键",
-                    "将把 6 个全局快捷键全部改回 F5–F10。",
-                    "当前自定义的热键会被覆盖，没有撤销入口（点「保存」后才会写入配置文件）。",
-                    "恢复默认"))
+                    TrainerL10n.T("恢复默认热键", "Reset Default Hotkeys"),
+                    TrainerL10n.T("将把 6 个全局快捷键全部改回 F5–F10。", "Reset all 6 global hotkeys back to F5-F10."),
+                    TrainerL10n.T("当前自定义的热键会被覆盖（点「保存」后才会写入配置文件）。", "Your custom hotkeys will be overwritten once you click Save."),
+                    TrainerL10n.T("恢复默认", "Reset")))
                     return;
                 CancelCapture();
                 for (int i = 0; i < 6; i++)
@@ -365,7 +389,9 @@ namespace ONITrainer
 
             grpAbout.Controls.Add(new Label
             {
-                Text = "ONI 修改器  " + AppUpdater.GetCurrentVersionDisplay() + "  ·  独立单文件外部修改器（不装 Mod、不改游戏文件）",
+                Text = TrainerL10n.T(
+                    "ONI 修改器  " + AppUpdater.GetCurrentVersionDisplay() + "  ·  独立单文件外部修改器（不装 Mod、不改游戏文件）",
+                    "ONI-Trainer  " + AppUpdater.GetCurrentVersionDisplay() + "  ·  Portable Standalone Trainer (No Mod · Game Files Untouched)"),
                 ForeColor = C(TXT),
                 Font = _fontReg,
                 Location = new Point(14, 22),
@@ -400,7 +426,7 @@ namespace ONITrainer
             {
                 Text = "打开日志目录",
                 Location = new Point(16, 634),
-                Size = new Size(124, 30),
+                Size = new Size(120, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
                 ForeColor = C(TXT),
@@ -410,6 +436,28 @@ namespace ONITrainer
             btnOpenLog.FlatAppearance.BorderSize = 0;
             btnOpenLog.FlatAppearance.MouseOverBackColor = C(BTN_HOV);
             btnOpenLog.Click += (s, e) => OpenLogDir();
+
+            Button btnGuide = new Button
+            {
+                Text = "功能引导",
+                Location = new Point(144, 634),
+                Size = new Size(110, 30),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = C(BTN),
+                ForeColor = C(TXT),
+                Font = _fontReg,
+                Cursor = Cursors.Hand,
+                Visible = (_onShowGuide != null)
+            };
+            btnGuide.FlatAppearance.BorderSize = 0;
+            btnGuide.FlatAppearance.MouseOverBackColor = C(BTN_HOV);
+            btnGuide.Click += (s, e) =>
+            {
+                Action cb = _onShowGuide;
+                DialogResult = DialogResult.Cancel;
+                Close();
+                if (cb != null) cb();
+            };
 
             Button btnSave = new Button
             {
@@ -427,6 +475,8 @@ namespace ONITrainer
             btnSave.Click += (s, e) =>
             {
                 CancelCapture();
+                string chosenLang = (_cmbLanguage != null && _cmbLanguage.SelectedIndex == 1) ? "en" : "zh";
+                TrainerSettings.SetLanguage(chosenLang);
                 TrainerSettings.SetOverlayAppearance(
                     (int)_numIdleOpacity.Value,
                     (int)_numHoverOpacity.Value,
@@ -469,6 +519,7 @@ namespace ONITrainer
             Controls.Add(grpUx);
             Controls.Add(grpAbout);
             Controls.Add(btnOpenLog);
+            Controls.Add(btnGuide);
             Controls.Add(btnSave);
             Controls.Add(btnCancel);
             Controls.Add(top);
@@ -482,7 +533,7 @@ namespace ONITrainer
             if (_checkingUpdate) return;
             _checkingUpdate = true;
             _btnCheckUpdate.Enabled = false;
-            _btnCheckUpdate.Text = "检查中…";
+            _btnCheckUpdate.Text = TrainerL10n.T("检查中…", "Checking...");
 
             Thread t = new Thread(() =>
             {
@@ -495,19 +546,18 @@ namespace ONITrainer
                         if (IsDisposed) return;
                         _checkingUpdate = false;
                         _btnCheckUpdate.Enabled = true;
-                        _btnCheckUpdate.Text = "立即检查更新";
+                        _btnCheckUpdate.Text = TrainerL10n.T("立即检查更新", "Check Updates");
 
                         if (!res.Success)
                         {
-                            // 批A·A2：错误提示只说人话；原始串进 tooltip 与 trainer.log 详情
                             string human = UiMessage.Humanize(res.Error);
                             if (_tip != null)
-                                _tip.SetToolTip(_btnCheckUpdate, "最近一次检查更新的原始信息：\r\n" + UiMessage.Detail(res.Error));
+                                _tip.SetToolTip(_btnCheckUpdate, UiMessage.Detail(res.Error));
                             AppendUiDetail("检查更新失败", res.Error, human);
                             DialogResult ans = MessageBox.Show(
                                 this,
-                                human + "\r\n\r\n是否打开 GitHub 发布页手动查看？",
-                                "检查更新",
+                                human + TrainerL10n.T("\r\n\r\n是否打开 GitHub 发布页手动查看？", "\r\n\r\nOpen the GitHub Releases page manually?"),
+                                TrainerL10n.T("检查更新", "Check for Updates"),
                                 MessageBoxButtons.YesNo,
                                 MessageBoxIcon.Warning);
                             if (ans == DialogResult.Yes)
@@ -519,9 +569,10 @@ namespace ONITrainer
                         {
                             MessageBox.Show(
                                 this,
-                                "当前已是最新版本！\r\n当前版本：" + AppUpdater.FormatVersion(res.CurrentVersion) +
-                                "\r\n仓库最新：" + (res.LatestTag ?? ""),
-                                "检查更新",
+                                TrainerL10n.T(
+                                    "当前已是最新版本！\r\n当前版本：" + AppUpdater.FormatVersion(res.CurrentVersion) + "\r\n仓库最新：" + (res.LatestTag ?? ""),
+                                    "You are already on the latest version!\r\nCurrent: " + AppUpdater.FormatVersion(res.CurrentVersion) + "\r\nLatest: " + (res.LatestTag ?? "")),
+                                TrainerL10n.T("检查更新", "Check for Updates"),
                                 MessageBoxButtons.OK,
                                 MessageBoxIcon.Information);
                             return;
@@ -572,7 +623,7 @@ namespace ONITrainer
                 if (b == null) continue;
                 if (i == _capturingIndex)
                 {
-                    b.Text = "请按键…";
+                    b.Text = TrainerL10n.T("请按键…", "Press key...");
                     b.BackColor = C(WARN);
                     b.ForeColor = C(0x1E1400);
                 }
@@ -641,10 +692,9 @@ namespace ONITrainer
             }
             catch (Exception ex)
             {
-                // 批A·A2：错误人话化；原始串写日志详情
                 string human = UiMessage.Humanize(ex.Message);
                 AppendUiDetail("打开日志目录失败", ex.Message, human);
-                MessageBox.Show(this, human, "无法打开日志目录", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, human, TrainerL10n.T("无法打开日志目录", "Cannot Open Log Folder"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 

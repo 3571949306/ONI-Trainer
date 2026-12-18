@@ -2091,7 +2091,7 @@ namespace ONITrainer
                                 string skipNote = badSeedsSkipped > 0
                                     ? string.Format(" · 跳{0}", badSeedsSkipped) : "";
                                 _lblSearchStatus.Text = string.Format(
-                                    "主菜单桥接 #{0} | 特质 {1:N0} · 地图 {2}{3}{4} · {5:0}s",
+                                    "主菜单引擎 #{0} | 特质 {1:N0} · 地图 {2}{3}{4} · {5:0}s",
                                     candBuf[0], totalTraitTested, mapsTested, rateNote, skipNote, sec);
                                 _lblSearchStatus.ForeColor = C(WARN);
                             }
@@ -2101,7 +2101,7 @@ namespace ONITrainer
                         if (st == null || st.Bridge == null || st.InSave)
                         {
                             abortErr = (st != null && st.InSave)
-                                ? "已进入游戏存档，为防止游戏闪退已停止主菜单桥接筛选（请在下方切换「并行进程」为自动推荐）。"
+                                ? "已进入游戏存档，为防止游戏闪退已停止主菜单筛选（请在下方切换「并行进程」为自动推荐）。"
                                 : "游戏连接已断开，高级筛选停止。";
                             break;
                         }
@@ -2162,7 +2162,7 @@ namespace ONITrainer
                                 BridgePreviewState stLoop = _getBridge != null ? _getBridge() : null;
                                 if (stLoop == null || stLoop.Bridge == null || stLoop.InSave)
                                 {
-                                    abortErr = "已进入存档或游戏已断开，停止主菜单桥接筛选。";
+                                    abortErr = "已进入存档或游戏已断开，停止主菜单筛选。";
                                     allOk = false;
                                     break;
                                 }
