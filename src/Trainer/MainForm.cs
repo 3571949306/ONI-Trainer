@@ -213,6 +213,7 @@ namespace ONITrainer
     public class DupeInfo
     {
         public long Resume;
+        public int InstanceId;
         public string Name;
         public int Points;
         public override string ToString() { return Name + "（" + Points + " 点）"; }
@@ -252,6 +253,7 @@ namespace ONITrainer
         enum ConnPhase { WaitingGame, WaitingMono, WaitingSave, Ready, Error }
 
         int _pid;
+        GameRuntimeKind _runtimeKind = GameRuntimeKind.None;
         long _lastGamePtr;
         IntPtr _timeScale = IntPtr.Zero;
         Bridge _bridge;
@@ -261,6 +263,8 @@ namespace ONITrainer
         volatile bool _inSave;
         bool _speedApplied, _stressActive, _moraleActive, _moraleExpActive, _workSpeedActive, _printPodLockActive;
         int _survivalMask;
+        int _currentSpeed = 1;
+        int _workSpeedBonus;
         long _backupDoneForPtr;
         bool _suppressSurvivalCheck;
         ConnPhase _phase = ConnPhase.WaitingGame;
@@ -269,7 +273,10 @@ namespace ONITrainer
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
 
         Label _status;
-        TextBox _log;
+        Label _lblGameState;
+        System.Windows.Forms.Timer _gameStateTimer;
+        int _gameStatePolling;
+        RichTextBox _log;
         NumericUpDown _numSpeed, _numStress, _numMorale, _numMoraleExp, _numMass, _numTemp;
         Elem _curElem;
         List<Elem> _allElems = new List<Elem>();
@@ -314,9 +321,82 @@ namespace ONITrainer
             BuildUI();
             DpiHelper.ScaleLayout(this);
 
+            _gameStateTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+            _gameStateTimer.Tick += (s, e) => PollGameState();
+            _gameStateTimer.Start();
+
             _settingsChangedHandler = OnGlobalSettingsChanged;
             TrainerSettings.SettingsChanged += _settingsChangedHandler;
             UpdateOverlayButtonVisual();
+        }
+
+        // 殖民地只读概览：每 3 秒在后台取一次，未连接时不发任何命令
+        void PollGameState()
+        {
+            if (_closing || IsDisposed) return;
+            if (_bridge == null || !_inSave)
+            {
+                if (_lblGameState != null && _lblGameState.Text != "游戏状态：未连接")
+                    _lblGameState.Text = "游戏状态：未连接";
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _gameStatePolling, 1, 0) != 0) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string err;
+                    string resp = _bridge.RunHelperCmd("COLONYINFO", out err, 2000);
+                    if (_closing || IsDisposed || !IsHandleCreated) return;
+                    int cycle = 0, dupes = 0;
+                    double pct = 0, stress = -1, morale = -1;
+                    if (!string.IsNullOrEmpty(resp)) ParseColonyInfo(resp, ref cycle, ref pct, ref dupes, ref stress, ref morale);
+                    string text;
+                    if (cycle > 0)
+                    {
+                        text = string.Format(CultureInfo.InvariantCulture,
+                            "游戏状态：周期 {0}（本周期 {1:0.#}%） · 存活复制人 {2} 名", cycle, pct, dupes);
+                    }
+                    else
+                    {
+                        text = string.Format(CultureInfo.InvariantCulture,
+                            "游戏状态：已连接 · 存活复制人 {0} 名（周期读数不可用）", dupes);
+                    }
+                    if (stress >= 0 || morale >= 0)
+                    {
+                        text += string.Format(CultureInfo.InvariantCulture,
+                            " · 平均压力 {0} · 平均士气 {1}",
+                            stress >= 0 ? stress.ToString("0.#", CultureInfo.InvariantCulture) + "%" : "—",
+                            morale >= 0 ? morale.ToString("0.#", CultureInfo.InvariantCulture) : "—");
+                    }
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (_closing || IsDisposed || _lblGameState == null) return;
+                        _lblGameState.Text = text;
+                        _lblGameState.ForeColor = C(SUB);
+                    }));
+                }
+                catch { }
+                finally { Interlocked.Exchange(ref _gameStatePolling, 0); }
+            });
+        }
+
+        static void ParseColonyInfo(string resp, ref int cycle, ref double pct, ref int dupes, ref double stress, ref double morale)
+        {
+            string[] parts = resp.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string p = parts[i];
+                int idx = p.IndexOf(':');
+                if (idx <= 0) continue;
+                string k = p.Substring(0, idx).Trim();
+                string v = p.Substring(idx + 1).Trim();
+                if (k == "cycle") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out cycle);
+                else if (k == "pct") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out pct);
+                else if (k == "dupes") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dupes);
+                else if (k == "stress") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out stress);
+                else if (k == "morale") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out morale);
+            }
         }
 
         Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
@@ -324,7 +404,7 @@ namespace ONITrainer
         void BuildUI()
         {
             // ---- Top header ----
-            Panel top = new Panel { Dock = DockStyle.Top, Size = new Size(840, 56), BackColor = C(CARD) };
+            Panel top = new Panel { Dock = DockStyle.Top, Size = new Size(840, 76), BackColor = C(CARD) };
             Panel brandLine = new Panel { Dock = DockStyle.Left, Width = 4, BackColor = C(ACC) };
             top.Controls.Add(brandLine);
             top.Controls.Add(new Label
@@ -345,6 +425,18 @@ namespace ONITrainer
                 Location = new Point(20, 32),
                 Size = new Size(272, 18)
             });
+
+            _lblGameState = new Label
+            {
+                Text = "游戏状态：未连接",
+                Font = new Font("Microsoft YaHei UI", 8.5F),
+                ForeColor = C(SUB),
+                BackColor = Color.Transparent,
+                Location = new Point(20, 52),
+                Size = new Size(520, 18),
+                AutoEllipsis = true
+            };
+            top.Controls.Add(_lblGameState);
 
             Button btnSeed = B("开局种子筛选", 306, 12, 112, 32, true);
             btnSeed.Click += (s, e) => OpenSeedFinder();
@@ -398,17 +490,19 @@ namespace ONITrainer
             _btnClearLog.Click += (s, e) => ClearLogConfirmed();
             bottomLog.Controls.Add(_btnClearLog);
 
-            _log = new TextBox
+            _log = new RichTextBox
             {
                 Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
+                ScrollBars = RichTextBoxScrollBars.Vertical,
                 BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(14, 26),
                 Size = new Size(812, 74),
                 BackColor = C(BG),
                 ForeColor = C(TXT),
                 Font = new Font("Consolas", 8.75F),
+                DetectUrls = false,
+                WordWrap = true,
                 Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
             };
             bottomLog.Controls.Add(_log);
@@ -750,12 +844,16 @@ namespace ONITrainer
                 () => _bridge,
                 Log,
                 () => { _tabs.SelectedTab = tabWorld; PickElement(); },
-                OpenWorkshopFeature);
+                OpenWorkshopFeature,
+                () => _pid);
             _featurePage.BuildInto(pWorkshop);
 
             Controls.Add(body);
             Controls.Add(bottomLog);
             Controls.Add(top);
+
+            if (_uiTip != null && _btnOverlayToggle != null)
+                _uiTip.SetToolTip(_btnOverlayToggle, "开关游戏内高透明迷你浮窗（游戏内随时 Alt+~ 显隐 · Alt+Z 展开面板 · Ctrl+Alt+~ 穿透）");
 
             BuildFirstRunGuide();
         }
@@ -998,6 +1096,8 @@ namespace ONITrainer
             _moraleExpActive = false;
             _workSpeedActive = false;
             _survivalMask = 0;
+            _currentSpeed = 1;
+            _workSpeedBonus = 0;
             _printPodLockActive = false;
             _backupDoneForPtr = 0;
             SetToggleBadge(_lblSpeedState, false, "当前：1x（退出自动恢复）");
@@ -1032,6 +1132,8 @@ namespace ONITrainer
                 ApplyHotkeys();
                 RefreshHotkeyLabels();
                 ApplyOverlaySetting();
+                if (_overlayForm != null && !_overlayForm.IsDisposed)
+                    _overlayForm.ReloadAppearanceFromSettings();
                 UpdateOverlayButtonVisual();
             });
         }
@@ -1049,11 +1151,25 @@ namespace ONITrainer
         {
             if (TrainerSettings.OverlayEnabled && _overlayForm != null && !_overlayForm.IsDisposed && !_overlayForm.Visible)
             {
-                _overlayForm.Show();
+                _overlayForm.ShowNoActivate();
                 return;
             }
             TrainerSettings.SetOverlayEnabled(!TrainerSettings.OverlayEnabled);
             UpdateOverlayButtonVisual();
+        }
+
+        void EnsureOverlayCreatedAndShown(bool expandIfCreated = false)
+        {
+            if (!TrainerSettings.OverlayEnabled)
+                TrainerSettings.SetOverlayEnabled(true);
+            else
+                ApplyOverlaySetting();
+
+            if (_overlayForm != null && !_overlayForm.IsDisposed)
+            {
+                if (expandIfCreated) _overlayForm.ToggleExpanded(true);
+                else _overlayForm.ShowNoActivate();
+            }
         }
 
         void ApplyOverlaySetting()
@@ -1068,20 +1184,163 @@ namespace ONITrainer
             }
             if (_overlayForm != null && !_overlayForm.IsDisposed)
             {
-                if (!_overlayForm.Visible) _overlayForm.Show();
+                if (!_overlayForm.Visible) _overlayForm.ShowNoActivate();
                 return;
             }
-            _overlayForm = new OverlayForm(
-                () => _inSave && _bridge != null,
-                () => _phase == ConnPhase.Ready ? "已连接" : (_pid == 0 ? "等待游戏" : "等待存档"),
-                v => ApplySpeed(v),
-                () => PrintPodNow(),
-                () => _curElem != null ? _curElem.Name : "未选择",
-                () => CycleElementPreset(),
-                () => SurvivalNow(),
-                (cmd, title) => RunCellTool(cmd, title),
-                () => UndoLastCellOperation());
-            _overlayForm.Show();
+            OverlayHostContext ctx = new OverlayHostContext
+            {
+                GetGamePid = () => _pid,
+                IsReady = () => _inSave && _bridge != null,
+                GetStatusText = () => _phase == ConnPhase.Ready ? "已连接" : (_pid == 0 ? "等待游戏" : "等待存档"),
+                GetCurrentSpeed = () => _currentSpeed,
+                GetCurrentElement = () => _curElem != null ? _curElem.Name : "未选择",
+                GetStressActive = () => _stressActive,
+                GetMoraleActive = () => _moraleActive,
+                GetMoraleExpActive = () => _moraleExpActive,
+                GetWorkSpeedBonus = () => _workSpeedBonus,
+                GetSurvivalMask = () => _survivalMask,
+                GetPrintPodLock = () => _printPodLockActive,
+                IsWorkshopFeatureOn = fid => _featurePage != null && _featurePage.IsFeatureRunningOrEnabled(fid),
+                ApplySpeed = v => { SetUi(() => { if (_numSpeed != null && v >= 1 && v <= 100) _numSpeed.Value = v; }); ApplySpeed(v); },
+                ToggleStress = ToggleStressFromOverlay,
+                ToggleMorale = ToggleMoraleFromOverlay,
+                ToggleMoraleExp = ToggleMoraleExpFromOverlay,
+                ToggleWorkSpeed = ToggleWorkSpeedFromOverlay,
+                ToggleSurvivalBit = ToggleSurvivalBitFromOverlay,
+                ToggleAllSurvival = ToggleAllSurvivalFromOverlay,
+                TogglePrintPodLock = TogglePrintPodLockFromOverlay,
+                PrintPodNow = PrintPodNow,
+                SurvivalNow = SurvivalNow,
+                TechAll = TechAll,
+                Skill = Skill,
+                RevealAll = RevealAll,
+                StudyAllGeysers = StudyAllGeysers,
+                CycleElement = CycleElementForOverlay,
+                SpawnAtCursor = Spawn,
+                RunCellTool = (cmd, title) => RunCellTool(cmd, title),
+                UndoCell = UndoLastCellOperation,
+                MergeDebrisQuick = MergeDebrisQuickFromOverlay,
+                ToggleWorkshopFeature = fid => { if (_featurePage != null) _featurePage.ToggleFeatureFromOverlay(fid); },
+                CloseAllWorkshopOverlays = () =>
+                {
+                    if (_featurePage != null)
+                    {
+                        int n = _featurePage.CloseAllFloatingToolWindows();
+                        Log(n > 0 ? ("[工坊] 已关闭 " + n + " 个工坊浮层") : "[工坊] 当前没有打开的工坊浮层");
+                    }
+                },
+                OpenImmigrantsReroll = () => OpenToolFromOverlay(OpenImmigrantsReroll),
+                OpenDupeEditor = () => OpenToolFromOverlay(OpenDupeEditor),
+                OpenResearchQueue = () => OpenToolFromOverlay(OpenResearchQueue),
+                ShowMainWindow = () =>
+                {
+                    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                    Show();
+                    Activate();
+                }
+            };
+            _overlayForm = new OverlayForm(ctx);
+            _overlayForm.ShowNoActivate();
+        }
+
+        void OpenToolFromOverlay(Action openModal)
+        {
+            if (openModal == null) return;
+            openModal();
+            if (_pid > 0) OverlayWin32.ReturnFocusToGame(_pid);
+        }
+
+        void ToggleStressFromOverlay()
+        {
+            if (_stressActive) OffStress();
+            else ApplyStress();
+        }
+
+        void ToggleMoraleFromOverlay()
+        {
+            if (_moraleActive) OffMorale();
+            else ApplyMorale();
+        }
+
+        void ToggleMoraleExpFromOverlay()
+        {
+            if (_moraleExpActive) OffMoraleExp();
+            else ApplyMoraleExp();
+        }
+
+        void ToggleWorkSpeedFromOverlay(int bonus)
+        {
+            if (_workSpeedBonus == bonus) SetWorkSpeed(0);
+            else SetWorkSpeed(bonus);
+        }
+
+        void ToggleSurvivalBitFromOverlay(int bit)
+        {
+            if (!EnsureReady()) return;
+            if (bit < 0 || bit >= _chkSurv.Length || _chkSurv[bit] == null) return;
+            _chkSurv[bit].Checked = !_chkSurv[bit].Checked;
+        }
+
+        void ToggleAllSurvivalFromOverlay()
+        {
+            if (!EnsureReady()) return;
+            bool turnOn = (_survivalMask != 31);
+            _suppressSurvivalCheck = true;
+            for (int i = 0; i < _chkSurv.Length; i++)
+                if (_chkSurv[i] != null) _chkSurv[i].Checked = turnOn;
+            _suppressSurvivalCheck = false;
+            OnSurvivalCheckChanged();
+        }
+
+        void TogglePrintPodLockFromOverlay()
+        {
+            if (!EnsureReady() || _chkPrintPod == null) return;
+            _chkPrintPod.Checked = !_chkPrintPod.Checked;
+        }
+
+        void CycleElementForOverlay()
+        {
+            if (_allElems.Count > 0 && FavoriteResources.Count > 0)
+            {
+                int[] favs = FavoriteResources.Snapshot();
+                if (favs.Length > 0)
+                {
+                    bool anyValid = false;
+                    for (int i = 0; i < favs.Length; i++)
+                    {
+                        if (_allElems.Find(x => x.Hash == favs[i]) != null) { anyValid = true; break; }
+                    }
+                    if (anyValid)
+                    {
+                        CycleFavoriteElement();
+                        return;
+                    }
+                }
+            }
+            CycleElementPreset();
+        }
+
+        void MergeDebrisQuickFromOverlay()
+        {
+            if (!EnsureReady()) return;
+            RunBg("同格合并散落物", () =>
+            {
+                string err;
+                if (!_bridge.EnsureHelperLoaded(out err))
+                {
+                    Log("[失败] 加载组件：" + (err ?? "未知"));
+                    return;
+                }
+                EnsureAutoBackupOnce();
+                string res = _bridge.RunHelperCmd("MERGEDEBRIS -1", out err, 8000);
+                if (res != null)
+                {
+                    Log("[完成] 同格散落物已合并：" + res);
+                    NotifyInGame("散落物合并完成");
+                }
+                else
+                    Log("[失败] 合并散落物：" + ErrReason(err));
+            });
         }
 
         void CycleElementPreset()
@@ -1215,9 +1474,17 @@ namespace ONITrainer
         void ApplyHotkeys()
         {
             if (!IsHandleCreated) return;
+            const uint MOD_ALT = 0x0001;
+            const uint MOD_CONTROL = 0x0002;
             const uint MOD_NOREPEAT = 0x4000;
-            for (int i = 1; i <= 6; i++)
+            for (int i = 1; i <= 12; i++)
                 UnregisterHotKey(Handle, i);
+
+            // 游戏内浮窗通用快捷键（不受自定义热键总开关关闭影响，随时可呼出）
+            RegisterHotKey(Handle, 7, MOD_ALT | MOD_NOREPEAT, 0xC0);                // Alt+~
+            RegisterHotKey(Handle, 8, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0xC0);  // Ctrl+Alt+~
+            RegisterHotKey(Handle, 9, MOD_ALT | MOD_NOREPEAT, (uint)'Z');           // Alt+Z
+
             if (!TrainerSettings.EnableHotkeys) return;
             int[] keys = TrainerSettings.GetHotkeys();
             for (int i = 0; i < 6 && i < keys.Length; i++)
@@ -1225,6 +1492,9 @@ namespace ONITrainer
                 if (keys[i] > 0)
                     RegisterHotKey(Handle, i + 1, MOD_NOREPEAT, (uint)keys[i]);
             }
+            RegisterHotKey(Handle, 10, MOD_ALT | MOD_NOREPEAT, (uint)'1');
+            RegisterHotKey(Handle, 11, MOD_ALT | MOD_NOREPEAT, (uint)'2');
+            RegisterHotKey(Handle, 12, MOD_ALT | MOD_NOREPEAT, (uint)'3');
         }
 
         void RefreshHotkeyLabels()
@@ -1257,9 +1527,7 @@ namespace ONITrainer
             string stamp = "[" + DateTime.Now.ToString("HH:mm:ss") + "] ";
             string humanText = UiMessage.HumanizeLine(s);
             string line = stamp + humanText;
-            _log.AppendText(line + "\r\n");
-            _log.SelectionStart = _log.Text.Length;
-            _log.ScrollToCaret();
+            AppendLogLine(line, LogColorFor(humanText));
 
             bool humanized = !string.Equals(humanText, s, StringComparison.Ordinal);
             if (humanized && _uiTip != null)
@@ -1272,6 +1540,41 @@ namespace ONITrainer
                 if (humanized) File.AppendAllText(logPath, stamp + "[详情] " + UiMessage.Detail(s) + "\r\n");
             }
             catch { }
+
+            if (_overlayForm != null && !_overlayForm.IsDisposed &&
+                (humanText.StartsWith("[完成]") || humanText.StartsWith("[失败]") ||
+                 humanText.StartsWith("[未就绪]") || humanText.StartsWith("[取消]")))
+            {
+                bool isErr = humanText.StartsWith("[失败]") || humanText.StartsWith("[未就绪]");
+                _overlayForm.ShowStatusToast(humanText, isErr);
+            }
+        }
+
+        void AppendLogLine(string line, Color color)
+        {
+            if (_log == null || _log.IsDisposed) return;
+            try
+            {
+                _log.SelectionStart = _log.TextLength;
+                _log.SelectionLength = 0;
+                _log.SelectionColor = color;
+                _log.AppendText(line + "\r\n");
+                _log.SelectionColor = _log.ForeColor;
+                _log.SelectionStart = _log.TextLength;
+                _log.ScrollToCaret();
+            }
+            catch { }
+        }
+
+        // 日志按标签分级着色：失败/保护醒目，成功/就绪用强调色，其余保持中性
+        Color LogColorFor(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return C(TXT);
+            if (text.StartsWith("[失败]") || text.StartsWith("[保护]")) return C(0xF0747B);
+            if (text.StartsWith("[完成]") || text.StartsWith("[就绪]")) return C(ACC);
+            if (text.StartsWith("[提示]") || text.StartsWith("[未就绪]") || text.StartsWith("[更新]")) return C(0xF2C45B);
+            if (text.StartsWith("[状态]") || text.StartsWith("[执行中]") || text.StartsWith("[取消]")) return C(0x99A3B2);
+            return C(TXT);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -1395,6 +1698,36 @@ namespace ONITrainer
                     case 4: Spawn(); return;
                     case 5: TechPath(); return;
                     case 6: OpenDupeSkillForm(); return;
+                    case 7:
+                        if (!TrainerSettings.OverlayEnabled || _overlayForm == null || _overlayForm.IsDisposed)
+                            EnsureOverlayCreatedAndShown(false);
+                        else
+                            _overlayForm.ToggleVisible();
+                        return;
+                    case 8:
+                        if (!TrainerSettings.OverlayEnabled || _overlayForm == null || _overlayForm.IsDisposed)
+                            EnsureOverlayCreatedAndShown(false);
+                        if (_overlayForm != null && !_overlayForm.IsDisposed)
+                            _overlayForm.ToggleClickThrough();
+                        return;
+                    case 9:
+                        if (!TrainerSettings.OverlayEnabled || _overlayForm == null || _overlayForm.IsDisposed)
+                            EnsureOverlayCreatedAndShown(true);
+                        else
+                            _overlayForm.ToggleExpanded(true);
+                        return;
+                    case 10:
+                        SetUi(() => { if (_numSpeed != null) _numSpeed.Value = 1; });
+                        ApplySpeed(1);
+                        return;
+                    case 11:
+                        SetUi(() => { if (_numSpeed != null) _numSpeed.Value = 3; });
+                        ApplySpeed(3);
+                        return;
+                    case 12:
+                        SetUi(() => { if (_numSpeed != null) _numSpeed.Value = 10; });
+                        ApplySpeed(10);
+                        return;
                 }
             }
             base.WndProc(ref m);
@@ -1404,6 +1737,7 @@ namespace ONITrainer
         void AutoWatchLoop()
         {
             int failedPid = 0;
+            int warnedPid = 0;
             int connectRetries = 0;
             int queryFails = 0;
             while (!_closing)
@@ -1416,18 +1750,20 @@ namespace ONITrainer
                         continue;
                     }
 
-                    Process[] ps = Process.GetProcessesByName("OxygenNotIncluded");
-                    if (ps.Length == 0)
+                    GameProcessInfo gp = Bridge.FindGameProcess();
+                    if (!gp.ProcessFound)
                     {
                         if (_pid != 0)
                         {
                             _pid = 0;
+                            _runtimeKind = GameRuntimeKind.None;
                             _bridge = null;
                             _info = null;
                             _inSave = false;
                             _lastGamePtr = 0;
                             _timeScale = IntPtr.Zero;
                             failedPid = 0;
+                            warnedPid = 0;
                             connectRetries = 0;
                             queryFails = 0;
                             Mem.Detach();
@@ -1436,22 +1772,67 @@ namespace ONITrainer
                             SetUi(() => { _curElem = null; _allElems.Clear(); UpdateElemLabel(); });
                             Log("[状态] 游戏已关闭，等待重新启动…");
                         }
+                        else if (warnedPid != 0)
+                        {
+                            warnedPid = 0;
+                            SetStatus(ConnPhase.WaitingGame, "● 等待启动游戏…", SUB);
+                        }
                         _stopWatch.Wait(1200);
                         continue;
                     }
 
-                    int pid = ps[0].Id;
-                    foreach (Process p in ps) { try { p.Dispose(); } catch { } }
+                    if (gp.IsSandboxed)
+                    {
+                        if (warnedPid != gp.Pid)
+                        {
+                            warnedPid = gp.Pid;
+                            SetStatus(ConnPhase.Error, "● OniMoono 已开启沙盒，暂不支持连接", WARN, "OniMoono 运行在 AppContainer 沙盒中");
+                            Log("[提示] 检测到 OniMoono 已启用沙盒模式（Sandbox）。请在 Moono 启动器中将 Sandbox 设为 Off（关闭）后重新启动游戏。");
+                        }
+                        _stopWatch.Wait(2500);
+                        continue;
+                    }
 
-                    if (pid != _pid)
+                    if (gp.IsLauncherOnly)
+                    {
+                        if (_phase != ConnPhase.WaitingMono)
+                            SetStatus(ConnPhase.WaitingMono, "● 检测到 OniMoono 启动器，等待开始游戏…", WARN);
+                        _stopWatch.Wait(1000);
+                        continue;
+                    }
+
+                    if (gp.AccessDenied)
+                    {
+                        if (warnedPid != gp.Pid)
+                        {
+                            warnedPid = gp.Pid;
+                            SetStatus(ConnPhase.Error, "● 权限不足，请以管理员运行", ERR, "CreateToolhelp32Snapshot 权限不足");
+                            Log("[失败] 无法访问游戏进程，请右键以管理员身份运行修改器");
+                        }
+                        _stopWatch.Wait(2500);
+                        continue;
+                    }
+
+                    if (gp.Runtime == GameRuntimeKind.None)
+                    {
+                        if (_phase != ConnPhase.WaitingMono)
+                            SetStatus(ConnPhase.WaitingMono, "● 检测到游戏，正在等待启动…", WARN);
+                        _stopWatch.Wait(800);
+                        continue;
+                    }
+
+                    int pid = gp.Pid;
+                    if (pid != _pid || gp.Runtime != _runtimeKind)
                     {
                         _pid = pid;
+                        _runtimeKind = gp.Runtime;
                         _bridge = null;
                         _info = null;
                         _inSave = false;
                         _lastGamePtr = 0;
                         _timeScale = IntPtr.Zero;
                         failedPid = 0;
+                        warnedPid = 0;
                         connectRetries = 0;
                         queryFails = 0;
                         Mem.Detach();
@@ -1465,15 +1846,8 @@ namespace ONITrainer
                             _stopWatch.Wait(2500);
                             continue;
                         }
-                        if (!Bridge.HasMonoModule(_pid))
-                        {
-                            if (_phase != ConnPhase.WaitingMono)
-                                SetStatus(ConnPhase.WaitingMono, "● 检测到游戏，正在等待启动…", WARN);
-                            _stopWatch.Wait(800);
-                            continue;
-                        }
 
-                        if (!Mem.Attach(_pid))
+                        if (_runtimeKind == GameRuntimeKind.Mono && !Mem.Attach(_pid))
                         {
                             failedPid = _pid;
                             SetStatus(ConnPhase.Error, "● 权限不足，请以管理员运行", ERR, "Mem.Attach failed：无法访问游戏进程，可能权限不足");
@@ -1509,11 +1883,35 @@ namespace ONITrainer
                             _stopWatch.Wait(2500);
                             continue;
                         }
+                        if (br.IsCoreClr || _runtimeKind == GameRuntimeKind.CoreClr)
+                        {
+                            string helpErr;
+                            if (!br.EnsureHelperLoaded(out helpErr))
+                            {
+                                connectRetries++;
+                                if (connectRetries >= 3)
+                                {
+                                    failedPid = _pid;
+                                    SetStatus(ConnPhase.Error, "● CoreCLR 桥接初始化失败", ERR, helpErr);
+                                    Log("[失败] " + (helpErr ?? "加载 CoreCLR 组件失败"));
+                                }
+                                _stopWatch.Wait(2500);
+                                continue;
+                            }
+                        }
                         _bridge = br;
                         connectRetries = 0;
                         queryFails = 0;
-                        SetStatus(ConnPhase.WaitingSave, "● 游戏已运行，等待进入存档…", WARN);
-                        Log("[状态] 检测到游戏，等待进入存档…");
+                        if (br.IsCoreClr)
+                        {
+                            SetStatus(ConnPhase.WaitingSave, "● 游戏已运行 (Moono)，等待进入存档…", WARN);
+                            Log("[状态] 检测到 OniMoono（.NET 10），等待进入存档…");
+                        }
+                        else
+                        {
+                            SetStatus(ConnPhase.WaitingSave, "● 游戏已运行，等待进入存档…", WARN);
+                            Log("[状态] 检测到游戏，等待进入存档…");
+                        }
                     }
 
                     bool inSave, busy;
@@ -1543,6 +1941,7 @@ namespace ONITrainer
 
                     if (!inSave)
                     {
+                        string waitText = _bridge.IsCoreClr ? "● 游戏已运行 (Moono)，等待进入存档…" : "● 游戏已运行，等待进入存档…";
                         if (_inSave)
                         {
                             _inSave = false;
@@ -1550,33 +1949,69 @@ namespace ONITrainer
                             _lastGamePtr = 0;
                             ResetToggleBadges();
                             FeatureRuntime.Reset();
-                            SetStatus(ConnPhase.WaitingSave, "● 游戏已运行，等待进入存档…", WARN);
+                            SetStatus(ConnPhase.WaitingSave, waitText, WARN);
                             Log("[状态] 已退出存档，等待重新载入…");
                         }
                         else if (_phase != ConnPhase.WaitingSave)
                         {
-                            SetStatus(ConnPhase.WaitingSave, "● 游戏已运行，等待进入存档…", WARN);
+                            SetStatus(ConnPhase.WaitingSave, waitText, WARN);
                         }
                         _stopWatch.Wait(1000);
                         continue;
                     }
 
-                    if (!_inSave || gamePtr != _lastGamePtr || _info == null)
+                    if (!_inSave || gamePtr != _lastGamePtr || (!_bridge.IsCoreClr && _info == null))
                     {
-                        MonoInfo mi = new MonoInfo();
-                        if (_bridge.Init(mi))
+                        bool okConn = false;
+                        if (_bridge.IsCoreClr)
                         {
-                            _info = mi;
+                            _info = null;
+                            _timeScale = IntPtr.Zero;
+                            okConn = true;
+                        }
+                        else
+                        {
+                            MonoInfo mi = new MonoInfo();
+                            if (_bridge.Init(mi))
+                            {
+                                _info = mi;
+                                _timeScale = Mem.FindTimeScaleAddress();
+                                okConn = true;
+                            }
+                        }
+                        if (okConn)
+                        {
                             _lastGamePtr = gamePtr;
                             _inSave = true;
-                            _timeScale = Mem.FindTimeScaleAddress();
                             ResetToggleBadges();
                             LoadElements();
                             RefreshSaveHeader();
-                            SetStatus(ConnPhase.Ready, "● 已连接存档 · 功能就绪", ACC);
-                            Log("[就绪] 已自动连接存档（地图 " + gw + "x" + gh + "）");
+                            if (_bridge.IsCoreClr)
+                            {
+                                SetStatus(ConnPhase.Ready, "● 已连接存档 (Moono) · 功能就绪", ACC);
+                                Log("[就绪] 已自动连接 OniMoono 存档（地图 " + gw + "x" + gh + "）");
+                            }
+                            else
+                            {
+                                SetStatus(ConnPhase.Ready, "● 已连接存档 · 功能就绪", ACC);
+                                Log("[就绪] 已自动连接存档（地图 " + gw + "x" + gh + "）");
+                            }
                             FeatureRuntime.NotifySaveChanged(gamePtr);
                             if (_featurePage != null) _featurePage.OnConnected(_bridge);
+                            if (TrainerSettings.OverlayEnabled)
+                            {
+                                try
+                                {
+                                    string dmErr;
+                                    if (_bridge.EnsureHelperLoaded(out dmErr))
+                                    {
+                                        string dmRes = _bridge.RunHelperCmd("DISPLAYMODE borderless", out dmErr, 2000);
+                                        if (dmRes != null && dmRes.IndexOf("switched:", StringComparison.OrdinalIgnoreCase) >= 0)
+                                            Log("[完成] 已自动切换为无边框全屏，确保浮窗正常悬浮");
+                                    }
+                                }
+                                catch { }
+                            }
                         }
                     }
                 }
@@ -1588,7 +2023,7 @@ namespace ONITrainer
 
         bool EnsureReady()
         {
-            if (_inSave && _info != null && _bridge != null) return true;
+            if (_inSave && _bridge != null && (_bridge.IsCoreClr || _info != null)) return true;
             if (_pid == 0) Log("[未就绪] 请先启动《缺氧》并进入存档");
             else Log("[未就绪] 等待进入游戏存档后再操作");
             return false;
@@ -2197,6 +2632,46 @@ namespace ONITrainer
         void Skill(bool all)
         {
             if (!EnsureReady()) return;
+            if (_bridge != null && _bridge.IsCoreClr)
+            {
+                RunBg(all ? "全体技能学满" : "全体技能点 +1", () =>
+                {
+                    EnsureAutoBackupOnce();
+                    string err;
+                    string resp = _bridge.RunHelperCmd(all ? "SKILLALL" : "SKILLADD", out err, all ? 15000 : 5000);
+                    if (resp == null)
+                    {
+                        Log("[失败] " + (all ? "全体技能学满：" : "全体技能点 +1：") + ErrReason(err));
+                        return;
+                    }
+                    if (all)
+                    {
+                        Match m = Regex.Match(resp, @"done:(\d+)/(\d+)");
+                        if (m.Success)
+                        {
+                            int ok = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                            int total = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                            if (ok == total)
+                                Log("[完成] 全体技能已学满（" + ok + " 名复制人）");
+                            else
+                                Log("[部分完成] 技能学满：" + ok + "/" + total + " 名复制人");
+                        }
+                        else
+                            Log("[完成] 全体技能已学满");
+                        NotifyInGame("全体技能已学满");
+                    }
+                    else
+                    {
+                        Match m = Regex.Match(resp, @"done:(\d+)");
+                        if (m.Success)
+                            Log("[完成] 全体技能点 +1（" + m.Groups[1].Value + " 名复制人，上限 50）");
+                        else
+                            Log("[完成] 全体技能点 +1（上限 50）");
+                        NotifyInGame("全员技能点 +1");
+                    }
+                });
+                return;
+            }
             RunBg(all ? "全体技能学满" : "全体技能点 +1", () =>
             {
                 EnsureAutoBackupOnce();
@@ -2247,6 +2722,46 @@ namespace ONITrainer
         void OpenDupeSkillForm()
         {
             if (!EnsureReady()) return;
+            if (_bridge != null && _bridge.IsCoreClr)
+            {
+                RunBg("读取复制人列表", () =>
+                {
+                    EnsureAutoBackupOnce();
+                    string err;
+                    string resp = _bridge.RunHelperCmd("DUPESKILLLIST", out err, 5000);
+                    if (resp == null)
+                    {
+                        Log("[失败] 读取复制人列表：" + ErrReason(err));
+                        return;
+                    }
+                    List<DupeInfo> list = new List<DupeInfo>();
+                    int anon = 0;
+                    string[] lines = resp.Split('\n');
+                    for (int i = 1; i < lines.Length; i++)
+                    {
+                        string ln = lines[i].Trim();
+                        if (ln.Length == 0) continue;
+                        string[] p = ln.Split('|');
+                        if (p.Length < 4) continue;
+                        int instId, pts;
+                        if (!int.TryParse(p[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out instId)) continue;
+                        if (!int.TryParse(p[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out pts)) pts = 0;
+                        string model = p[2].Trim();
+                        string name = p[3].Trim();
+                        if (string.IsNullOrEmpty(name))
+                            name = (model.Contains("Bionic") ? "仿生人#" : "复制人#") + (++anon);
+                        list.Add(new DupeInfo { InstanceId = instId, Name = name, Points = pts });
+                    }
+                    list.Sort((x, y) => string.Compare(x.Name, y.Name, StringComparison.CurrentCulture));
+                    if (list.Count == 0) { Log("[失败] 未找到存活复制人"); return; }
+                    SetUi(() =>
+                    {
+                        using (DupeSkillForm f = new DupeSkillForm(list, ApplyDupePoints))
+                            f.ShowDialog(this);
+                    });
+                });
+                return;
+            }
             RunBg("读取复制人列表", () =>
             {
                 EnsureAutoBackupOnce();
@@ -2293,7 +2808,37 @@ namespace ONITrainer
 
         void ApplyDupePoints(DupeInfo d, int add)
         {
-            if (d == null || add <= 0 || _info == null) return;
+            if (d == null || add <= 0) return;
+            if (_bridge != null && _bridge.IsCoreClr)
+            {
+                string err;
+                string cmd = string.Format(CultureInfo.InvariantCulture, "DUPESKILLADD {0} {1}", d.InstanceId, add);
+                string resp = _bridge.RunHelperCmd(cmd, out err, 4000);
+                if (resp == null)
+                {
+                    Log("[失败] 添加技能点：" + ErrReason(err));
+                    return;
+                }
+                if (resp.StartsWith("capped:", StringComparison.Ordinal))
+                {
+                    d.Points = 50;
+                    Log("[提示] " + d.Name + " 已达技能点上限（50 点）");
+                    return;
+                }
+                Match m = Regex.Match(resp, @"pts:(\d+)");
+                if (m.Success)
+                {
+                    int newPts = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                    d.Points = newPts;
+                    Log("[完成] " + d.Name + " 技能点已设为 " + newPts + " 点");
+                }
+                else
+                {
+                    Log("[完成] " + d.Name + " 技能点已更新");
+                }
+                return;
+            }
+            if (_info == null) return;
             float xp = Mem.ReadFloat(d.Resume + _info.OffXp);
             int pts = PointsFromXp(xp, _info.Earned, _info.Cycle, _info.Power);
             int np = Math.Min(pts + add, 50);
@@ -2311,6 +2856,14 @@ namespace ONITrainer
         // ---------- Cell Spawn (gas / liquid / solid unified) ----------
         void ShowPopup(string msg)
         {
+            if (_pid > 0 && OverlayWin32.GetForegroundProcessId() == _pid)
+            {
+                string oneLine = (msg ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+                if (_overlayForm != null && !_overlayForm.IsDisposed)
+                    _overlayForm.ShowStatusToast(oneLine, true);
+                NotifyInGame(oneLine.Length > 36 ? oneLine.Substring(0, 36) : oneLine);
+                return;
+            }
             SetUi(() => MessageBox.Show(this, msg, "ONI 修改器", MessageBoxButtons.OK, MessageBoxIcon.Warning));
         }
 
@@ -2330,6 +2883,33 @@ namespace ONITrainer
                 bool force = _chkForceSolid != null && _chkForceSolid.Checked;
                 string sCmd = string.Format(CultureInfo.InvariantCulture, "CELLSOLID {0} {1} {2} {3}", el.Hash, mass, tempK, force ? 1 : 0);
                 RunCellTool(sCmd, "写入自然固体块 " + el.Name);
+                return;
+            }
+
+            if (_bridge != null && _bridge.IsCoreClr)
+            {
+                RunBg("单格刷资源", () =>
+                {
+                    EnsureAutoBackupOnce();
+                    string cmd = string.Format(CultureInfo.InvariantCulture, "CELLSPAWNCURSOR {0} {1} {2}", el.Hash, mass, tempK);
+                    string err;
+                    string resp = _bridge.RunHelperCmd(cmd, out err, 4000);
+                    if (resp != null)
+                    {
+                        RefreshUndoState();
+                        Log("[完成] 已写入 " + el.Name + "（" + mass + " kg，" + tempC.ToString("0.#") + "℃，可撤销）");
+                        NotifyInGame("写入 " + el.Name);
+                    }
+                    else if (!string.IsNullOrEmpty(err) && err.StartsWith("ERR solid|", StringComparison.Ordinal))
+                    {
+                        string curName = err.Substring("ERR solid|".Length);
+                        if (string.IsNullOrEmpty(curName)) curName = "固体";
+                        ShowPopup("目标格是固体（" + curName + "），无法刷入气体/液体。\n请把鼠标移到气体、液体或真空格（或先选择固体元素并勾选覆盖自然固体砖）。");
+                        Log("[取消] 目标格是固体（" + curName + "）");
+                    }
+                    else
+                        Log("[失败] 写入元素：" + ErrReason(err));
+                });
                 return;
             }
 
@@ -2385,6 +2965,7 @@ namespace ONITrainer
                 int res;
                 if (ParseDone(resp, out res))
                 {
+                    _currentSpeed = v;
                     _speedApplied = (v != 1);
                     SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + v + "x") : "当前：1x（退出自动恢复）");
                     Log(v == 1 ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + v + "x");
@@ -2480,6 +3061,32 @@ namespace ONITrainer
         {
             if (!EnsureReady()) return;
             int v = (int)_numMorale.Value;
+            if (_bridge != null && _bridge.IsCoreClr)
+            {
+                RunBg("设置士气加成", () =>
+                {
+                    EnsureAutoBackupOnce();
+                    string err;
+                    string resp = _bridge.RunHelperCmd("MORALEALL " + v.ToString(CultureInfo.InvariantCulture), out err, 5000);
+                    int ok = 0;
+                    if (resp != null)
+                    {
+                        Match m = Regex.Match(resp, @"done:(-?\d+)");
+                        if (m.Success) int.TryParse(m.Groups[1].Value, out ok);
+                    }
+                    if (ok > 0)
+                    {
+                        _moraleActive = true;
+                        SetToggleBadge(_lblMoraleState, true, "已开启：+" + v);
+                        Log("[完成] 士气加成 +" + v + " 已生效（" + ok + " 名复制人）");
+                    }
+                    else if (resp == null)
+                        Log("[失败] 设置士气加成：" + ErrReason(err));
+                    else
+                        Log("[失败] 未找到可应用的复制人");
+                });
+                return;
+            }
             RunBg("设置士气加成", () =>
             {
                 EnsureAutoBackupOnce();
@@ -2505,6 +3112,26 @@ namespace ONITrainer
         void OffMorale()
         {
             if (!EnsureReady()) return;
+            if (_bridge != null && _bridge.IsCoreClr)
+            {
+                RunBg("关闭士气加成", () =>
+                {
+                    string err;
+                    string resp = _bridge.RunHelperCmd("MORALEALL -1", out err, 5000);
+                    if (resp == null)
+                    {
+                        Log("[失败] 关闭士气加成：" + ErrReason(err));
+                        return;
+                    }
+                    int ok = 0;
+                    Match m = Regex.Match(resp, @"done:(-?\d+)");
+                    if (m.Success) int.TryParse(m.Groups[1].Value, out ok);
+                    _moraleActive = false;
+                    SetToggleBadge(_lblMoraleState, false, "未开启");
+                    Log("[完成] 士气加成已关闭（" + ok + " 名复制人）");
+                });
+                return;
+            }
             RunBg("关闭士气加成", () =>
             {
                 List<long> targets = ResolveLiveResumes();
@@ -2568,6 +3195,7 @@ namespace ONITrainer
                 string res = _bridge.RunHelperCmd("WORKSPEED " + bonus, out err, 5000);
                 if (res != null)
                 {
+                    _workSpeedBonus = bonus;
                     _workSpeedActive = (bonus > 0);
                     SetToggleBadge(_lblWorkState, _workSpeedActive, _workSpeedActive ? ("已开启：+" + bonus) : "未开启");
                     Log(bonus > 0 ? "[完成] 建造/挖掘/机械/移速 +" + bonus + "（成就安全）" : "[完成] 建造/挖掘提速已恢复默认");
@@ -2830,7 +3458,7 @@ namespace ONITrainer
                 _overlayForm.Close();
             if (_settingsChangedHandler != null)
                 TrainerSettings.SettingsChanged -= _settingsChangedHandler;
-            for (int i = 1; i <= 6; i++)
+            for (int i = 1; i <= 12; i++)
                 UnregisterHotKey(Handle, i);
 
             bool needSpeed = _speedApplied;
@@ -2846,7 +3474,7 @@ namespace ONITrainer
             if ((needSpeed || needStress || needMorale || needMoraleExp || needHelperCleanup) && Bridge.IsProcessAlive(pid))
             {
                 try { Hide(); } catch { }
-                if (needSpeed && ts != IntPtr.Zero)
+                if (needSpeed && ts != IntPtr.Zero && (br == null || !br.IsCoreClr))
                 {
                     try { Mem.WriteFloat(ts.ToInt64(), 1f); } catch { }
                 }

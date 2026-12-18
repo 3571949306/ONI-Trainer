@@ -13,8 +13,8 @@ namespace ONITrainer
 {
     public class MapPreviewForm : Form
     {
-        const int BG = 0x16171C, CARD = 0x20222A, INPUT = 0x292C36, ACC = 0x00D68F, ACC_HOV = 0x1CE3A0;
-        const int BTN = 0x323642, BTN_HOV = 0x3E4352, TXT = 0xECEEF2, SUB = 0x949AA8, WARN = 0xF2B138, ERR = 0xF06464;
+        const int BG = 0x111318, CARD = 0x1B1F28, INPUT = 0x252B36, ACC = 0x36D6A4, ACC_HOV = 0x59E5B8;
+        const int BTN = 0x323642, BTN_HOV = 0x3E4352, TXT = 0xF2F5F8, SUB = 0x99A3B2, WARN = 0xF2C45B, ERR = 0xF0747B;
 
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
@@ -1941,6 +1941,8 @@ namespace ONITrainer
             float _zoom = 1f;
             float _panX;
             float _panY;
+            // 底部图例条带高度：地图自适应时避开该区域，图例不再遮挡地图内容
+            const int LegendStripH = 88;
             bool _fittedOnce;
             bool _dragging;
             Point _dragStart;
@@ -1988,11 +1990,13 @@ namespace ONITrainer
             public void ResetFit()
             {
                 if (_data == null || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+                // 底部为图例预留独立条带，避免图例盖住地图与 POI 文字
+                float availH = Math.Max(40f, ClientSize.Height - 24f - LegendStripH);
                 float zx = (ClientSize.Width - 24f) / _data.Width;
-                float zy = (ClientSize.Height - 24f) / _data.Height;
+                float zy = availH / _data.Height;
                 _zoom = Math.Max(0.4f, Math.Min(10f, Math.Min(zx, zy)));
                 _panX = (ClientSize.Width - _data.Width * _zoom) * 0.5f;
-                _panY = (ClientSize.Height - _data.Height * _zoom) * 0.5f;
+                _panY = (ClientSize.Height - LegendStripH - _data.Height * _zoom) * 0.5f;
                 Invalidate();
             }
 
@@ -2158,6 +2162,64 @@ namespace ONITrainer
                     g.DrawRectangle(borderPen, _panX, _panY, dw, dh);
 
                 DrawOverlayTo(g, _panX, _panY, _zoom, _data.Width, _data.Height, false);
+                DrawLegendBox(g);
+            }
+
+            // 屏幕图例：与导出 PNG 的图例一致，避免「颜色无法对照」
+            void DrawLegendBox(Graphics g)
+            {
+                string[] cats = { "start", "metal_volcano", "volcano", "water_geyser", "gas_geyser", "oil", "story", "" };
+                string[] names = { "初始小行星", "金属火山", "火山", "水泉", "气泉", "油井", "故事/遗迹", "其他" };
+                string[] gradeNames = { "S", "A", "B", "C" };
+
+                using (Font f = new Font("Microsoft YaHei UI", 7.5F))
+                {
+                    int rowH = 14;
+                    int colW = 92;
+                    int rows = 4;
+                    int boxW = colW * 2 + 12;
+                    int boxH = rows * rowH + rowH + 12;
+                    int bx = 8;
+                    int by = Math.Max(4, ClientSize.Height - LegendStripH + 2);
+
+                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(205, 0x1B, 0x1F, 0x28)))
+                        g.FillRectangle(bg, bx, by, boxW, boxH);
+                    using (Pen bd = new Pen(Color.FromArgb(0x34, 0x3C, 0x4A), 1f))
+                        g.DrawRectangle(bd, bx, by, boxW, boxH);
+
+                    for (int i = 0; i < cats.Length; i++)
+                    {
+                        int col = i / rows;
+                        int row = i % rows;
+                        int x = bx + 6 + col * colW;
+                        int y = by + 6 + row * rowH;
+                        using (SolidBrush dot = new SolidBrush(MapPreviewForm.CategoryColor(cats[i])))
+                            g.FillEllipse(dot, x, y + 3, 8, 8);
+                        TextRenderer.DrawText(g, names[i], f,
+                            new Rectangle(x + 12, y, colW - 14, rowH),
+                            Color.FromArgb(0xEC, 0xEE, 0xF2),
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    }
+
+                    int gy = by + 6 + rows * rowH;
+                    int gx = bx + 6;
+                    TextRenderer.DrawText(g, "评级", f,
+                        new Rectangle(gx, gy, 30, rowH),
+                        Color.FromArgb(0x99, 0xA3, 0xB2),
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    gx += 32;
+                    for (int i = 0; i < gradeNames.Length; i++)
+                    {
+                        using (SolidBrush dot = new SolidBrush(GradeColor((byte)(i + 1))))
+                            g.FillEllipse(dot, gx, gy + 3, 8, 8);
+                        TextRenderer.DrawText(g, gradeNames[i], f,
+                            new Rectangle(gx + 10, gy, 18, rowH),
+                            Color.FromArgb(0xEC, 0xEE, 0xF2),
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                        gx += 32;
+                    }
+                }
             }
 
             public void DrawOverlayTo(Graphics g, float offX, float offY, float scale, int mapW, int mapH, bool exportDetail)

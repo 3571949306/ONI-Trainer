@@ -33,6 +33,23 @@ namespace ONITrainer
         public List<long> SkillObjects = new List<long>();
     }
 
+    public enum GameRuntimeKind
+    {
+        None = 0,
+        Mono = 1,
+        CoreClr = 2
+    }
+
+    public sealed class GameProcessInfo
+    {
+        public int Pid;
+        public GameRuntimeKind Runtime;
+        public bool ProcessFound;
+        public bool IsLauncherOnly;
+        public bool IsSandboxed;
+        public bool AccessDenied;
+    }
+
     // 桥接能力握手（CAPS 命令）解析结果
     public sealed class BridgeCapabilities
     {
@@ -41,6 +58,7 @@ namespace ONITrainer
         public bool HookReady;
         public bool HelperReady;
         public bool InSave;
+        public string Runtime = "";
         public string[] Features = new string[0];
         public string Raw = "";
 
@@ -67,6 +85,7 @@ namespace ONITrainer
                 else if (string.Equals(k, "hook", StringComparison.OrdinalIgnoreCase)) caps.HookReady = v == "1";
                 else if (string.Equals(k, "helper", StringComparison.OrdinalIgnoreCase)) caps.HelperReady = v == "1";
                 else if (string.Equals(k, "save", StringComparison.OrdinalIgnoreCase)) caps.InSave = v == "1";
+                else if (string.Equals(k, "runtime", StringComparison.OrdinalIgnoreCase)) caps.Runtime = v;
                 else if (string.Equals(k, "features", StringComparison.OrdinalIgnoreCase))
                 {
                     caps.Features = v.Length == 0
@@ -119,6 +138,8 @@ namespace ONITrainer
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Module32FirstW(IntPtr snap, ref MODULEENTRY32W me);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Module32NextW(IntPtr snap, ref MODULEENTRY32W me);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr proc, uint desiredAccess, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int retLen);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct MODULEENTRY32W
@@ -155,6 +176,7 @@ namespace ONITrainer
         readonly object _ioLock = new object();
         string _name;
         bool _helperLoaded;
+        public bool IsCoreClr { get; private set; }
 
         public static string RuntimeDir
         {
@@ -275,11 +297,59 @@ namespace ONITrainer
             }
         }
 
-        public static bool HasMonoModule(int pid)
+        static bool IsProcessAppContainer(int pid)
         {
             if (pid <= 0) return false;
-            IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, (uint)pid);
+            IntPtr hProc = IntPtr.Zero;
+            IntPtr hTok = IntPtr.Zero;
+            try
+            {
+                hProc = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+                if (hProc == IntPtr.Zero) return false;
+                if (!OpenProcessToken(hProc, 0x0008 /* TOKEN_QUERY */, out hTok)) return false;
+                int isAppContainer;
+                int retLen;
+                if (!GetTokenInformation(hTok, 29 /* TokenIsAppContainer */, out isAppContainer, 4, out retLen))
+                    return false;
+                return isAppContainer != 0;
+            }
+            catch { return false; }
+            finally
+            {
+                if (hTok != IntPtr.Zero) CloseHandle(hTok);
+                if (hProc != IntPtr.Zero) CloseHandle(hProc);
+            }
+        }
+
+        static bool ScanProcessModules(
+            int pid,
+            out bool hasMono,
+            out bool hasCoreClr,
+            out bool hasHostfxr,
+            out bool hasMoonoGameNative,
+            out bool hasSdl3,
+            out bool accessDenied)
+        {
+            hasMono = false;
+            hasCoreClr = false;
+            hasHostfxr = false;
+            hasMoonoGameNative = false;
+            hasSdl3 = false;
+            accessDenied = false;
+            if (pid <= 0) return false;
+
+            IntPtr snap = INVALID_HANDLE_VALUE;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, (uint)pid);
+                if (snap != INVALID_HANDLE_VALUE && snap != IntPtr.Zero) break;
+                int err = Marshal.GetLastWin32Error();
+                if (err == 5) { accessDenied = true; return false; }
+                if (err == 24) { Thread.Sleep(15); continue; } // ERROR_BAD_LENGTH during process init
+                return false;
+            }
             if (snap == INVALID_HANDLE_VALUE || snap == IntPtr.Zero) return false;
+
             try
             {
                 MODULEENTRY32W me = new MODULEENTRY32W();
@@ -287,14 +357,170 @@ namespace ONITrainer
                 if (!Module32FirstW(snap, ref me)) return false;
                 do
                 {
-                    if (string.Equals(me.szModule, "mono-2.0-bdwgc.dll", StringComparison.OrdinalIgnoreCase))
-                        return true;
+                    string mod = me.szModule ?? "";
+                    if (string.Equals(mod, "mono-2.0-bdwgc.dll", StringComparison.OrdinalIgnoreCase))
+                        hasMono = true;
+                    else if (string.Equals(mod, "coreclr.dll", StringComparison.OrdinalIgnoreCase))
+                        hasCoreClr = true;
+                    else if (string.Equals(mod, "hostfxr.dll", StringComparison.OrdinalIgnoreCase))
+                        hasHostfxr = true;
+                    else if (string.Equals(mod, "glfw3.dll", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(mod, "SimDLL.dll", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(mod, "fmodstudio.dll", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(mod, "moono_steam_api64.dll", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(mod, "steam_api64.dll", StringComparison.OrdinalIgnoreCase))
+                        hasMoonoGameNative = true;
+                    else if (string.Equals(mod, "SDL3.dll", StringComparison.OrdinalIgnoreCase))
+                        hasSdl3 = true;
                 }
                 while (Module32NextW(snap, ref me));
-                return false;
+                return true;
             }
             catch { return false; }
             finally { CloseHandle(snap); }
+        }
+
+        public static bool HasMonoModule(int pid)
+        {
+            bool hasMono, hasCoreClr, hasHostfxr, hasMoonoGameNative, hasSdl3, accessDenied;
+            if (!ScanProcessModules(pid, out hasMono, out hasCoreClr, out hasHostfxr, out hasMoonoGameNative, out hasSdl3, out accessDenied))
+                return false;
+            return hasMono;
+        }
+
+        public static GameProcessInfo FindGameProcess()
+        {
+            GameProcessInfo info = new GameProcessInfo();
+            Process[] oniProcs = null;
+            try
+            {
+                oniProcs = Process.GetProcessesByName("OxygenNotIncluded");
+                if (oniProcs.Length > 0)
+                {
+                    for (int i = 0; i < oniProcs.Length; i++)
+                    {
+                        int pid = oniProcs[i].Id;
+                        bool hasMono, hasCoreClr, hasHostfxr, hasMoonoGameNative, hasSdl3, accessDenied;
+                        ScanProcessModules(pid, out hasMono, out hasCoreClr, out hasHostfxr, out hasMoonoGameNative, out hasSdl3, out accessDenied);
+                        if (hasMono)
+                        {
+                            info.Pid = pid;
+                            info.Runtime = GameRuntimeKind.Mono;
+                            info.ProcessFound = true;
+                            return info;
+                        }
+                        if (accessDenied && info.Pid == 0)
+                        {
+                            info.Pid = pid;
+                            info.ProcessFound = true;
+                            info.AccessDenied = true;
+                        }
+                        else if (info.Pid == 0)
+                        {
+                            info.Pid = pid;
+                            info.ProcessFound = true;
+                        }
+                    }
+                    return info;
+                }
+            }
+            catch { }
+            finally
+            {
+                if (oniProcs != null)
+                {
+                    for (int i = 0; i < oniProcs.Length; i++)
+                        try { oniProcs[i].Dispose(); } catch { }
+                }
+            }
+
+            Process[] moonoProcs = null;
+            try
+            {
+                moonoProcs = Process.GetProcessesByName("OniMoono");
+                if (moonoProcs.Length == 0) return info;
+
+                int startingPid = 0;
+                int launcherPid = 0;
+                int sandboxPid = 0;
+                int deniedPid = 0;
+
+                for (int i = 0; i < moonoProcs.Length; i++)
+                {
+                    int pid = moonoProcs[i].Id;
+                    bool sandboxed = IsProcessAppContainer(pid);
+                    bool hasMono, hasCoreClr, hasHostfxr, hasMoonoGameNative, hasSdl3, accessDenied;
+                    ScanProcessModules(pid, out hasMono, out hasCoreClr, out hasHostfxr, out hasMoonoGameNative, out hasSdl3, out accessDenied);
+
+                    // Ignore helper processes like --crash-watch (no CoreCLR/hostfxr and not sandboxed)
+                    if (!hasCoreClr && !hasHostfxr && !sandboxed && !accessDenied)
+                        continue;
+
+                    if (sandboxed)
+                    {
+                        if (sandboxPid == 0) sandboxPid = pid;
+                        continue;
+                    }
+                    if (accessDenied)
+                    {
+                        if (deniedPid == 0) deniedPid = pid;
+                        continue;
+                    }
+                    if (hasCoreClr && hasHostfxr && hasMoonoGameNative && !hasSdl3)
+                    {
+                        info.Pid = pid;
+                        info.Runtime = GameRuntimeKind.CoreClr;
+                        info.ProcessFound = true;
+                        return info;
+                    }
+                    if (hasSdl3)
+                    {
+                        if (launcherPid == 0) launcherPid = pid;
+                    }
+                    else if (hasCoreClr || hasHostfxr)
+                    {
+                        if (startingPid == 0) startingPid = pid;
+                    }
+                }
+
+                if (sandboxPid != 0)
+                {
+                    info.Pid = sandboxPid;
+                    info.ProcessFound = true;
+                    info.IsSandboxed = true;
+                    return info;
+                }
+                if (startingPid != 0)
+                {
+                    info.Pid = startingPid;
+                    info.ProcessFound = true;
+                    return info;
+                }
+                if (deniedPid != 0)
+                {
+                    info.Pid = deniedPid;
+                    info.ProcessFound = true;
+                    info.AccessDenied = true;
+                    return info;
+                }
+                if (launcherPid != 0)
+                {
+                    info.Pid = launcherPid;
+                    info.ProcessFound = true;
+                    info.IsLauncherOnly = true;
+                    return info;
+                }
+            }
+            catch { }
+            finally
+            {
+                if (moonoProcs != null)
+                {
+                    for (int i = 0; i < moonoProcs.Length; i++)
+                        try { moonoProcs[i].Dispose(); } catch { }
+                }
+            }
+            return info;
         }
 
         public static bool IsProcessAlive(int pid)
@@ -349,8 +575,17 @@ namespace ONITrainer
             if (_helperLoaded) return true;
             string path = EnsurePreviewHelperDll(out err);
             if (string.IsNullOrEmpty(path)) return false;
-            string shortPath = ToShortPath(path);
-            string resp = Cmd("LOADHELPER " + shortPath, 2000, 8000);
+            string req;
+            if (IsCoreClr)
+            {
+                string asmName = AssemblyName.GetAssemblyName(path).Name;
+                req = "LOADHELPER " + path + "|" + asmName;
+            }
+            else
+            {
+                req = "LOADHELPER " + ToShortPath(path);
+            }
+            string resp = Cmd(req, 2500, 12000);
             if (resp != null && resp.StartsWith("OK"))
             {
                 _helperLoaded = true;
@@ -735,7 +970,10 @@ namespace ONITrainer
         bool Ping()
         {
             string pong = Cmd("PING", 400, 1200);
-            return pong != null && pong.StartsWith("OK");
+            if (pong == null || !pong.StartsWith("OK")) return false;
+            if (pong.IndexOf("coreclr", StringComparison.OrdinalIgnoreCase) >= 0)
+                IsCoreClr = true;
+            return true;
         }
 
         static bool WaitPing(Bridge b, int attempts, int delayMs)

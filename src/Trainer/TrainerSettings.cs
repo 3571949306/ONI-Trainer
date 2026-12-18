@@ -20,7 +20,14 @@ namespace ONITrainer
         static int _hotkeyDupeSkill = 0x79; // F10
         static bool _showInGameToast = true;
         static bool _autoBackupSave = true;
-        static bool _overlayEnabled;
+        static bool _overlayEnabled = true;
+        static int _overlayIdleOpacity = 35;
+        static int _overlayHoverOpacity = 82;
+        static bool _overlayAutoFade = true;
+        static bool _overlayAutoCollapse;
+        static bool _overlayHideOutsideGame;
+        static int _overlayPosX = -1;
+        static int _overlayPosY = -1;
         static bool _autoCheckUpdate;
         static bool _firstRunDone;
         static string _lastSeedCoord = "";
@@ -42,6 +49,13 @@ namespace ONITrainer
         public static bool ShowInGameToast { get { EnsureLoaded(); return _showInGameToast; } }
         public static bool AutoBackupSave { get { EnsureLoaded(); return _autoBackupSave; } }
         public static bool OverlayEnabled { get { EnsureLoaded(); return _overlayEnabled; } }
+        public static int OverlayIdleOpacity { get { EnsureLoaded(); return _overlayIdleOpacity; } }
+        public static int OverlayHoverOpacity { get { EnsureLoaded(); return _overlayHoverOpacity; } }
+        public static bool OverlayAutoFade { get { EnsureLoaded(); return _overlayAutoFade; } }
+        public static bool OverlayAutoCollapse { get { EnsureLoaded(); return _overlayAutoCollapse; } }
+        public static bool OverlayHideOutsideGame { get { EnsureLoaded(); return _overlayHideOutsideGame; } }
+        public static int OverlayPosX { get { EnsureLoaded(); return _overlayPosX; } }
+        public static int OverlayPosY { get { EnsureLoaded(); return _overlayPosY; } }
         public static bool AutoCheckUpdate { get { EnsureLoaded(); return _autoCheckUpdate; } }
         // 批A·A1：首次启动向导是否已看过的标记；旧 settings.ini 无此字段时按 false（会弹一次向导）
         public static bool FirstRunDone { get { EnsureLoaded(); return _firstRunDone; } }
@@ -132,7 +146,21 @@ namespace ONITrainer
                         else if (string.Equals(k, "AutoBackupSave", StringComparison.OrdinalIgnoreCase))
                             _autoBackupSave = ParseBool(v, true);
                         else if (string.Equals(k, "OverlayEnabled", StringComparison.OrdinalIgnoreCase))
-                            _overlayEnabled = ParseBool(v, false);
+                            _overlayEnabled = ParseBool(v, true);
+                        else if (string.Equals(k, "OverlayIdleOpacity", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _overlayIdleOpacity = ClampInt(iv, 15, 90);
+                        else if (string.Equals(k, "OverlayHoverOpacity", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _overlayHoverOpacity = ClampInt(iv, 45, 98);
+                        else if (string.Equals(k, "OverlayAutoFade", StringComparison.OrdinalIgnoreCase))
+                            _overlayAutoFade = ParseBool(v, true);
+                        else if (string.Equals(k, "OverlayAutoCollapse", StringComparison.OrdinalIgnoreCase))
+                            _overlayAutoCollapse = ParseBool(v, false);
+                        else if (string.Equals(k, "OverlayHideOutsideGame", StringComparison.OrdinalIgnoreCase))
+                            _overlayHideOutsideGame = ParseBool(v, false);
+                        else if (string.Equals(k, "OverlayPosX", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _overlayPosX = iv;
+                        else if (string.Equals(k, "OverlayPosY", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _overlayPosY = iv;
                         else if (string.Equals(k, "AutoCheckUpdate", StringComparison.OrdinalIgnoreCase))
                             _autoCheckUpdate = ParseBool(v, false);
                         else if (string.Equals(k, "FirstRunDone", StringComparison.OrdinalIgnoreCase))
@@ -169,7 +197,14 @@ namespace ONITrainer
             _hotkeyDupeSkill = DefaultHotkeys[5];
             _showInGameToast = true;
             _autoBackupSave = true;
-            _overlayEnabled = false;
+            _overlayEnabled = true;
+            _overlayIdleOpacity = 35;
+            _overlayHoverOpacity = 82;
+            _overlayAutoFade = true;
+            _overlayAutoCollapse = false;
+            _overlayHideOutsideGame = false;
+            _overlayPosX = -1;
+            _overlayPosY = -1;
             _autoCheckUpdate = false;
             _firstRunDone = false;
             _lastSeedCoord = "";
@@ -196,6 +231,13 @@ namespace ONITrainer
         {
             if (vk <= 0 || vk > 254) return 0;
             return vk;
+        }
+
+        static int ClampInt(int v, int min, int max)
+        {
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
         }
 
         static void EnsureLoaded()
@@ -354,6 +396,44 @@ namespace ONITrainer
             if (changed) RaiseEvent(SettingsChanged);
         }
 
+        public static void SetOverlayAppearance(int idlePct, int hoverPct, bool autoFade, bool autoCollapse, bool hideOutsideGame)
+        {
+            int cIdle = ClampInt(idlePct, 15, 90);
+            int cHover = ClampInt(Math.Max(hoverPct, cIdle), 45, 98);
+            bool changed;
+            lock (_lock)
+            {
+                EnsureLoaded();
+                changed = _overlayIdleOpacity != cIdle ||
+                          _overlayHoverOpacity != cHover ||
+                          _overlayAutoFade != autoFade ||
+                          _overlayAutoCollapse != autoCollapse ||
+                          _overlayHideOutsideGame != hideOutsideGame;
+                if (changed)
+                {
+                    _overlayIdleOpacity = cIdle;
+                    _overlayHoverOpacity = cHover;
+                    _overlayAutoFade = autoFade;
+                    _overlayAutoCollapse = autoCollapse;
+                    _overlayHideOutsideGame = hideOutsideGame;
+                    SaveInternal();
+                }
+            }
+            if (changed) RaiseEvent(SettingsChanged);
+        }
+
+        public static void SetOverlayPosition(int x, int y)
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_overlayPosX == x && _overlayPosY == y) return;
+                _overlayPosX = x;
+                _overlayPosY = y;
+                SaveInternal();
+            }
+        }
+
         static void RaiseEvent(Action cb)
         {
             if (cb != null)
@@ -384,6 +464,13 @@ namespace ONITrainer
                 sb.AppendLine("ShowInGameToast=" + (_showInGameToast ? "1" : "0"));
                 sb.AppendLine("AutoBackupSave=" + (_autoBackupSave ? "1" : "0"));
                 sb.AppendLine("OverlayEnabled=" + (_overlayEnabled ? "1" : "0"));
+                sb.AppendLine("OverlayIdleOpacity=" + _overlayIdleOpacity);
+                sb.AppendLine("OverlayHoverOpacity=" + _overlayHoverOpacity);
+                sb.AppendLine("OverlayAutoFade=" + (_overlayAutoFade ? "1" : "0"));
+                sb.AppendLine("OverlayAutoCollapse=" + (_overlayAutoCollapse ? "1" : "0"));
+                sb.AppendLine("OverlayHideOutsideGame=" + (_overlayHideOutsideGame ? "1" : "0"));
+                sb.AppendLine("OverlayPosX=" + _overlayPosX);
+                sb.AppendLine("OverlayPosY=" + _overlayPosY);
                 sb.AppendLine("AutoCheckUpdate=" + (_autoCheckUpdate ? "1" : "0"));
                 sb.AppendLine("FirstRunDone=" + (_firstRunDone ? "1" : "0"));
                 sb.AppendLine("LastSeedCoord=" + (_lastSeedCoord ?? ""));

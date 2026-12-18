@@ -10,8 +10,8 @@ namespace ONITrainer
 {
     public class SettingsForm : Form
     {
-        const int BG = 0x16171C, CARD = 0x20222A, ACC = 0x00D68F, ACC_HOV = 0x1CE3A0;
-        const int BTN = 0x323642, BTN_HOV = 0x3E4352, WARN = 0xF5A623, TXT = 0xECEEF2, SUB = 0x949AA8;
+        const int BG = 0x111318, CARD = 0x1B1F28, ACC = 0x36D6A4, ACC_HOV = 0x59E5B8;
+        const int BTN = 0x323642, BTN_HOV = 0x3E4352, WARN = 0xF2C45B, TXT = 0xF2F5F8, SUB = 0x99A3B2;
 
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
@@ -23,6 +23,8 @@ namespace ONITrainer
         CheckBox _chkToast;
         CheckBox _chkBackup;
         CheckBox _chkOverlay;
+        NumericUpDown _numIdleOpacity, _numHoverOpacity;
+        CheckBox _chkAutoFade, _chkHideOutside;
         CheckBox _chkAutoUpdate;
         Button _btnCheckUpdate;
         volatile bool _checkingUpdate;
@@ -47,7 +49,7 @@ namespace ONITrainer
             _hotkeys = TrainerSettings.GetHotkeys();
 
             Text = "设置与关于  ·  ONI Trainer";
-            ClientSize = new Size(560, 682);
+            ClientSize = new Size(560, 680);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -80,7 +82,7 @@ namespace ONITrainer
             {
                 Text = "01  高级功能开关",
                 Location = new Point(16, 50),
-                Size = new Size(528, 120),
+                Size = new Size(528, 112),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -91,7 +93,7 @@ namespace ONITrainer
                 Text = "启用高级功能（开局喷泉筛选规则 + 地图纯元素/温度图层）",
                 ForeColor = C(TXT),
                 Font = _fontBold,
-                Location = new Point(14, 22),
+                Location = new Point(14, 20),
                 Size = new Size(498, 22),
                 Checked = TrainerSettings.AdvancedMode
             };
@@ -102,7 +104,7 @@ namespace ONITrainer
                 Text = "关闭（默认）：保持开局种子筛选界面简洁，保留「交互式地图预览 + 间歇泉/火山清单」。",
                 ForeColor = C(SUB),
                 Font = _fontReg,
-                Location = new Point(18, 48),
+                Location = new Point(18, 45),
                 Size = new Size(494, 20)
             });
 
@@ -112,16 +114,16 @@ namespace ONITrainer
                        "  地图预览的「纯元素色 / 温度热力图切换与分类标注过滤」。",
                 ForeColor = C(0xBFD8CF),
                 Font = _fontReg,
-                Location = new Point(18, 70),
-                Size = new Size(494, 42)
+                Location = new Point(18, 66),
+                Size = new Size(494, 40)
             });
 
             // 2. 全局快捷键配置
             GroupBox grpHk = new GroupBox
             {
                 Text = "02  全局快捷键",
-                Location = new Point(16, 178),
-                Size = new Size(528, 198),
+                Location = new Point(16, 170),
+                Size = new Size(528, 188),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -189,7 +191,7 @@ namespace ONITrainer
             Button btnResetHk = new Button
             {
                 Text = "恢复默认 (F5 - F10)",
-                Location = new Point(14, 158),
+                Location = new Point(14, 152),
                 Size = new Size(164, 28),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
@@ -219,8 +221,8 @@ namespace ONITrainer
             GroupBox grpUx = new GroupBox
             {
                 Text = "03  实用体验、存档保护与更新",
-                Location = new Point(16, 384),
-                Size = new Size(528, 150),
+                Location = new Point(16, 366),
+                Size = new Size(528, 176),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -250,21 +252,85 @@ namespace ONITrainer
 
             _chkOverlay = new CheckBox
             {
-                Text = "启用半透明迷你浮窗（Alt+~ 显示/隐藏，Ctrl+Alt+~ 鼠标穿透）",
+                Text = "启用迷你高透明浮窗（Alt+~ 显隐，Alt+Z 展开，Ctrl+Alt+~ 穿透，Alt+1/2/3 倍速）",
                 ForeColor = C(TXT),
                 Font = _fontReg,
                 Location = new Point(14, 78),
-                Size = new Size(500, 22),
+                Size = new Size(506, 22),
                 Checked = TrainerSettings.OverlayEnabled
             };
             grpUx.Controls.Add(_chkOverlay);
+
+            grpUx.Controls.Add(new Label
+            {
+                Text = "待机%",
+                ForeColor = C(SUB),
+                Font = _fontReg,
+                Location = new Point(32, 109),
+                Size = new Size(44, 20)
+            });
+            _numIdleOpacity = new NumericUpDown
+            {
+                Minimum = 15M,
+                Maximum = 90M,
+                Value = Math.Max(15, Math.Min(90, TrainerSettings.OverlayIdleOpacity)),
+                Location = new Point(78, 106),
+                Size = new Size(52, 23),
+                BackColor = C(CARD),
+                ForeColor = C(TXT),
+                Font = _fontReg
+            };
+            grpUx.Controls.Add(_numIdleOpacity);
+
+            grpUx.Controls.Add(new Label
+            {
+                Text = "悬停%",
+                ForeColor = C(SUB),
+                Font = _fontReg,
+                Location = new Point(140, 109),
+                Size = new Size(44, 20)
+            });
+            _numHoverOpacity = new NumericUpDown
+            {
+                Minimum = 45M,
+                Maximum = 98M,
+                Value = Math.Max(45, Math.Min(98, TrainerSettings.OverlayHoverOpacity)),
+                Location = new Point(186, 106),
+                Size = new Size(52, 23),
+                BackColor = C(CARD),
+                ForeColor = C(TXT),
+                Font = _fontReg
+            };
+            grpUx.Controls.Add(_numHoverOpacity);
+
+            _chkAutoFade = new CheckBox
+            {
+                Text = "悬停渐显",
+                ForeColor = C(TXT),
+                Font = _fontReg,
+                Location = new Point(252, 107),
+                Size = new Size(92, 22),
+                Checked = TrainerSettings.OverlayAutoFade
+            };
+            grpUx.Controls.Add(_chkAutoFade);
+
+            _chkHideOutside = new CheckBox
+            {
+                Text = "切出游戏隐藏",
+                ForeColor = C(TXT),
+                Font = _fontReg,
+                Location = new Point(352, 107),
+                Size = new Size(124, 22),
+                Checked = TrainerSettings.OverlayHideOutsideGame
+            };
+            grpUx.Controls.Add(_chkHideOutside);
 
             _chkAutoUpdate = new CheckBox
             {
                 Text = "启动时自动检查 GitHub 发布更新（默认关闭）",
                 ForeColor = C(TXT),
                 Font = _fontReg,
-                Location = new Point(14, 106),
+                Location = new Point(14, 138),
                 Size = new Size(372, 22),
                 Checked = TrainerSettings.AutoCheckUpdate
             };
@@ -273,7 +339,7 @@ namespace ONITrainer
             _btnCheckUpdate = new Button
             {
                 Text = "立即检查更新",
-                Location = new Point(396, 103),
+                Location = new Point(396, 135),
                 Size = new Size(118, 28),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
@@ -290,8 +356,8 @@ namespace ONITrainer
             GroupBox grpAbout = new GroupBox
             {
                 Text = "04  关于",
-                Location = new Point(16, 542),
-                Size = new Size(528, 78),
+                Location = new Point(16, 550),
+                Size = new Size(528, 74),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -333,7 +399,7 @@ namespace ONITrainer
             Button btnOpenLog = new Button
             {
                 Text = "打开日志目录",
-                Location = new Point(16, 632),
+                Location = new Point(16, 634),
                 Size = new Size(124, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),
@@ -348,7 +414,7 @@ namespace ONITrainer
             Button btnSave = new Button
             {
                 Text = "保存",
-                Location = new Point(348, 632),
+                Location = new Point(348, 634),
                 Size = new Size(94, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(ACC),
@@ -361,6 +427,12 @@ namespace ONITrainer
             btnSave.Click += (s, e) =>
             {
                 CancelCapture();
+                TrainerSettings.SetOverlayAppearance(
+                    (int)_numIdleOpacity.Value,
+                    (int)_numHoverOpacity.Value,
+                    _chkAutoFade.Checked,
+                    TrainerSettings.OverlayAutoCollapse,
+                    _chkHideOutside.Checked);
                 TrainerSettings.SaveAll(
                     _chkAdvanced.Checked,
                     _chkEnableHotkeys.Checked,
@@ -376,7 +448,7 @@ namespace ONITrainer
             Button btnCancel = new Button
             {
                 Text = "取消",
-                Location = new Point(450, 632),
+                Location = new Point(450, 634),
                 Size = new Size(94, 30),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = C(BTN),

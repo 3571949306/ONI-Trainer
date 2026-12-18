@@ -235,6 +235,24 @@ namespace ONITrainer
                 string cand = Path.Combine(libs[i], "steamapps", "common", "OxygenNotIncluded");
                 if (IsValidGameDir(cand)) return cand;
             }
+
+            try
+            {
+                string moonoLaunch = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "oni-moono", "launch.json");
+                if (File.Exists(moonoLaunch))
+                {
+                    string json = File.ReadAllText(moonoLaunch, Encoding.UTF8);
+                    Match m = Regex.Match(json, "\"Game\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
+                    if (m.Success)
+                    {
+                        string cand = m.Groups[1].Value.Replace("\\\\", "\\").Replace('/', '\\');
+                        if (IsValidGameDir(cand)) return cand;
+                    }
+                }
+            }
+            catch { }
             return null;
         }
 

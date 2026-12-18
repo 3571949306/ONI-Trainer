@@ -12,7 +12,7 @@ using System.Threading;
 
 namespace ONIPreviewHelper
 {
-    public static class Entry
+    public static partial class Entry
     {
         const BindingFlags ALL = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
         static readonly object s_lock = new object();
@@ -20,6 +20,7 @@ namespace ONIPreviewHelper
         static Assembly s_asmCs;
         static Assembly s_asmFp;
         static Assembly s_asmCore;
+        static Assembly s_asmMoonoEngine;
         static bool s_isHeadlessWorker;
         static string s_headlessGameDir;
         static Dictionary<string, string> s_headlessPo;
@@ -155,6 +156,7 @@ namespace ONIPreviewHelper
         static MethodInfo s_mSoaGetConduit, s_mFlowGetContents, s_mFlowSetContents, s_mFlowHasConduit;
         static MethodInfo s_mSaveGetPath, s_mStudyCancel, s_mStudyRefresh, s_mStudyTrigger;
         static MethodInfo s_mGetComponent, s_mAmountsGet, s_mAmtGetMax, s_mAmtSetVal;
+        static FieldInfo s_fAmtInstValue;
         static MethodInfo s_mAttrsGet, s_mAttrInstAdd, s_mAttrInstRemove, s_mAttrLevelGet, s_mAttrLevelSet;
         static FieldInfo s_fAttrInstMods, s_fAttrLevelVal;
         static MethodInfo s_mTraitsRemove, s_mTraitsAdd, s_mTraitsHasStr, s_mTraitGetName, s_mTraitGetTooltip;
@@ -286,6 +288,16 @@ namespace ONIPreviewHelper
         static MethodInfo s_mLcmGetNetForCell, s_mSysGetNetworks, s_mLcnOutVal, s_mLcnWireCount, s_mLcnSenders, s_mLcnReceivers, s_mLcnBitsUsed;
         static MethodInfo s_mLwGetNetCell, s_mSenderCell, s_mSenderVal, s_mReceiverCell;
 
+        // 房间维度（只读）：Game.roomProber → GetCavityForCell(cell) → CavityInfo.room → Room.GetProperName()
+        static FieldInfo s_fGameRoomProber, s_fCavRoom;
+        static MethodInfo s_mRpGetCavityForCell, s_mRoomGetProperName;
+        static PropertyInfo s_pCavNumCells;
+
+        // 殖民地状态（只读）：GameClock.Instance → GetCycle() / GetCurrentCycleAsPercentage()
+        static Type s_tGameClock;
+        static FieldInfo s_fGameClockInstance;
+        static MethodInfo s_mGameClockGetCycle, s_mGameClockCyclePct;
+
         // 固定镜头偏移运行态（桥接层每帧调用 TickCameraOffset 做幂等校准）
         static bool s_camOffEnabled;
         static float s_camOffDx, s_camOffDy;
@@ -293,6 +305,10 @@ namespace ONIPreviewHelper
         static float s_camAnchorX, s_camAnchorY;
         static int s_camAnchorWorld = -1;
         static string s_camMode = "off";
+
+        // 显示模式检测/无边框全屏切换（仅主线程 ExecMainThread 调用）
+        static Type s_tScreen, s_tFullScreenMode;
+        static PropertyInfo s_pScreenFullScreenMode, s_pScreenWidth, s_pScreenHeight;
         static int s_camErrStreak;
 
         static string s_lastGenError;
@@ -372,7 +388,10 @@ namespace ONIPreviewHelper
                 if (string.Equals(n, "Assembly-CSharp", StringComparison.OrdinalIgnoreCase)) s_asmCs = asms[i];
                 else if (string.Equals(n, "Assembly-CSharp-firstpass", StringComparison.OrdinalIgnoreCase)) s_asmFp = asms[i];
                 else if (string.Equals(n, "UnityEngine.CoreModule", StringComparison.OrdinalIgnoreCase)) s_asmCore = asms[i];
+                else if (string.Equals(n, "OniMoono.UnityEngine", StringComparison.OrdinalIgnoreCase)) s_asmMoonoEngine = asms[i];
             }
+            if (s_asmCore == null && s_asmMoonoEngine != null)
+                s_asmCore = s_asmMoonoEngine;
             if (s_asmCs == null || s_asmFp == null || s_asmCore == null)
             {
                 err = "missing-game-assemblies";
@@ -3967,6 +3986,7 @@ namespace ONIPreviewHelper
                     s_mAmountsGet = s_tAmounts.GetMethod("Get", ALL, null, new Type[] { typeof(string) }, null);
                     s_mAmtGetMax = tAmtInst.GetMethod("GetMax", ALL);
                     s_mAmtSetVal = tAmtInst.GetMethod("SetValue", ALL, null, new Type[] { typeof(float) }, null);
+                    s_fAmtInstValue = tAmtInst.GetField("value", ALL);
                 }
 
                 Type tAttrs = s_asmCs.GetType("Klei.AI.Attributes", false);
@@ -4288,6 +4308,7 @@ namespace ONIPreviewHelper
 
                 InitLogisticsReflection();
                 InitOverlayReflection();
+                InitScreenReflection();
 
                 s_inSaveResolved = true;
                 return true;
@@ -5223,8 +5244,20 @@ namespace ONIPreviewHelper
                     return CmdCellVac(arg);
                 if (string.Equals(verb, "CELLSPAWN", StringComparison.OrdinalIgnoreCase))
                     return CmdCellSpawn(arg);
+                if (string.Equals(verb, "CELLSPAWNCURSOR", StringComparison.OrdinalIgnoreCase))
+                    return CmdCellSpawnCursor(arg);
                 if (string.Equals(verb, "CELLSOLID", StringComparison.OrdinalIgnoreCase))
                     return CmdCellSolid(arg);
+                if (string.Equals(verb, "SKILLADD", StringComparison.OrdinalIgnoreCase))
+                    return CmdSkillAdd();
+                if (string.Equals(verb, "SKILLALL", StringComparison.OrdinalIgnoreCase))
+                    return CmdSkillAll();
+                if (string.Equals(verb, "DUPESKILLLIST", StringComparison.OrdinalIgnoreCase))
+                    return CmdDupeSkillList();
+                if (string.Equals(verb, "DUPESKILLADD", StringComparison.OrdinalIgnoreCase))
+                    return CmdDupeSkillAdd(arg);
+                if (string.Equals(verb, "MORALEALL", StringComparison.OrdinalIgnoreCase))
+                    return CmdMoraleAll(arg);
                 if (string.Equals(verb, "CONDUITVAC", StringComparison.OrdinalIgnoreCase))
                     return CmdConduitVac(arg);
                 if (string.Equals(verb, "CELLUNDO", StringComparison.OrdinalIgnoreCase))
@@ -5288,12 +5321,16 @@ namespace ONIPreviewHelper
                 }
                 if (string.Equals(verb, "INFOCARD", StringComparison.OrdinalIgnoreCase))
                     return CmdInfoCard();
+                if (string.Equals(verb, "COLONYINFO", StringComparison.OrdinalIgnoreCase))
+                    return CmdColonyInfo();
                 if (string.Equals(verb, "GASSNAP", StringComparison.OrdinalIgnoreCase))
                     return CmdGasSnap(arg);
                 if (string.Equals(verb, "MAPSNAP", StringComparison.OrdinalIgnoreCase))
                     return CmdMapSnap(arg);
                 if (string.Equals(verb, "AUTOSNAP", StringComparison.OrdinalIgnoreCase))
                     return CmdAutoSnap(arg);
+                if (string.Equals(verb, "DISPLAYMODE", StringComparison.OrdinalIgnoreCase))
+                    return CmdDisplayMode(arg);
                 if (string.Equals(verb, "CLEANUP", StringComparison.OrdinalIgnoreCase))
                 {
                     s_undoStack.Clear();
@@ -5315,6 +5352,53 @@ namespace ONIPreviewHelper
                 Exception inner = e;
                 while (inner.InnerException != null) inner = inner.InnerException;
                 return "ERR exc:" + inner.Message;
+            }
+        }
+
+        static void InitScreenReflection()
+        {
+            if (s_asmCore == null || s_pScreenFullScreenMode != null) return;
+            try
+            {
+                s_tScreen = s_asmCore.GetType("UnityEngine.Screen", false);
+                s_tFullScreenMode = s_asmCore.GetType("UnityEngine.FullScreenMode", false);
+                if (s_tScreen != null)
+                {
+                    s_pScreenFullScreenMode = s_tScreen.GetProperty("fullScreenMode", ALL);
+                    s_pScreenWidth = s_tScreen.GetProperty("width", ALL);
+                    s_pScreenHeight = s_tScreen.GetProperty("height", ALL);
+                }
+            }
+            catch { }
+        }
+
+        static string CmdDisplayMode(string arg)
+        {
+            InitScreenReflection();
+            if (s_pScreenFullScreenMode == null || s_tFullScreenMode == null)
+                return "ERR no-screen-api";
+            try
+            {
+                object modeObj = s_pScreenFullScreenMode.GetValue(null, null);
+                int modeVal = modeObj != null ? Convert.ToInt32(modeObj, CultureInfo.InvariantCulture) : -1;
+                string modeName = modeObj != null ? modeObj.ToString() : "Unknown";
+                int w = s_pScreenWidth != null ? Convert.ToInt32(s_pScreenWidth.GetValue(null, null), CultureInfo.InvariantCulture) : 0;
+                int h = s_pScreenHeight != null ? Convert.ToInt32(s_pScreenHeight.GetValue(null, null), CultureInfo.InvariantCulture) : 0;
+
+                if (!string.IsNullOrEmpty(arg) && string.Equals(arg.Trim(), "borderless", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (modeVal == 0)
+                    {
+                        s_pScreenFullScreenMode.SetValue(null, Enum.ToObject(s_tFullScreenMode, 1), null);
+                        return "OK switched:FullScreenWindow";
+                    }
+                    return "OK already:" + modeName;
+                }
+                return string.Format(CultureInfo.InvariantCulture, "OK mode:{0}|{1}|{2}x{3}", modeVal, modeName, w, h);
+            }
+            catch (Exception ex)
+            {
+                return "ERR displaymode:" + SanitizeFieldToken(ex.Message);
             }
         }
 
@@ -9490,6 +9574,51 @@ namespace ONIPreviewHelper
                 s_tILogicReceiver = s_asmCs.GetType("ILogicEventReceiver", false);
                 if (s_tILogicReceiver != null)
                     s_mReceiverCell = s_tILogicReceiver.GetMethod("GetLogicCell", ALL, null, Type.EmptyTypes, null);
+
+                // 房间（Room）只读绑定；任一环节缺失即降级为「无房间信息」，不影响其余字段
+                try
+                {
+                    if (s_tGame != null) s_fGameRoomProber = s_tGame.GetField("roomProber", ALL);
+                    Type tRp = s_asmCs.GetType("RoomProber", false);
+                    if (tRp != null)
+                    {
+                        try { s_mRpGetCavityForCell = tRp.GetMethod("GetCavityForCell", ALL, null, new Type[] { typeof(int) }, null); }
+                        catch { s_mRpGetCavityForCell = null; }
+                        if (s_mRpGetCavityForCell == null)
+                        {
+                            try { s_mRpGetCavityForCell = tRp.GetMethod("GetCavityForCell", ALL); }
+                            catch { s_mRpGetCavityForCell = null; }
+                        }
+                    }
+                    Type tCav = s_asmCs.GetType("CavityInfo", false);
+                    if (tCav != null)
+                    {
+                        s_fCavRoom = tCav.GetField("room", ALL);
+                        s_pCavNumCells = tCav.GetProperty("NumCells", ALL);
+                    }
+                    Type tRoom = s_asmCs.GetType("Room", false);
+                    if (tRoom != null)
+                    {
+                        try { s_mRoomGetProperName = tRoom.GetMethod("GetProperName", ALL, null, Type.EmptyTypes, null); }
+                        catch { s_mRoomGetProperName = null; }
+                    }
+                }
+                catch { }
+
+                // 殖民地状态只读绑定（缺失时 COLONYINFO 返回 0，不影响其他命令）
+                try
+                {
+                    s_tGameClock = s_asmCs.GetType("GameClock", false);
+                    if (s_tGameClock != null)
+                    {
+                        s_fGameClockInstance = s_tGameClock.GetField("Instance", ALL);
+                        try { s_mGameClockGetCycle = s_tGameClock.GetMethod("GetCycle", ALL, null, Type.EmptyTypes, null); }
+                        catch { s_mGameClockGetCycle = null; }
+                        try { s_mGameClockCyclePct = s_tGameClock.GetMethod("GetCurrentCycleAsPercentage", ALL, null, Type.EmptyTypes, null); }
+                        catch { s_mGameClockCyclePct = null; }
+                    }
+                }
+                catch { }
             }
             catch { }
         }
@@ -9688,6 +9817,84 @@ namespace ONIPreviewHelper
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
             if (File.Exists(finalPath)) File.Delete(finalPath);
             File.Move(tmpPath, finalPath);
+        }
+
+        // 殖民地只读概览：周期 / 周期进度 / 存活复制人数 / 平均压力与士气
+        static string CmdColonyInfo()
+        {
+            try { if (!InitInSaveReflection()) { } } catch { }
+
+            int cycle = 0;
+            double pct = 0;
+            try
+            {
+                if (s_tGameClock != null && s_fGameClockInstance != null)
+                {
+                    object gc = s_fGameClockInstance.GetValue(null);
+                    if (gc != null)
+                    {
+                        if (s_mGameClockGetCycle != null)
+                        {
+                            try { cycle = Convert.ToInt32(s_mGameClockGetCycle.Invoke(gc, null)); } catch { }
+                        }
+                        if (s_mGameClockCyclePct != null)
+                        {
+                            try { pct = Convert.ToDouble(s_mGameClockCyclePct.Invoke(gc, null)); } catch { }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            int dupes = 0;
+            double stressSum = 0, moraleSum = 0;
+            int stressN = 0, moraleN = 0;
+            try
+            {
+                IList minions = GetLiveMinions();
+                if (minions != null)
+                {
+                    for (int i = 0; i < minions.Count; i++)
+                    {
+                        object mi = minions[i];
+                        if (mi == null) continue;
+                        dupes++;
+                        if (s_mGetComponent == null || s_tModifiers == null || s_fModAmounts == null) continue;
+                        object modComp = null;
+                        try { modComp = s_mGetComponent.Invoke(mi, new object[] { s_tModifiers }); } catch { }
+                        if (modComp == null) continue;
+                        object amounts = null;
+                        try { amounts = s_fModAmounts.GetValue(modComp); } catch { }
+                        if (amounts == null || s_mAmountsGet == null || s_fAmtInstValue == null) continue;
+
+                        float sv = ReadAmountValue(amounts, "Stress");
+                        if (!float.IsNaN(sv)) { stressSum += sv; stressN++; }
+                        float mv = ReadAmountValue(amounts, "Morale");
+                        if (!float.IsNaN(mv)) { moraleSum += mv; moraleN++; }
+                    }
+                }
+            }
+            catch { }
+
+            double avgStress = stressN > 0 ? stressSum / stressN : -1;
+            double avgMorale = moraleN > 0 ? moraleSum / moraleN : -1;
+
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK colonyinfo|cycle:{0}|pct:{1:0.##}|dupes:{2}|stress:{3:0.#}|morale:{4:0.#}",
+                cycle, pct, dupes, avgStress, avgMorale);
+        }
+
+        static float ReadAmountValue(object amounts, string id)
+        {
+            try
+            {
+                object inst = s_mAmountsGet.Invoke(amounts, new object[] { id });
+                if (inst == null) return float.NaN;
+                object v = s_fAmtInstValue.GetValue(inst);
+                if (v == null) return float.NaN;
+                return Convert.ToSingle(v);
+            }
+            catch { return float.NaN; }
         }
 
         static string CmdInfoCard()
@@ -9892,11 +10099,38 @@ namespace ONIPreviewHelper
             }
             catch { }
 
+            string roomName = "";
+            int roomCells = 0;
+            try
+            {
+                object gameForRoom = GetGameInstance();
+                object prober = (gameForRoom != null && s_fGameRoomProber != null) ? s_fGameRoomProber.GetValue(gameForRoom) : null;
+                if (prober != null && s_mRpGetCavityForCell != null)
+                {
+                    object cav = s_mRpGetCavityForCell.Invoke(prober, new object[] { cell });
+                    if (cav != null)
+                    {
+                        if (s_pCavNumCells != null)
+                        {
+                            try { roomCells = Convert.ToInt32(s_pCavNumCells.GetValue(cav, null)); } catch { }
+                        }
+                        object room = s_fCavRoom != null ? s_fCavRoom.GetValue(cav) : null;
+                        if (room != null && s_mRoomGetProperName != null)
+                        {
+                            string rn = s_mRoomGetProperName.Invoke(room, null) as string;
+                            if (!string.IsNullOrEmpty(rn)) roomName = SanitizeFieldToken(rn);
+                        }
+                    }
+                }
+            }
+            catch { }
+
             return string.Format(CultureInfo.InvariantCulture,
-                "OK infocard|{0}|{1},{2}|{3}|{4}|{5}|{6:0.###}|{7:0.##}|{8}|{9}|{10}|{11:0.#}|{12}|{13}|{14}|{15}|{16}|{17}|{18}",
+                "OK infocard|{0}|{1},{2}|{3}|{4}|{5}|{6:0.###}|{7:0.##}|{8}|{9}|{10}|{11:0.#}|{12}|{13}|{14}|{15}|{16}|{17}|{18}|{19}|{20}",
                 wid, dispX, dispY, wname, elemName, state, massKg, tempC,
                 germName, germCount, lux, rads,
-                bldName, bldId, bldOp, bldPower, bldItems, logicStr, entitiesStr);
+                bldName, bldId, bldOp, bldPower, bldItems, logicStr, entitiesStr,
+                roomName, roomCells);
         }
 
         static string CmdGasSnap(string arg)
@@ -9934,6 +10168,7 @@ namespace ONIPreviewHelper
             int sw = Math.Max(1, (target.W + step - 1) / step);
             int sh = Math.Max(1, (target.H + step - 1) / step);
             Dictionary<int, double> gasTotalsKg = new Dictionary<int, double>();
+            Dictionary<int, double> liquidTotalsKg = new Dictionary<int, double>();
             string tmpPath = outPath + ".tmp";
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
 
@@ -9941,7 +10176,7 @@ namespace ONIPreviewHelper
             using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
             {
                 bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'G' });
-                bw.Write((int)1);
+                bw.Write((int)2);
                 bw.Write(target.Id);
                 bw.Write(target.Name ?? "");
                 bw.Write(target.OffX);
@@ -10002,6 +10237,11 @@ namespace ONIPreviewHelper
                             double prev;
                             gasTotalsKg[ei] = (gasTotalsKg.TryGetValue(ei, out prev) ? prev : 0.0) + mass * step * step;
                         }
+                        else if (kind == 4 && mass > 0f)
+                        {
+                            double prevL;
+                            liquidTotalsKg[ei] = (liquidTotalsKg.TryGetValue(ei, out prevL) ? prevL : 0.0) + mass * step * step;
+                        }
                         bw.Write(kind);
                         bw.Write(ei);
                         bw.Write(mass);
@@ -10011,6 +10251,12 @@ namespace ONIPreviewHelper
                 long afterCells = ms.Position;
                 bw.Write(gasTotalsKg.Count);
                 foreach (KeyValuePair<int, double> kv in gasTotalsKg)
+                {
+                    bw.Write((ushort)kv.Key);
+                    bw.Write((float)kv.Value);
+                }
+                bw.Write(liquidTotalsKg.Count);
+                foreach (KeyValuePair<int, double> kv in liquidTotalsKg)
                 {
                     bw.Write((ushort)kv.Key);
                     bw.Write((float)kv.Value);
@@ -10025,7 +10271,7 @@ namespace ONIPreviewHelper
 
             watch.Stop();
             return string.Format(CultureInfo.InvariantCulture,
-                "OK gassnap|{0}|samples:{1}|gases:{2}|ms:{3}", outPath, sw * sh, gasTotalsKg.Count, watch.ElapsedMilliseconds);
+                "OK gassnap|{0}|samples:{1}|gases:{2}|liquids:{3}|ms:{4}", outPath, sw * sh, gasTotalsKg.Count, liquidTotalsKg.Count, watch.ElapsedMilliseconds);
         }
 
         static string CmdMapSnap(string arg)
@@ -10053,6 +10299,8 @@ namespace ONIPreviewHelper
             byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
             object boxIdxer = s_fGridElemIdx.GetValue(null);
             object boxTemp = s_fGridTemp.GetValue(null);
+            object boxMass = s_fGridMass != null ? s_fGridMass.GetValue(null) : null;
+            bool hasMass = boxMass != null && (s_fnGridMass != null || s_mGridGetMass != null);
             object[] arg1 = new object[1];
 
             IList elems;
@@ -10112,11 +10360,11 @@ namespace ONIPreviewHelper
             string tmpPath = outPath + ".tmp";
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
 
-            using (MemoryStream ms = new MemoryStream(sw * sh * 9 + 4096))
+            using (MemoryStream ms = new MemoryStream(sw * sh * 11 + 4096))
             using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
             {
                 bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'M' });
-                bw.Write((int)1);
+                bw.Write((int)2);
                 bw.Write(target.Id);
                 bw.Write(target.Name ?? "");
                 bw.Write(target.OffX);
@@ -10137,6 +10385,19 @@ namespace ONIPreviewHelper
                     bw.Write(worlds[i].H);
                 }
 
+                bw.Write(elemIds.Length);
+                for (int i = 0; i < elemIds.Length; i++)
+                {
+                    bw.Write(elemIds[i] ?? "");
+                    bw.Write(elemNames[i] ?? "");
+                    bw.Write(elemStates[i]);
+                    bw.Write(rgbR[i]);
+                    bw.Write(rgbG[i]);
+                    bw.Write(rgbB[i]);
+                }
+
+                bw.Write((byte)1);
+
                 for (int sy = 0; sy < sh; sy++)
                 {
                     int gy = target.OffY + sy * step;
@@ -10147,6 +10408,7 @@ namespace ONIPreviewHelper
                         if (cell < 0 || cell >= gridC || gx < 0 || gx >= gridW)
                         {
                             bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)14); bw.Write((byte)16); bw.Write((byte)21); bw.Write(0f);
+                            bw.Write((ushort)0); bw.Write(0f);
                             continue;
                         }
                         byte rev = (byte)((FastRevealed(cell) || (vis != null && cell < vis.Length && vis[cell] > 0)) ? 1 : 0);
@@ -10160,6 +10422,8 @@ namespace ONIPreviewHelper
                         bw.Write(ei < rgbG.Length ? rgbG[ei] : (byte)45);
                         bw.Write(ei < rgbB.Length ? rgbB[ei] : (byte)55);
                         bw.Write(tc);
+                        bw.Write(ei);
+                        bw.Write(hasMass ? FastMass(cell, boxMass, arg1) : 0f);
                     }
                 }
 

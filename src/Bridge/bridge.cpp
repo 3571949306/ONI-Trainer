@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include <wchar.h>
 #include "ElementHashes.h"
 #include "SkillIds.h"
 
@@ -73,6 +74,7 @@ static MonoImage* g_image_corlib;  // mscorlib.dll
 static int g_ready;
 static int g_resolved;
 static int g_attached;
+static int g_runtime_mode; // 0 = unknown, 1 = Mono, 2 = CoreCLR
 static wchar_t g_logpath[512];
 
 // ---------------- logging ----------------
@@ -160,6 +162,220 @@ static void resolve_mono() {
     REQ(m_class_instance_size, "mono_class_instance_size");
 #undef REQ
     g_resolved = 1;
+}
+
+// ---------------- CoreCLR (OniMoono / .NET 10) bootstrap ----------------
+typedef int32_t (__stdcall *get_clr_runtime_host_fn_t)(const GUID* riid, void** ppUnk);
+typedef int32_t (__cdecl *coreclr_create_delegate_fn_t)(
+    void* hostHandle,
+    unsigned int domainId,
+    const char* entryPointAssemblyName,
+    const char* entryPointTypeName,
+    const char* entryPointMethodName,
+    void** delegate);
+
+typedef int (__stdcall *load_assembly_fn_t)(
+    const wchar_t* assembly_path,
+    void* load_context,
+    void* reserved);
+typedef int (__stdcall *get_function_pointer_fn_t)(
+    const wchar_t* type_name,
+    const wchar_t* method_name,
+    const wchar_t* delegate_type_name,
+    void* load_context,
+    void* reserved,
+    void** delegate);
+typedef int (__stdcall *load_assembly_and_get_fp_fn_t)(
+    const wchar_t* assembly_path,
+    const wchar_t* type_name,
+    const wchar_t* method_name,
+    const wchar_t* delegate_type_name,
+    void* reserved,
+    void** delegate);
+typedef int (__stdcall *component_entry_point_fn_t)(void* arg, int32_t arg_size_in_bytes);
+
+typedef struct _CoreClrCallArgs {
+    const char* cmd_utf8;
+    char* out_utf8;
+    int32_t out_cap;
+} CoreClrCallArgs;
+
+// {64F6D366-D7C2-4F1F-B4B2-E8160CAC43AF}
+static const GUID kIID_ICLRRuntimeHost4 = {
+    0x64F6D366, 0xD7C2, 0x4F1F, { 0xB4, 0xB2, 0xE8, 0x16, 0x0C, 0xAC, 0x43, 0xAF }
+};
+// {712AB73F-2C22-4807-AD7E-F501D7B72C2D}
+static const GUID kIID_ICLRRuntimeHost2 = {
+    0x712AB73F, 0x2C22, 0x4807, { 0xAD, 0x7E, 0xF5, 0x01, 0xD7, 0xB7, 0x2C, 0x2D }
+};
+
+static int g_coreclr_ready = 0;
+static void* g_clr_host = 0;
+static int32_t g_coreclr_last_err = 0;
+static load_assembly_fn_t g_fn_load_asm = 0;
+static get_function_pointer_fn_t g_fn_get_fp = 0;
+static load_assembly_and_get_fp_fn_t g_fn_load_asm_and_fp = 0;
+static component_entry_point_fn_t g_coreclr_dispatch = 0;
+static char g_coreclr_helper_path[1024] = {0};
+
+static void init_coreclr() {
+    if (g_coreclr_ready) return;
+    HMODULE hClr = GetModuleHandleW(L"coreclr.dll");
+    if (!hClr) return;
+
+    get_clr_runtime_host_fn_t getHost = (get_clr_runtime_host_fn_t)GetProcAddress(hClr, "GetCLRRuntimeHost");
+    coreclr_create_delegate_fn_t createDel = (coreclr_create_delegate_fn_t)GetProcAddress(hClr, "coreclr_create_delegate");
+    if (!getHost || !createDel) {
+        if (g_coreclr_last_err != -1) {
+            g_coreclr_last_err = -1;
+            logf("init_coreclr: missing coreclr exports getHost=%p createDel=%p", getHost, createDel);
+        }
+        return;
+    }
+
+    if (!g_clr_host) {
+        void* host = 0;
+        int32_t hrHost = getHost(&kIID_ICLRRuntimeHost4, &host);
+        if (hrHost < 0 || !host) {
+            host = 0;
+            hrHost = getHost(&kIID_ICLRRuntimeHost2, &host);
+        }
+        if (hrHost < 0 || !host) {
+            if (g_coreclr_last_err != hrHost) {
+                g_coreclr_last_err = hrHost;
+                logf("init_coreclr: GetCLRRuntimeHost failed hr=0x%08x", (unsigned)hrHost);
+            }
+            return;
+        }
+        g_clr_host = host;
+        logf("init_coreclr: acquired ICLRRuntimeHost=%p", g_clr_host);
+    }
+
+    static const char* kAsm = "System.Private.CoreLib";
+    static const char* kType = "Internal.Runtime.InteropServices.ComponentActivator";
+    void* dLoad = 0;
+    void* dGetFp = 0;
+    void* dLoadAndFp = 0;
+    int32_t hrLoad = createDel(g_clr_host, 1, kAsm, kType, "LoadAssembly", &dLoad);
+    int32_t hrFp = createDel(g_clr_host, 1, kAsm, kType, "GetFunctionPointer", &dGetFp);
+    int32_t hrComb = createDel(g_clr_host, 1, kAsm, kType, "LoadAssemblyAndGetFunctionPointer", &dLoadAndFp);
+
+    g_fn_load_asm = (hrLoad >= 0 && dLoad) ? (load_assembly_fn_t)dLoad : 0;
+    g_fn_get_fp = (hrFp >= 0 && dGetFp) ? (get_function_pointer_fn_t)dGetFp : 0;
+    g_fn_load_asm_and_fp = (hrComb >= 0 && dLoadAndFp) ? (load_assembly_and_get_fp_fn_t)dLoadAndFp : 0;
+
+    if ((g_fn_load_asm && g_fn_get_fp) || g_fn_load_asm_and_fp) {
+        g_coreclr_ready = 1;
+        g_coreclr_last_err = 0;
+        logf("init_coreclr: delegates ready load=%p(0x%08x) fp=%p(0x%08x) load_fp=%p(0x%08x)",
+             g_fn_load_asm, (unsigned)hrLoad, g_fn_get_fp, (unsigned)hrFp, g_fn_load_asm_and_fp, (unsigned)hrComb);
+    } else {
+        int32_t errTag = hrLoad < 0 ? hrLoad : (hrFp < 0 ? hrFp : hrComb);
+        if (g_coreclr_last_err != errTag) {
+            g_coreclr_last_err = errTag;
+            logf("init_coreclr: create_delegate incomplete load=0x%08x fp=0x%08x load_fp=0x%08x",
+                 (unsigned)hrLoad, (unsigned)hrFp, (unsigned)hrComb);
+        }
+    }
+}
+
+static int coreclr_call(const char* cmd, char* out, int outsz) {
+    if (!out || outsz <= 0) return -1;
+    if (!g_coreclr_dispatch) {
+        snprintf(out, outsz, "ERR no-helper");
+        return -1;
+    }
+    out[0] = 0;
+    CoreClrCallArgs a;
+    a.cmd_utf8 = cmd ? cmd : "";
+    a.out_utf8 = out;
+    a.out_cap = (int32_t)outsz;
+    g_coreclr_dispatch(&a, (int32_t)sizeof(a));
+    if (!out[0]) snprintf(out, outsz, "ERR empty-coreclr-ret");
+    return 0;
+}
+
+static void coreclr_load_helper(const char* arg, char* out, int outsz) {
+    if (!g_coreclr_ready) init_coreclr();
+    if (!g_coreclr_ready) { snprintf(out, outsz, "ERR not-ready"); return; }
+
+    char pathBuf[1024];
+    char asmName[256];
+    pathBuf[0] = 0;
+    asmName[0] = 0;
+    const char* bar = strchr(arg, '|');
+    if (bar) {
+        size_t plen = (size_t)(bar - arg);
+        if (plen >= sizeof(pathBuf)) plen = sizeof(pathBuf) - 1;
+        memcpy(pathBuf, arg, plen);
+        pathBuf[plen] = 0;
+        strncpy(asmName, bar + 1, sizeof(asmName) - 1);
+        asmName[sizeof(asmName) - 1] = 0;
+    } else {
+        strncpy(pathBuf, arg, sizeof(pathBuf) - 1);
+        pathBuf[sizeof(pathBuf) - 1] = 0;
+        const char* base = strrchr(pathBuf, '\\');
+        base = base ? (base + 1) : pathBuf;
+        strncpy(asmName, base, sizeof(asmName) - 1);
+        asmName[sizeof(asmName) - 1] = 0;
+        char* dot = strrchr(asmName, '.');
+        if (dot && !_stricmp(dot, ".dll")) *dot = 0;
+    }
+
+    if (!pathBuf[0] || !asmName[0]) { snprintf(out, outsz, "ERR args"); return; }
+    if (g_coreclr_dispatch && !_stricmp(g_coreclr_helper_path, pathBuf)) {
+        snprintf(out, outsz, "OK loaded");
+        return;
+    }
+
+    wchar_t pathW[1024], fullPathW[1024], asmW[256], typeW[512];
+    if (MultiByteToWideChar(CP_UTF8, 0, pathBuf, -1, pathW, 1024) <= 0) {
+        snprintf(out, outsz, "ERR bad-path");
+        return;
+    }
+    DWORD fullLen = GetFullPathNameW(pathW, 1024, fullPathW, 0);
+    if (fullLen == 0 || fullLen >= 1024) {
+        wcsncpy(fullPathW, pathW, 1023);
+        fullPathW[1023] = 0;
+    }
+    if (MultiByteToWideChar(CP_UTF8, 0, asmName, -1, asmW, 256) <= 0) {
+        snprintf(out, outsz, "ERR bad-asm");
+        return;
+    }
+    _snwprintf(typeW, 512, L"ONIPreviewHelper.Entry, %ls", asmW);
+    typeW[511] = 0;
+
+    void* fn = 0;
+    int hr = -1;
+    if (g_fn_load_asm && g_fn_get_fp) {
+        hr = g_fn_load_asm(fullPathW, 0, 0);
+        logf("coreclr load_assembly(%s) -> 0x%08x", pathBuf, (unsigned)hr);
+        if (hr >= 0) {
+            hr = g_fn_get_fp(typeW, L"CoreClrDispatchEntry", 0, 0, 0, &fn);
+            logf("coreclr get_function_pointer(%s) -> 0x%08x fn=%p", asmName, (unsigned)hr, fn);
+        }
+    }
+    if ((!fn || hr < 0) && g_fn_load_asm_and_fp) {
+        hr = g_fn_load_asm_and_fp(fullPathW, typeW, L"CoreClrDispatchEntry", 0, 0, &fn);
+        logf("coreclr load_assembly_and_get_fp(%s, %s) -> 0x%08x fn=%p", pathBuf, asmName, (unsigned)hr, fn);
+    }
+    if (hr < 0 || !fn) {
+        snprintf(out, outsz, "ERR coreclr-load:0x%08x", (unsigned)hr);
+        return;
+    }
+
+    g_coreclr_dispatch = (component_entry_point_fn_t)fn;
+    strncpy(g_coreclr_helper_path, pathBuf, sizeof(g_coreclr_helper_path) - 1);
+    g_coreclr_helper_path[sizeof(g_coreclr_helper_path) - 1] = 0;
+
+    char initOut[512];
+    coreclr_call("__CORECLR_INIT__", initOut, sizeof(initOut));
+    logf("coreclr __CORECLR_INIT__ -> %s", initOut);
+    if (!strncmp(initOut, "ERR", 3)) {
+        snprintf(out, outsz, "%s", initOut);
+        return;
+    }
+    snprintf(out, outsz, "OK loaded");
 }
 
 // ---------------- image lookup ----------------
@@ -2469,6 +2685,32 @@ static void proc_cmd(char* buf, char* out, int outsz) {
     size_t l = strlen(buf);
     while (l && (buf[l - 1] == ' ' || buf[l - 1] == '\r' || buf[l - 1] == '\n')) buf[--l] = 0;
 
+    if (g_runtime_mode == 0) {
+        if (GetModuleHandleA("mono-2.0-bdwgc.dll")) g_runtime_mode = 1;
+        else if (GetModuleHandleA("coreclr.dll")) g_runtime_mode = 2;
+    }
+
+    if (g_runtime_mode == 2) {
+        if (!_stricmp(buf, "PING")) {
+            if (!g_coreclr_ready) init_coreclr();
+            if (g_coreclr_ready) snprintf(out, outsz, "OK ready coreclr");
+            else snprintf(out, outsz, "ERR not-ready");
+            return;
+        }
+        if (!_strnicmp(buf, "LOADHELPER ", 11)) {
+            const char* pargs = buf + 11;
+            while (*pargs == ' ') ++pargs;
+            coreclr_load_helper(pargs, out, outsz);
+            return;
+        }
+        if (!_stricmp(buf, "SAVESTATE") && !g_coreclr_dispatch) {
+            snprintf(out, outsz, "OK loading");
+            return;
+        }
+        coreclr_call(buf, out, outsz);
+        return;
+    }
+
     if (!_stricmp(buf, "PING")) {
         if (!g_ready) { init(); }
         // Only install Game.Update hook after World.Instance exists (save loaded),
@@ -2494,8 +2736,20 @@ static void proc_cmd(char* buf, char* out, int outsz) {
     if (!_strnicmp(buf, "LOADHELPER ", 11)) {
         if (!g_ready) init();
         if (!g_ready) { snprintf(out, outsz, "ERR not-ready"); return; }
-        const char* path = buf + 11;
-        while (*path == ' ') ++path;
+        const char* rawPath = buf + 11;
+        while (*rawPath == ' ') ++rawPath;
+        char pathOnly[512];
+        const char* bar = strchr(rawPath, '|');
+        if (bar) {
+            size_t plen = (size_t)(bar - rawPath);
+            if (plen >= sizeof(pathOnly)) plen = sizeof(pathOnly) - 1;
+            memcpy(pathOnly, rawPath, plen);
+            pathOnly[plen] = 0;
+        } else {
+            strncpy(pathOnly, rawPath, sizeof(pathOnly) - 1);
+            pathOnly[sizeof(pathOnly) - 1] = 0;
+        }
+        const char* path = pathOnly;
         if (!path[0]) { snprintf(out, outsz, "ERR args"); return; }
         if (g_helper_preview && !_stricmp(g_helper_path, path)) {
             snprintf(out, outsz, "OK loaded");
@@ -3186,7 +3440,12 @@ static DWORD WINAPI pipe_thread(void* p) {
             if (!WriteFile(h, out, (DWORD)strlen(out) + 1, &w, 0)) break;
         }
         // 修改器断开（关闭/崩溃）时立刻停止每帧校准并把 Helper 状态清零，避免镜头被永久锁死
-        if (g_cam_offset) {
+        if (g_runtime_mode == 2) {
+            if (g_coreclr_dispatch) {
+                char tmp[256];
+                coreclr_call("__CLIENT_DISCONNECTED__", tmp, sizeof(tmp));
+            }
+        } else if (g_cam_offset) {
             g_cam_offset = 0;
             g_cam_tick_exc = 0;
             logf("cam: client disconnected, offset reset");
@@ -3202,13 +3461,19 @@ static DWORD WINAPI pipe_thread(void* p) {
 static DWORD WINAPI worker(void* p) {
     logf("worker start pid=%lu", (unsigned long)GetCurrentProcessId());
     g_cmd_done_evt = CreateEventA(0, TRUE, FALSE, 0);
-    // If injected early during game startup, wait briefly for Mono + assemblies.
-    for (int i = 0; i < 60 && !g_ready; ++i) {
-        if (GetModuleHandleA("mono-2.0-bdwgc.dll")) init();
-        if (!g_ready) Sleep(250);
+    // If injected early during game startup, wait briefly for Mono or CoreCLR.
+    for (int i = 0; i < 60 && !g_ready && !g_coreclr_ready; ++i) {
+        if (GetModuleHandleA("mono-2.0-bdwgc.dll")) {
+            g_runtime_mode = 1;
+            init();
+        } else if (GetModuleHandleA("coreclr.dll")) {
+            g_runtime_mode = 2;
+            init_coreclr();
+        }
+        if (!g_ready && !g_coreclr_ready) Sleep(250);
     }
-    logf("init done ready=%d", g_ready);
-    if (g_ready && world_instance()) {
+    logf("init done mode=%d ready=%d coreclr=%d", g_runtime_mode, g_ready, g_coreclr_ready);
+    if (g_runtime_mode == 1 && g_ready && world_instance()) {
         logf("hook preinstall=%d", install_game_update_hook());
     }
     pipe_thread(0);

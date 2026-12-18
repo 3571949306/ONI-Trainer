@@ -17,6 +17,7 @@ namespace ONITrainer.Features
         readonly Action<string> _log;
         readonly Action _openFavorites;
         readonly Action<FeatureId> _openFeature;
+        readonly Func<int> _getGamePid;
         readonly Dictionary<FeatureId, UiSwitch> _toggles = new Dictionary<FeatureId, UiSwitch>();
         readonly GeyserTooltipService _geyserService;
         readonly CameraPanController _cameraPan;
@@ -54,12 +55,13 @@ namespace ONITrainer.Features
         public ImmigrantsService Immigrants { get { return _immigrants; } }
         public LogisticsService Logistics { get { return _logistics; } }
 
-        public FeaturePage(Func<Bridge> getBridge, Action<string> log, Action openFavorites, Action<FeatureId> openFeature)
+        public FeaturePage(Func<Bridge> getBridge, Action<string> log, Action openFavorites, Action<FeatureId> openFeature, Func<int> getGamePid = null)
         {
             _getBridge = getBridge;
             _log = log;
             _openFavorites = openFavorites;
             _openFeature = openFeature;
+            _getGamePid = getGamePid;
             _geyserService = new GeyserTooltipService(getBridge, log);
             _cameraPan = new CameraPanController(getBridge, log);
             _immigrants = new ImmigrantsService(getBridge, log);
@@ -175,6 +177,7 @@ namespace ONITrainer.Features
                 {
                     try { DupeProfileStore.Changed -= OnDupeProfileStoreChanged; } catch { }
                     try { LogisticsStore.Changed -= OnLogisticsStoreChanged; } catch { }
+                    try { StopGeyserTooltip(false); } catch { }
                     try { StopAllOverlays(false); } catch { }
                     try { _cameraPan.Dispose(); } catch { }
                     try { _immigrants.Dispose(); } catch { }
@@ -700,17 +703,14 @@ namespace ONITrainer.Features
             }
             if (_geyserForm != null && !_geyserForm.IsDisposed)
             {
-                if (!_geyserForm.Visible) _geyserForm.Show();
-                try { _geyserForm.Activate(); } catch { }
+                OverlayWin32.ShowNoActivateTopMost(_geyserForm);
                 return;
             }
-            GeyserTooltipForm f = new GeyserTooltipForm(bridge, _geyserService, _log);
+            GeyserTooltipForm f = new GeyserTooltipForm(bridge, _geyserService, _log, _getGamePid);
             f.FatalError += OnGeyserFatal;
             f.ClosedByUser += OnGeyserClosedByUser;
-            Form owner = _canvas != null ? _canvas.FindForm() : null;
-            if (owner != null) f.Owner = owner;
             _geyserForm = f;
-            try { f.Show(); } catch { }
+            try { OverlayWin32.ShowNoActivateTopMost(f); } catch { }
         }
 
         void StopGeyserTooltip(bool clearSwitch)
@@ -765,8 +765,15 @@ namespace ONITrainer.Features
             Form existing;
             if (_overlayForms.TryGetValue(id, out existing) && existing != null && !existing.IsDisposed)
             {
-                if (!existing.Visible) existing.Show();
-                try { existing.Activate(); } catch { }
+                if (id == FeatureId.BetterInfoCards)
+                {
+                    OverlayWin32.ShowNoActivateTopMost(existing);
+                }
+                else
+                {
+                    if (!existing.Visible) existing.Show();
+                    try { existing.Activate(); } catch { }
+                }
                 RefreshOverlayBadges();
                 return;
             }
@@ -775,36 +782,76 @@ namespace ONITrainer.Features
             Form f = null;
             if (id == FeatureId.BetterInfoCards)
             {
-                BetterInfoCardsForm bf = new BetterInfoCardsForm(bridge, _log);
+                BetterInfoCardsForm bf = new BetterInfoCardsForm(bridge, _log, _getGamePid);
                 bf.FatalError += delegate(string msg) { OnOverlayFatal(captured, msg); };
                 bf.ClosedByUser += delegate { OnOverlayClosedByUser(captured); };
                 f = bf;
             }
             else if (id == FeatureId.GasOverlay)
             {
-                GasOverlayForm gf = new GasOverlayForm(bridge, _log);
+                GasOverlayForm gf = new GasOverlayForm(bridge, _log, _getGamePid);
                 gf.ClosedByUser += delegate { OnOverlayClosedByUser(captured); };
                 f = gf;
             }
             else if (id == FeatureId.MapOverlay)
             {
-                MapOverlayForm mf = new MapOverlayForm(bridge, _log);
+                MapOverlayForm mf = new MapOverlayForm(bridge, _log, _getGamePid);
                 mf.ClosedByUser += delegate { OnOverlayClosedByUser(captured); };
                 f = mf;
             }
             else if (id == FeatureId.AutomationOverlay)
             {
-                AutomationOverlayForm af = new AutomationOverlayForm(bridge, _log);
+                AutomationOverlayForm af = new AutomationOverlayForm(bridge, _log, _getGamePid);
                 af.ClosedByUser += delegate { OnOverlayClosedByUser(captured); };
                 f = af;
             }
             if (f == null) return;
 
-            Form owner = _canvas != null ? _canvas.FindForm() : null;
-            if (owner != null) f.Owner = owner;
             _overlayForms[id] = f;
-            try { f.Show(); } catch { }
+            try
+            {
+                if (id == FeatureId.BetterInfoCards) OverlayWin32.ShowNoActivateTopMost(f);
+                else f.Show();
+            }
+            catch { }
             RefreshOverlayBadges();
+        }
+
+        public bool IsFeatureRunningOrEnabled(FeatureId id)
+        {
+            if (id == FeatureId.GeyserTooltip)
+                return _geyserForm != null && !_geyserForm.IsDisposed && _geyserForm.Visible;
+            if (IsOverlayFeature(id))
+            {
+                Form f;
+                return _overlayForms.TryGetValue(id, out f) && f != null && !f.IsDisposed && f.Visible;
+            }
+            if (id == FeatureId.FixedCameraPan)
+                return _cameraPan.Enabled;
+            FeatureDefinition def = FeatureRegistry.Get(id);
+            return def != null && FeatureSettings.IsFeatureEnabled(def);
+        }
+
+        public void ToggleFeatureFromOverlay(FeatureId id)
+        {
+            PostUi(delegate
+            {
+                UiSwitch sw;
+                if (_toggles.TryGetValue(id, out sw) && sw != null && sw.Enabled)
+                    sw.Checked = !sw.Checked;
+            });
+        }
+
+        public int CloseAllFloatingToolWindows()
+        {
+            int n = 0;
+            if (_geyserForm != null && !_geyserForm.IsDisposed)
+            {
+                StopGeyserTooltip(true);
+                n++;
+            }
+            n += StopAllOverlays(true);
+            return n;
         }
 
         void StopOverlayFeature(FeatureId id, bool clearSwitch)

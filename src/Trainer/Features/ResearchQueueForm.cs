@@ -9,7 +9,7 @@ namespace ONITrainer.Features
     // 工坊功能 · 研究队列：读取游戏原生 Techs 列表，按顺序用 AddTechToQueue 入队
     public class ResearchQueueForm : Form
     {
-        const int BG = 0x16171C, CARD = 0x20222A, ACC = 0x00D68F, TXT = 0xECEEF2, SUB = 0x949AA8, BORDER = 0x343C4A;
+        const int BG = 0x111318, CARD = 0x1B1F28, ACC = 0x36D6A4, TXT = 0xF2F5F8, SUB = 0x99A3B2, BORDER = 0x343C4A;
 
         readonly Bridge _bridge;
         readonly Action<string> _log;

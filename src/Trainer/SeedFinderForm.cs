@@ -12,8 +12,8 @@ namespace ONITrainer
 {
     public class SeedFinderForm : Form
     {
-        const int BG = 0x16171C, CARD = 0x20222A, INPUT = 0x292C36, ACC = 0x00D68F, ACC_HOV = 0x1CE3A0;
-        const int BTN = 0x323642, BTN_HOV = 0x3E4352, TXT = 0xECEEF2, SUB = 0x949AA8, WARN = 0xF2B138, ERR = 0xF06464;
+        const int BG = 0x111318, CARD = 0x1B1F28, INPUT = 0x252B36, ACC = 0x36D6A4, ACC_HOV = 0x59E5B8;
+        const int BTN = 0x323642, BTN_HOV = 0x3E4352, TXT = 0xF2F5F8, SUB = 0x99A3B2, WARN = 0xF2C45B, ERR = 0xF0747B;
 
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);

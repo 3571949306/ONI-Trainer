@@ -13,24 +13,9 @@ namespace ONITrainer.Features
 {
     internal static class OverlayWin32Helper
     {
-        const int GWL_EXSTYLE = -20;
-        const int WS_EX_LAYERED = 0x00080000;
-        const int WS_EX_TRANSPARENT = 0x00000020;
-
-        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
         public static void SetClickThrough(Form form, bool enable)
         {
-            if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
-            try
-            {
-                int style = GetWindowLong(form.Handle, GWL_EXSTYLE);
-                if (enable) style |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
-                else style &= ~WS_EX_TRANSPARENT;
-                SetWindowLong(form.Handle, GWL_EXSTYLE, style);
-            }
-            catch { }
+            OverlayWin32.SetClickThrough(form, enable);
         }
 
         public static string BuildSnapshotPath(string fileName)
@@ -84,6 +69,9 @@ namespace ONITrainer.Features
         public string[] StorageItems = new string[0];
         public string LogicInfo = "";
         public string[] Entities = new string[0];
+        // v2 协议起提供（旧 Helper 无此列时保持默认）
+        public string RoomName = "";
+        public int RoomCells;
 
         public string StateLabel()
         {
@@ -123,7 +111,8 @@ namespace ONITrainer.Features
     {
         ByElement = 0,
         ByPressure = 1,
-        ByTemperature = 2
+        ByTemperature = 2,
+        ByOxygen = 3
     }
 
     internal sealed class GasTotalEntry
@@ -133,6 +122,7 @@ namespace ONITrainer.Features
         public string ElemName = "";
         public float TotalKg;
         public byte R, G, B;
+        public bool IsLiquid;
     }
 
     internal sealed class GasSnapshot
@@ -147,6 +137,28 @@ namespace ONITrainer.Features
         public float[] Mass = new float[0];
         public float[] TempC = new float[0];
         public readonly List<GasTotalEntry> Totals = new List<GasTotalEntry>();
+        public readonly List<GasTotalEntry> LiquidTotals = new List<GasTotalEntry>();
+
+        // 氧气类元素（Oxygen / ContaminatedOxygen）在调色板中的索引集合，未命中为 -1
+        public int OxygenIdx = -1;
+        public int PollutedOxygenIdx = -1;
+
+        public void ResolveOxygenIndices()
+        {
+            OxygenIdx = -1;
+            PollutedOxygenIdx = -1;
+            for (int i = 0; i < Palette.Count; i++)
+            {
+                string id = Palette[i].Id ?? "";
+                if (string.Equals(id, "Oxygen", StringComparison.OrdinalIgnoreCase)) OxygenIdx = i;
+                else if (string.Equals(id, "ContaminatedOxygen", StringComparison.OrdinalIgnoreCase)) PollutedOxygenIdx = i;
+            }
+        }
+
+        public bool IsOxygenElem(ushort ei)
+        {
+            return ei == OxygenIdx || ei == PollutedOxygenIdx;
+        }
     }
 
     internal enum MapViewMode
@@ -186,14 +198,32 @@ namespace ONITrainer.Features
         public string WorldName = "";
         public int OffX, OffY, WorldW, WorldH, Step, SampleW, SampleH, BuildingCount;
         public readonly List<OverlayWorldSummary> Worlds = new List<OverlayWorldSummary>();
+        public readonly List<OverlayElementEntry> Palette = new List<OverlayElementEntry>();
         public byte[] Revealed = new byte[0];
         public byte[] State = new byte[0];
         public byte[] R = new byte[0];
         public byte[] G = new byte[0];
         public byte[] B = new byte[0];
         public float[] TempC = new float[0];
+        // v2 起提供：元素索引与单格质量（v1 快照为空数组）
+        public ushort[] ElemIdx = new ushort[0];
+        public float[] Mass = new float[0];
         public readonly List<MapGeyserMarker> Geysers = new List<MapGeyserMarker>();
         public readonly List<MapDupeMarker> Dupes = new List<MapDupeMarker>();
+
+        public bool HasElementInfo { get { return ElemIdx.Length > 0 && Palette.Count > 0; } }
+
+        public string ElementNameAt(int si)
+        {
+            if (si < 0 || si >= ElemIdx.Length) return "";
+            ushort ei = ElemIdx[si];
+            return ei < Palette.Count ? (Palette[ei].Name ?? "") : "";
+        }
+
+        public float MassAt(int si)
+        {
+            return (si >= 0 && si < Mass.Length) ? Mass[si] : 0f;
+        }
     }
 
     internal sealed class AutoPoint
@@ -294,6 +324,8 @@ namespace ONITrainer.Features
             d.StorageItems = string.IsNullOrEmpty(cols[16]) ? new string[0] : cols[16].Split(new char[] { '^' }, StringSplitOptions.RemoveEmptyEntries);
             d.LogicInfo = cols[17];
             d.Entities = string.IsNullOrEmpty(cols[18]) ? new string[0] : cols[18].Split(new char[] { '^' }, StringSplitOptions.RemoveEmptyEntries);
+            if (cols.Length > 19) d.RoomName = cols[19];
+            if (cols.Length > 20) int.TryParse(cols[20], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.RoomCells);
             return d;
         }
 
@@ -303,7 +335,7 @@ namespace ONITrainer.Features
             using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
             {
                 bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'G' });
-                bw.Write((int)1);
+                bw.Write((int)2);
                 bw.Write(s.WorldId); bw.Write(s.WorldName ?? "");
                 bw.Write(s.OffX); bw.Write(s.OffY); bw.Write(s.WorldW); bw.Write(s.WorldH);
                 bw.Write(s.Step); bw.Write(s.SampleW); bw.Write(s.SampleH);
@@ -332,6 +364,12 @@ namespace ONITrainer.Features
                     bw.Write(s.Totals[i].ElemIdx);
                     bw.Write(s.Totals[i].TotalKg);
                 }
+                bw.Write(s.LiquidTotals.Count);
+                for (int i = 0; i < s.LiquidTotals.Count; i++)
+                {
+                    bw.Write(s.LiquidTotals[i].ElemIdx);
+                    bw.Write(s.LiquidTotals[i].TotalKg);
+                }
                 bw.Flush();
                 File.WriteAllBytes(path, ms.ToArray());
             }
@@ -347,7 +385,7 @@ namespace ONITrainer.Features
                 if (magic.Length != 4 || magic[0] != 'O' || magic[1] != 'N' || magic[2] != 'I' || magic[3] != 'G')
                     return null;
                 int ver = br.ReadInt32();
-                if (ver != 1) return null;
+                if (ver != 1 && ver != 2) return null;
 
                 GasSnapshot s = new GasSnapshot
                 {
@@ -402,21 +440,41 @@ namespace ONITrainer.Features
                 {
                     ushort ei = br.ReadUInt16();
                     float kg = br.ReadSingle();
-                    OverlayElementEntry pe = ei < s.Palette.Count ? s.Palette[ei] : null;
-                    s.Totals.Add(new GasTotalEntry
-                    {
-                        ElemIdx = ei,
-                        ElemId = pe != null ? pe.Id : ("E" + ei),
-                        ElemName = pe != null ? pe.Name : ("气体#" + ei),
-                        TotalKg = kg,
-                        R = pe != null ? pe.R : (byte)140,
-                        G = pe != null ? pe.G : (byte)200,
-                        B = pe != null ? pe.B : (byte)255
-                    });
+                    s.Totals.Add(MakeTotalEntry(s, ei, kg, false));
                 }
                 s.Totals.Sort((a, b) => b.TotalKg.CompareTo(a.TotalKg));
+
+                if (ver >= 2)
+                {
+                    int lc = br.ReadInt32();
+                    for (int i = 0; i < lc; i++)
+                    {
+                        ushort ei = br.ReadUInt16();
+                        float kg = br.ReadSingle();
+                        s.LiquidTotals.Add(MakeTotalEntry(s, ei, kg, true));
+                    }
+                    s.LiquidTotals.Sort((a, b) => b.TotalKg.CompareTo(a.TotalKg));
+                }
+
+                s.ResolveOxygenIndices();
                 return s;
             }
+        }
+
+        static GasTotalEntry MakeTotalEntry(GasSnapshot s, ushort ei, float kg, bool liquid)
+        {
+            OverlayElementEntry pe = ei < s.Palette.Count ? s.Palette[ei] : null;
+            return new GasTotalEntry
+            {
+                ElemIdx = ei,
+                ElemId = pe != null ? pe.Id : ("E" + ei),
+                ElemName = pe != null ? pe.Name : ((liquid ? "液体#" : "气体#") + ei),
+                TotalKg = kg,
+                R = pe != null ? pe.R : (byte)140,
+                G = pe != null ? pe.G : (byte)200,
+                B = pe != null ? pe.B : (byte)255,
+                IsLiquid = liquid
+            };
         }
 
         public static void WriteMapSnapshot(string path, MapSnapshot s)
@@ -425,7 +483,7 @@ namespace ONITrainer.Features
             using (BinaryWriter bw = new BinaryWriter(ms, Encoding.UTF8))
             {
                 bw.Write(new byte[] { (byte)'O', (byte)'N', (byte)'I', (byte)'M' });
-                bw.Write((int)1);
+                bw.Write((int)2);
                 bw.Write(s.WorldId); bw.Write(s.WorldName ?? "");
                 bw.Write(s.OffX); bw.Write(s.OffY); bw.Write(s.WorldW); bw.Write(s.WorldH);
                 bw.Write(s.Step); bw.Write(s.SampleW); bw.Write(s.SampleH);
@@ -436,12 +494,26 @@ namespace ONITrainer.Features
                     bw.Write(s.Worlds[i].Id); bw.Write(s.Worlds[i].Name ?? "");
                     bw.Write(s.Worlds[i].Width); bw.Write(s.Worlds[i].Height);
                 }
+                bw.Write(s.Palette.Count);
+                for (int i = 0; i < s.Palette.Count; i++)
+                {
+                    OverlayElementEntry e = s.Palette[i];
+                    bw.Write(e.Id ?? ""); bw.Write(e.Name ?? "");
+                    bw.Write(e.State); bw.Write(e.R); bw.Write(e.G); bw.Write(e.B);
+                }
                 int n = s.SampleW * s.SampleH;
+                bool hasElem = s.ElemIdx.Length == n && s.Mass.Length == n;
+                bw.Write(hasElem ? (byte)1 : (byte)0);
                 for (int i = 0; i < n; i++)
                 {
                     bw.Write(s.Revealed[i]); bw.Write(s.State[i]);
                     bw.Write(s.R[i]); bw.Write(s.G[i]); bw.Write(s.B[i]);
                     bw.Write(s.TempC[i]);
+                    if (hasElem)
+                    {
+                        bw.Write(s.ElemIdx[i]);
+                        bw.Write(s.Mass[i]);
+                    }
                 }
                 bw.Write(s.Geysers.Count);
                 for (int i = 0; i < s.Geysers.Count; i++)
@@ -469,7 +541,8 @@ namespace ONITrainer.Features
                 byte[] magic = br.ReadBytes(4);
                 if (magic.Length != 4 || magic[0] != 'O' || magic[1] != 'N' || magic[2] != 'I' || magic[3] != 'M')
                     return null;
-                if (br.ReadInt32() != 1) return null;
+                int ver = br.ReadInt32();
+                if (ver != 1 && ver != 2) return null;
 
                 MapSnapshot s = new MapSnapshot
                 {
@@ -495,6 +568,22 @@ namespace ONITrainer.Features
                         Height = br.ReadInt32()
                     });
                 }
+                if (ver >= 2)
+                {
+                    int pc = br.ReadInt32();
+                    for (int i = 0; i < pc; i++)
+                    {
+                        s.Palette.Add(new OverlayElementEntry
+                        {
+                            Id = br.ReadString(),
+                            Name = br.ReadString(),
+                            State = br.ReadByte(),
+                            R = br.ReadByte(),
+                            G = br.ReadByte(),
+                            B = br.ReadByte()
+                        });
+                    }
+                }
                 int n = s.SampleW * s.SampleH;
                 s.Revealed = new byte[n];
                 s.State = new byte[n];
@@ -502,6 +591,16 @@ namespace ONITrainer.Features
                 s.G = new byte[n];
                 s.B = new byte[n];
                 s.TempC = new float[n];
+                bool hasElem = false;
+                if (ver >= 2)
+                {
+                    hasElem = br.ReadByte() != 0;
+                    if (hasElem)
+                    {
+                        s.ElemIdx = new ushort[n];
+                        s.Mass = new float[n];
+                    }
+                }
                 for (int i = 0; i < n; i++)
                 {
                     s.Revealed[i] = br.ReadByte();
@@ -510,6 +609,11 @@ namespace ONITrainer.Features
                     s.G[i] = br.ReadByte();
                     s.B[i] = br.ReadByte();
                     s.TempC[i] = br.ReadSingle();
+                    if (hasElem)
+                    {
+                        s.ElemIdx[i] = br.ReadUInt16();
+                        s.Mass[i] = br.ReadSingle();
+                    }
                 }
                 int gc = br.ReadInt32();
                 for (int i = 0; i < gc; i++)
@@ -684,6 +788,8 @@ namespace ONITrainer.Features
             int w = snap.SampleW, h = snap.SampleH;
             int[] px = new int[w * h];
             bool hasFilter = !string.IsNullOrEmpty(filterElemId);
+            // 筛选模式只对气体生效：液体/固体保持可见，避免「筛氧气时整张图变黑」
+            bool filterGasOnly = hasFilter && mode == GasViewMode.ByElement;
 
             for (int sy = 0; sy < h; sy++)
             {
@@ -694,25 +800,44 @@ namespace ONITrainer.Features
                     int si = srcRow + sx;
                     byte kind = snap.Kind[si];
                     int rgb;
-                    if (kind == 0) rgb = unchecked((int)0xFF0A0B0F);
-                    else if (kind == 1) rgb = unchecked((int)0xFF13161E);
-                    else if (kind == 3) rgb = unchecked((int)0xFF282D38);
-                    else if (kind == 4) rgb = unchecked((int)0xFF1E2D45);
+                    if (kind == 0) rgb = unchecked((int)0xFF060709);          // 未探索（近黑）
+                    else if (kind == 1) rgb = unchecked((int)0xFF1B2030);     // 真空（明显偏蓝灰，与迷雾拉开）
                     else
                     {
                         ushort ei = snap.ElemIdx[si];
                         OverlayElementEntry pal = ei < snap.Palette.Count ? snap.Palette[ei] : null;
+                        bool isGas = kind == 2;
+                        bool isLiquid = kind == 4;
+                        bool isSolid = kind == 3;
+
                         if (hasFilter && (pal == null || !string.Equals(pal.Id, filterElemId, StringComparison.OrdinalIgnoreCase)))
                         {
-                            rgb = unchecked((int)0xFF1A1E28);
+                            // 非目标元素：气体压暗，液体/固体在仅元素模式下一并压暗
+                            rgb = (filterGasOnly || isGas) ? unchecked((int)0xFF1A1E28) : SolidLiquidColor(pal, isLiquid, 0.55f);
                         }
-                        else if (mode == GasViewMode.ByPressure)
+                        else if (isGas && mode == GasViewMode.ByPressure)
                         {
                             rgb = PressureColor(snap.Mass[si]);
                         }
-                        else if (mode == GasViewMode.ByTemperature)
+                        else if (isGas && mode == GasViewMode.ByTemperature)
                         {
                             rgb = TemperatureColor(snap.TempC[si]);
+                        }
+                        else if (isGas && mode == GasViewMode.ByOxygen)
+                        {
+                            rgb = snap.IsOxygenElem(ei)
+                                ? OxygenColor(snap.Mass[si])
+                                : unchecked((int)0xFF1A1E28);
+                        }
+                        else if (isLiquid)
+                        {
+                            // 液体按元素着色（水/盐水/污水/石油/液硫可区分）
+                            rgb = SolidLiquidColor(pal, true, 1f);
+                        }
+                        else if (isSolid)
+                        {
+                            // 固体按元素着色但整体压暗，作为背景层不抢气体视觉
+                            rgb = SolidLiquidColor(pal, false, 0.42f);
                         }
                         else
                         {
@@ -731,6 +856,27 @@ namespace ONITrainer.Features
             }
 
             return BlitArgbBitmap(w, h, px);
+        }
+
+        static int SolidLiquidColor(OverlayElementEntry pal, bool liquid, float gain)
+        {
+            int r = pal != null ? pal.R : (liquid ? 60 : 70);
+            int g = pal != null ? pal.G : (liquid ? 110 : 74);
+            int b = pal != null ? pal.B : (liquid ? 190 : 86);
+            if (liquid)
+            {
+                // 液体略提亮并保留元素色相
+                r = ClampByte((int)(r * gain));
+                g = ClampByte((int)(g * gain));
+                b = ClampByte((int)(b * gain));
+            }
+            else
+            {
+                r = ClampByte((int)(r * gain));
+                g = ClampByte((int)(g * gain));
+                b = ClampByte((int)(b * gain));
+            }
+            return unchecked((int)(0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | (uint)b));
         }
 
         public static Bitmap RenderMapBitmap(MapSnapshot snap, MapViewMode mode, bool showDupes, bool showGeysers)
@@ -811,7 +957,7 @@ namespace ONITrainer.Features
             return bmp;
         }
 
-        public static Bitmap RenderAutoBitmap(AutomationSnapshot snap, int canvasW, int canvasH, int highlightNetId, bool onlyAnomalies)
+        public static Bitmap RenderAutoBitmap(AutomationSnapshot snap, int canvasW, int canvasH, int highlightNetId, bool onlyAnomalies, int hoverNetId = -1)
         {
             int w = Math.Max(128, canvasW);
             int h = Math.Max(128, canvasH);
@@ -871,9 +1017,39 @@ namespace ONITrainer.Features
                             g.FillEllipse(n.HasAnomaly ? brAnom : brRib, px, py, nodeSz, nodeSz);
                         }
                     }
+
+                    // 悬停网络外框：与选中高亮区分，便于快速定位
+                    if (hoverNetId >= 0 && hoverNetId != highlightNetId)
+                    {
+                        for (int i = 0; i < snap.Networks.Count; i++)
+                        {
+                            AutomationNetworkDto n = snap.Networks[i];
+                            if (n.NetId != hoverNetId) continue;
+                            int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+                            for (int k = 0; k < n.Wires.Count; k++) Acc(n.Wires[k], ref minX, ref minY, ref maxX, ref maxY);
+                            for (int k = 0; k < n.Senders.Count; k++) Acc(n.Senders[k], ref minX, ref minY, ref maxX, ref maxY);
+                            for (int k = 0; k < n.Receivers.Count; k++) Acc(n.Receivers[k], ref minX, ref minY, ref maxX, ref maxY);
+                            if (minX == int.MaxValue) break;
+                            float bx = ox + minX * scale - 3f;
+                            float by = oy + (snap.WorldH - 1 - maxY) * scale - 3f;
+                            float bw = (maxX - minX + 1) * scale + 6f;
+                            float bh = (maxY - minY + 1) * scale + 6f;
+                            using (Pen hp = new Pen(Color.FromArgb(54, 214, 164), 1.5f))
+                                g.DrawRectangle(hp, bx, by, bw, bh);
+                            break;
+                        }
+                    }
                 }
             }
             return bmp;
+        }
+
+        static void Acc(AutoPoint p, ref int minX, ref int minY, ref int maxX, ref int maxY)
+        {
+            if (p.X < minX) minX = p.X;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.Y > maxY) maxY = p.Y;
         }
 
         static Bitmap BlitArgbBitmap(int w, int h, int[] px)
@@ -901,48 +1077,17 @@ namespace ONITrainer.Features
 
         static int PressureColor(float kg)
         {
-            // <0.2 kg low blue -> 0.5-2.0 green -> 2-5 yellow -> >5 high red
-            float t = Math.Max(0f, Math.Min(1f, kg / 5f));
-            int r, g, b;
-            if (t < 0.35f)
-            {
-                float k = t / 0.35f;
-                r = 35; g = (int)(110 + 115 * k); b = (int)(225 - 65 * k);
-            }
-            else if (t < 0.7f)
-            {
-                float k = (t - 0.35f) / 0.35f;
-                r = (int)(45 + 200 * k); g = 225; b = (int)(160 - 110 * k);
-            }
-            else
-            {
-                float k = (t - 0.7f) / 0.3f;
-                r = 245; g = (int)(220 - 150 * k); b = 55;
-            }
-            return unchecked((int)(0xFF000000u | ((uint)ClampByte(r) << 16) | ((uint)ClampByte(g) << 8) | (uint)ClampByte(b)));
+            return OverlayScales.EvalArgb(OverlayScales.Pressure, kg);
         }
 
         static int TemperatureColor(float tempC)
         {
-            // -60 C icy blue -> 22 C comfy green -> 80 C orange -> 300+ C red
-            float t = Math.Max(0f, Math.Min(1f, (tempC + 60f) / 220f));
-            int r, g, b;
-            if (t < 0.38f)
-            {
-                float k = t / 0.38f;
-                r = (int)(40 + 40 * k); g = (int)(140 + 85 * k); b = (int)(245 - 80 * k);
-            }
-            else if (t < 0.65f)
-            {
-                float k = (t - 0.38f) / 0.27f;
-                r = (int)(80 + 165 * k); g = (int)(225 - 20 * k); b = (int)(165 - 120 * k);
-            }
-            else
-            {
-                float k = (t - 0.65f) / 0.35f;
-                r = 245; g = (int)(205 - 140 * k); b = 48;
-            }
-            return unchecked((int)(0xFF000000u | ((uint)ClampByte(r) << 16) | ((uint)ClampByte(g) << 8) | (uint)ClampByte(b)));
+            return OverlayScales.EvalArgb(OverlayScales.Temperature, tempC);
+        }
+
+        static int OxygenColor(float kg)
+        {
+            return OverlayScales.EvalArgb(OverlayScales.Oxygen, kg);
         }
 
         static int ClampByte(int v)

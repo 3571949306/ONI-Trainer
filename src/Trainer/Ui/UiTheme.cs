@@ -79,10 +79,19 @@ namespace ONITrainer.Ui
 
             if (!string.IsNullOrEmpty(Text))
             {
-                Rectangle tr = new Rectangle(14, 6, Width - 28, 20);
+                // 标题矩形必须随 DPI 等比缩放：ScaleLayout 只放大控件 Bounds、不放大 Font，
+                // 硬编码 20px 在 125%/150% 下会裁掉粗体标题的下半部分。
+                // 同时加 NoClipping，保证任何 DPI 下文字都不被矩形裁切；
+                // 不再额外加高矩形，避免压到卡片首行控件。
+                float s = DpiHelper.GetDpiScale();
+                int padX = (int)Math.Round(14 * s);
+                int top = (int)Math.Round(6 * s);
+                int h = (int)Math.Round(20 * s);
+                Rectangle tr = new Rectangle(padX, top, Math.Max(10, Width - padX * 2), h);
                 TextRenderer.DrawText(g, Text, Font, tr, ForeColor,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
-                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                    TextFormatFlags.NoClipping);
             }
         }
     }
@@ -129,11 +138,14 @@ namespace ONITrainer.Ui
             Color text = Enabled ? ForeColor : Color.FromArgb(0x7D, 0x86, 0x94);
             TextRenderer.DrawText(g, Text, Font, r, text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                TextFormatFlags.NoClipping);
 
             if (Focused && ShowFocusCues)
             {
-                Rectangle fr = new Rectangle(6, 5, Width - 13, Height - 11);
+                float s = DpiHelper.GetDpiScale();
+                Rectangle fr = new Rectangle((int)Math.Round(6 * s), (int)Math.Round(5 * s),
+                    Width - (int)Math.Round(13 * s), Height - (int)Math.Round(11 * s));
                 ControlPaint.DrawFocusRectangle(g, fr, text, fill);
             }
         }
@@ -170,8 +182,9 @@ namespace ONITrainer.Ui
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : Color.Transparent);
 
-            int h = Math.Min(Height - 2, 20);
-            int w = Math.Min(Width - 2, 42);
+            float s = DpiHelper.GetDpiScale();
+            int h = Math.Min(Height - 2, (int)Math.Round(20 * s));
+            int w = Math.Min(Width - 2, (int)Math.Round(42 * s));
             Rectangle track = new Rectangle((Width - w) / 2, (Height - h) / 2, w, h);
 
             Color trackColor = Checked ? _onColor : _offColor;
@@ -181,9 +194,10 @@ namespace ONITrainer.Ui
             using (SolidBrush b = new SolidBrush(trackColor))
                 g.FillPath(b, path);
 
-            int knob = h - 6;
-            int kx = Checked ? track.Right - knob - 3 : track.Left + 3;
-            Rectangle kr = new Rectangle(kx, track.Top + 3, knob, knob);
+            int knob = h - (int)Math.Round(6 * s);
+            int inset = (int)Math.Round(3 * s);
+            int kx = Checked ? track.Right - knob - inset : track.Left + inset;
+            Rectangle kr = new Rectangle(kx, track.Top + inset, knob, knob);
             using (SolidBrush b = new SolidBrush(Enabled ? Color.FromArgb(0xF7, 0xFA, 0xFC) : Color.FromArgb(0xA8, 0xB0, 0xBC)))
                 g.FillEllipse(b, kr);
         }
@@ -220,7 +234,8 @@ namespace ONITrainer.Ui
             }
             TextRenderer.DrawText(g, Text, Font, r, ForeColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                TextFormatFlags.NoClipping);
         }
     }
 
@@ -244,7 +259,8 @@ namespace ONITrainer.Ui
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Parent != null ? Parent.BackColor : BackColor);
 
-            int box = 16;
+            float s = DpiHelper.GetDpiScale();
+            int box = (int)Math.Round(16 * s);
             Rectangle r = new Rectangle(1, (Height - box) / 2, box, box);
             Color fill = Checked ? Color.FromArgb(0x36, 0xD6, 0xA4) : Color.FromArgb(0x25, 0x2B, 0x36);
             Color border = Checked ? Color.FromArgb(0x59, 0xE5, 0xB8) : Color.FromArgb(0x45, 0x4F, 0x61);
@@ -257,24 +273,26 @@ namespace ONITrainer.Ui
             }
             if (Checked)
             {
-                using (Pen pen = new Pen(Enabled ? Color.FromArgb(0x0B, 0x22, 0x1B) : Color.FromArgb(0x4A, 0x55, 0x60), 2f))
+                using (Pen pen = new Pen(Enabled ? Color.FromArgb(0x0B, 0x22, 0x1B) : Color.FromArgb(0x4A, 0x55, 0x60), 2f * s))
                 {
                     pen.StartCap = LineCap.Round;
                     pen.EndCap = LineCap.Round;
                     g.DrawLines(pen, new Point[]
                     {
-                        new Point(r.Left + 4, r.Top + 8),
-                        new Point(r.Left + 7, r.Top + 11),
-                        new Point(r.Left + 12, r.Top + 5)
+                        new Point(r.Left + (int)Math.Round(4 * s), r.Top + (int)Math.Round(8 * s)),
+                        new Point(r.Left + (int)Math.Round(7 * s), r.Top + (int)Math.Round(11 * s)),
+                        new Point(r.Left + (int)Math.Round(12 * s), r.Top + (int)Math.Round(5 * s))
                     });
                 }
             }
 
-            Rectangle tr = new Rectangle(box + 9, 0, Width - box - 10, Height);
+            Rectangle tr = new Rectangle(box + (int)Math.Round(9 * s), 0,
+                Width - box - (int)Math.Round(10 * s), Height);
             Color text = Enabled ? ForeColor : Color.FromArgb(0x7D, 0x86, 0x94);
             TextRenderer.DrawText(g, Text, Font, tr, text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                TextFormatFlags.NoClipping);
         }
     }
 }

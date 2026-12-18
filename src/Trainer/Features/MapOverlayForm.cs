@@ -17,6 +17,8 @@ namespace ONITrainer.Features
 
         readonly Bridge _bridge;
         readonly Action<string> _log;
+        readonly Func<int> _getGamePid;
+        readonly OverlayTopMostGuard _topGuard;
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontSmall = new Font("Microsoft YaHei UI", 8.5F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
@@ -30,7 +32,8 @@ namespace ONITrainer.Features
         ComboBox _cboWorld, _cboMode;
         UiCheck _chkDupes, _chkGeysers, _chkTopMost;
         UiButton _btnRefresh, _btnClose;
-        PictureBox _picMap;
+        OverlayCanvas _canvas;
+        OverlayLegend _legend;
         ListBox _lstGeysers, _lstDupes;
         Label _lblHover;
 
@@ -42,10 +45,11 @@ namespace ONITrainer.Features
 
         public event Action ClosedByUser;
 
-        public MapOverlayForm(Bridge bridge, Action<string> log)
+        public MapOverlayForm(Bridge bridge, Action<string> log, Func<int> getGamePid = null)
         {
             _bridge = bridge;
             _log = log;
+            _getGamePid = getGamePid;
 
             Text = "实时地图覆盖 · 只读总览与跳转（工坊功能）";
             ClientSize = new Size(920, 640);
@@ -60,6 +64,7 @@ namespace ONITrainer.Features
 
             BuildUi();
             DpiHelper.ScaleLayout(this);
+            _topGuard = new OverlayTopMostGuard(this, () => _getGamePid != null ? _getGamePid() : 0, false);
 
             if (_bridge != null)
             {
@@ -105,12 +110,12 @@ namespace ONITrainer.Features
             _cboMode = MakeCombo(468, 10, 148);
             _cboMode.Items.AddRange(new object[] { "元素地貌", "温度热力", "透视（忽略迷雾）" });
             _cboMode.SelectedIndex = 0;
-            _cboMode.SelectedIndexChanged += (s, e) => RedrawCurrent();
+            _cboMode.SelectedIndexChanged += (s, e) => { UpdateLegend(); RedrawCurrent(); };
             gTop.Controls.Add(_cboMode);
 
             _badgeCounts = new UiBadge
             {
-                Text = "泉0 人0",
+                Text = "泉0 人0 建筑0",
                 ForeColor = C(SUB),
                 BackColor = C(INPUT),
                 BorderColor = C(BORDER),
@@ -137,12 +142,16 @@ namespace ONITrainer.Features
             gTop.Controls.Add(_chkDupes);
 
             _chkTopMost = new UiCheck { Text = "窗口置顶", ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(336, 48), Size = new Size(104, 22) };
-            _chkTopMost.CheckedChanged += (s, e) => TopMost = _chkTopMost.Checked;
+            _chkTopMost.CheckedChanged += (s, e) =>
+            {
+                TopMost = _chkTopMost.Checked;
+                if (_topGuard != null) _topGuard.Enabled = _chkTopMost.Checked;
+            };
             gTop.Controls.Add(_chkTopMost);
 
             _lblHover = new Label
             {
-                Text = "鼠标悬停看坐标/温度 · 双击地图任意格或右侧条目跳镜头",
+                Text = "悬停看元素/温度 · 滚轮缩放 · 拖动平移 · 双击跳镜头",
                 ForeColor = C(ACC),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
@@ -156,7 +165,7 @@ namespace ONITrainer.Features
 
             UiCard gLeft = new UiCard
             {
-                Text = "实时地形缩略图（左键双击地图格直接聚焦游戏镜头）",
+                Text = "实时地形缩略图（滚轮缩放 · 拖动平移 · 双击地图格聚焦游戏镜头）",
                 Location = new Point(16, 104),
                 Size = new Size(608, 498),
                 BackColor = C(CARD),
@@ -165,18 +174,25 @@ namespace ONITrainer.Features
                 Font = _fontCardTitle
             };
 
-            _picMap = new PictureBox
+            _canvas = new OverlayCanvas
             {
                 Location = new Point(12, 30),
-                Size = new Size(584, 456),
-                BackColor = C(0x0C0E14),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                BorderStyle = BorderStyle.FixedSingle
+                Size = new Size(584, 408),
+                BackColor = C(0x0C0E14)
             };
-            _picMap.MouseMove += OnMapMouseMove;
-            _picMap.DoubleClick += OnMapDoubleClick;
-            gLeft.Controls.Add(_picMap);
+            _canvas.HoverImageCell += OnCanvasHover;
+            _canvas.ImageCellDoubleClick += OnCanvasDoubleClick;
+            gLeft.Controls.Add(_canvas);
+
+            _legend = new OverlayLegend
+            {
+                Location = new Point(12, 444),
+                Size = new Size(584, 44),
+                BackColor = C(CARD)
+            };
+            gLeft.Controls.Add(_legend);
             Controls.Add(gLeft);
+            UpdateLegend();
 
             UiCard gRight = new UiCard
             {
@@ -342,7 +358,8 @@ namespace ONITrainer.Features
             _snap = snap;
             _badgeWorld.ForeColor = C(ACC);
             _badgeWorld.Text = string.Format(CultureInfo.InvariantCulture, "{0} ({1}x{2})", snap.WorldName, snap.WorldW, snap.WorldH);
-            _badgeCounts.Text = string.Format(CultureInfo.InvariantCulture, "泉{0} 人{1}", snap.Geysers.Count, snap.Dupes.Count);
+            _badgeCounts.Text = string.Format(CultureInfo.InvariantCulture, "泉{0} 人{1} 建筑{2}",
+                snap.Geysers.Count, snap.Dupes.Count, snap.BuildingCount);
 
             _suppressUi = true;
             try
@@ -412,6 +429,28 @@ namespace ONITrainer.Features
             RedrawCurrent();
         }
 
+        void UpdateLegend()
+        {
+            if (_legend == null) return;
+            int mode = _cboMode != null ? Math.Max(0, _cboMode.SelectedIndex) : 0;
+            if (mode == (int)MapViewMode.Temperature)
+            {
+                _legend.SetScale("温度热力（℃）", "", OverlayScales.Temperature,
+                    new float[] { -80f, -40f, 0f, 22f, 45f, 80f, 150f, 400f, 1400f },
+                    "≥1400 ℃ 统一显示为最深色；真空格不参与着色");
+            }
+            else if (mode == (int)MapViewMode.RevealFog)
+            {
+                _legend.SetScale("透视模式", "", null, null,
+                    "忽略迷雾显示未探索区域（仅本窗口显示，不会揭开游戏内迷雾）");
+            }
+            else
+            {
+                _legend.SetScale("元素地貌", "", null, null,
+                    "按游戏元素原色着色；未探索区域压暗显示");
+            }
+        }
+
         void RedrawCurrent()
         {
             if (_snap == null) return;
@@ -419,46 +458,53 @@ namespace ONITrainer.Features
             Bitmap next = OverlayData.RenderMapBitmap(_snap, mode, _chkDupes.Checked, _chkGeysers.Checked);
             Bitmap prev = _bmp;
             _bmp = next;
-            _picMap.Image = next;
+            if (_canvas != null) _canvas.SetImage(next);
             if (prev != null) { try { prev.Dispose(); } catch { } }
         }
 
-        bool TryPickCell(Point pt, out int gx, out int gy)
+        bool TryPickImageCell(int ix, int iy, out int gx, out int gy)
         {
             gx = -1; gy = -1;
-            if (_snap == null || _bmp == null || _picMap.ClientSize.Width <= 0 || _picMap.ClientSize.Height <= 0)
+            if (_snap == null || ix < 0 || iy < 0 || ix >= _snap.SampleW || iy >= _snap.SampleH)
                 return false;
-            float cw = _picMap.ClientSize.Width, ch = _picMap.ClientSize.Height;
-            float iw = _bmp.Width, ih = _bmp.Height;
-            float scale = Math.Min(cw / iw, ch / ih);
-            float rw = iw * scale, rh = ih * scale;
-            float ox = (cw - rw) * 0.5f, oy = (ch - rh) * 0.5f;
-            float nx = (pt.X - ox) / rw;
-            float ny = (pt.Y - oy) / rh;
-            if (nx < 0f || nx >= 1f || ny < 0f || ny >= 1f) return false;
-            int sx = Math.Min(_snap.SampleW - 1, (int)(nx * _snap.SampleW));
-            int sy = Math.Min(_snap.SampleH - 1, _snap.SampleH - 1 - (int)(ny * _snap.SampleH));
+            int sx = ix;
+            int sy = _snap.SampleH - 1 - iy;
             gx = Math.Min(_snap.WorldW - 1, sx * _snap.Step);
             gy = Math.Min(_snap.WorldH - 1, sy * _snap.Step);
             return true;
         }
 
-        void OnMapMouseMove(object sender, MouseEventArgs e)
+        void OnCanvasHover(int ix, int iy)
         {
             int gx, gy;
-            if (!TryPickCell(e.Location, out gx, out gy)) return;
+            if (!TryPickImageCell(ix, iy, out gx, out gy))
+            {
+                _lblHover.Text = "悬停看元素/温度 · 滚轮缩放 · 拖动平移 · 双击跳镜头";
+                return;
+            }
             int sx = gx / _snap.Step, sy = gy / _snap.Step;
             int si = sy * _snap.SampleW + sx;
             if (si < 0 || si >= _snap.TempC.Length) return;
             string rev = _snap.Revealed[si] != 0 ? "已探索" : "未探索";
-            _lblHover.Text = string.Format(CultureInfo.InvariantCulture, "({0}, {1}) · {2} · {3:0.#}℃", gx, gy, rev, _snap.TempC[si]);
+            if (_snap.HasElementInfo)
+            {
+                string en = _snap.ElementNameAt(si);
+                if (string.IsNullOrEmpty(en)) en = "未知";
+                _lblHover.Text = string.Format(CultureInfo.InvariantCulture,
+                    "({0}, {1}) · {2} · {3} {4:0.##}kg · {5:0.#}℃",
+                    gx, gy, rev, en, _snap.MassAt(si), _snap.TempC[si]);
+            }
+            else
+            {
+                _lblHover.Text = string.Format(CultureInfo.InvariantCulture,
+                    "({0}, {1}) · {2} · {3:0.#}℃", gx, gy, rev, _snap.TempC[si]);
+            }
         }
 
-        void OnMapDoubleClick(object sender, EventArgs e)
+        void OnCanvasDoubleClick(int ix, int iy)
         {
-            Point pt = _picMap.PointToClient(Cursor.Position);
             int gx, gy;
-            if (TryPickCell(pt, out gx, out gy)) JumpTo(gx, gy);
+            if (TryPickImageCell(ix, iy, out gx, out gy)) JumpTo(gx, gy);
         }
 
         void JumpTo(int gx, int gy)
@@ -473,6 +519,7 @@ namespace ONITrainer.Features
             if (_closing) return;
             _closing = true;
             try { if (_timer != null) _timer.Dispose(); } catch { }
+            try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
             if (!IsDisposed) { try { Close(); } catch { } }
         }
 
@@ -482,6 +529,7 @@ namespace ONITrainer.Features
             {
                 _closing = true;
                 try { if (_timer != null) _timer.Dispose(); } catch { }
+                try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
                 Action h = ClosedByUser;
                 if (h != null) BeginInvoke(h);
             }

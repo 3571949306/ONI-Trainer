@@ -17,6 +17,8 @@ namespace ONITrainer.Features
 
         readonly Bridge _bridge;
         readonly Action<string> _log;
+        readonly Func<int> _getGamePid;
+        readonly OverlayTopMostGuard _topGuard;
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontSmall = new Font("Microsoft YaHei UI", 8.5F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
@@ -27,15 +29,17 @@ namespace ONITrainer.Features
         bool _suppressUi;
 
         UiBadge _badgeState;
-        ComboBox _cboWorld, _cboMode, _cboFilter, _cboHz;
+        ComboBox _cboWorld, _cboMode, _cboFilter, _cboHz, _cboStep;
         UiCheck _chkTopMost, _chkAlpha, _chkClickThrough;
         UiButton _btnRefresh, _btnClose;
-        PictureBox _picMap;
+        OverlayCanvas _canvas;
+        OverlayLegend _legend;
         ListBox _lstTotals;
         Label _lblHover, _lblHint;
 
         int _selectedWorldId = -1;
         string _selectedElemFilter = "";
+        int _step = 2;
         GasSnapshot _snap;
         Bitmap _bmp;
         string _lastPollErr;
@@ -45,10 +49,11 @@ namespace ONITrainer.Features
 
         public event Action ClosedByUser;
 
-        public GasOverlayForm(Bridge bridge, Action<string> log)
+        public GasOverlayForm(Bridge bridge, Action<string> log, Func<int> getGamePid = null)
         {
             _bridge = bridge;
             _log = log;
+            _getGamePid = getGamePid;
 
             Text = "气体覆盖层 · 只读压力与温度（工坊功能）";
             ClientSize = new Size(920, 620);
@@ -65,6 +70,7 @@ namespace ONITrainer.Features
             DpiHelper.ScaleLayout(this);
             float dpiScale = DpiHelper.GetDpiScale(this);
             if (dpiScale > 1.01f) _lstTotals.ItemHeight = (int)Math.Round(24 * dpiScale);
+            _topGuard = new OverlayTopMostGuard(this, () => _getGamePid != null ? _getGamePid() : 0, false);
 
             if (_bridge != null)
             {
@@ -109,9 +115,9 @@ namespace ONITrainer.Features
 
             gTop.Controls.Add(MakeLbl("视图", 380, 14, 38, TXT));
             _cboMode = MakeCombo(420, 11, 134);
-            _cboMode.Items.AddRange(new object[] { "按气体元素", "按气压分布", "按气体温度" });
+            _cboMode.Items.AddRange(new object[] { "按气体元素", "按气压分布", "按气体温度", "按氧气含量" });
             _cboMode.SelectedIndex = 0;
-            _cboMode.SelectedIndexChanged += (s, e) => RedrawCurrent();
+            _cboMode.SelectedIndexChanged += (s, e) => { UpdateLegend(); RedrawCurrent(); };
             gTop.Controls.Add(_cboMode);
 
             gTop.Controls.Add(MakeLbl("筛选", 562, 14, 38, TXT));
@@ -136,27 +142,42 @@ namespace ONITrainer.Features
             _cboHz.SelectedIndexChanged += (s, e) => UpdateTimerPeriod();
             gTop.Controls.Add(_cboHz);
 
-            _chkTopMost = new UiCheck { Text = "窗口置顶", ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(196, 51), Size = new Size(104, 22) };
-            _chkTopMost.CheckedChanged += (s, e) => TopMost = _chkTopMost.Checked;
+            gTop.Controls.Add(MakeLbl("精度", 184, 52, 38, SUB));
+            _cboStep = MakeCombo(224, 49, 96);
+            _cboStep.Items.AddRange(new object[] { "每格 (最细)", "隔 1 格", "隔 3 格 (省)" });
+            _cboStep.SelectedIndex = 1;
+            _cboStep.SelectedIndexChanged += (s, e) =>
+            {
+                _step = CurrentStep();
+                ThreadPool.QueueUserWorkItem(Poll, null);
+            };
+            gTop.Controls.Add(_cboStep);
+
+            _chkTopMost = new UiCheck { Text = "窗口置顶", ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(328, 51), Size = new Size(104, 22) };
+            _chkTopMost.CheckedChanged += (s, e) =>
+            {
+                TopMost = _chkTopMost.Checked;
+                if (_topGuard != null) _topGuard.Enabled = _chkTopMost.Checked;
+            };
             gTop.Controls.Add(_chkTopMost);
 
-            _chkAlpha = new UiCheck { Text = "半透明显示", ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(312, 51), Size = new Size(116, 22) };
-            _chkAlpha.CheckedChanged += (s, e) => Opacity = _chkAlpha.Checked ? 0.80 : 1.0;
+            _chkAlpha = new UiCheck { Text = "半透明显示", ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(440, 51), Size = new Size(116, 22) };
+            _chkAlpha.CheckedChanged += (s, e) => Opacity = _chkAlpha.Checked ? 0.68 : 1.0;
             gTop.Controls.Add(_chkAlpha);
 
-            _chkClickThrough = new UiCheck { Text = "点击穿透（第5页开关退出）", ForeColor = C(SUB), BackColor = C(CARD), Font = _fontReg, Location = new Point(440, 51), Size = new Size(228, 22) };
+            _chkClickThrough = new UiCheck { Text = "点击穿透", ForeColor = C(SUB), BackColor = C(CARD), Font = _fontReg, Location = new Point(564, 51), Size = new Size(104, 22) };
             _chkClickThrough.CheckedChanged += (s, e) => OverlayWin32Helper.SetClickThrough(this, _chkClickThrough.Checked);
             gTop.Controls.Add(_chkClickThrough);
 
             _lblHover = new Label
             {
-                Text = "悬停查看气体 / 双击跳镜头",
+                Text = "悬停看气体 · 滚轮缩放 · 双击跳镜头",
                 ForeColor = C(ACC),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
                 TextAlign = ContentAlignment.MiddleRight,
-                Location = new Point(674, 51),
-                Size = new Size(202, 22),
+                Location = new Point(676, 51),
+                Size = new Size(200, 22),
                 AutoEllipsis = true
             };
             gTop.Controls.Add(_lblHover);
@@ -165,7 +186,7 @@ namespace ONITrainer.Features
             // ---------- 左侧实时气体图 ----------
             UiCard gLeft = new UiCard
             {
-                Text = "降采样实时气体分布（悬停读数 · 双击定位游戏镜头）",
+                Text = "降采样实时气体分布（滚轮缩放 · 拖动平移 · 双击定位游戏镜头）",
                 Location = new Point(16, 108),
                 Size = new Size(608, 474),
                 BackColor = C(CARD),
@@ -174,23 +195,21 @@ namespace ONITrainer.Features
                 Font = _fontCardTitle
             };
 
-            _picMap = new PictureBox
+            _canvas = new OverlayCanvas
             {
                 Location = new Point(12, 30),
                 Size = new Size(584, 432),
-                BackColor = C(0x0A0B0F),
-                SizeMode = PictureBoxSizeMode.Zoom,
-                BorderStyle = BorderStyle.FixedSingle
+                BackColor = C(0x0A0B0F)
             };
-            _picMap.MouseMove += OnMapMouseMove;
-            _picMap.DoubleClick += OnMapDoubleClick;
-            gLeft.Controls.Add(_picMap);
+            _canvas.HoverImageCell += OnCanvasHover;
+            _canvas.ImageCellDoubleClick += OnCanvasDoubleClick;
+            gLeft.Controls.Add(_canvas);
             Controls.Add(gLeft);
 
             // ---------- 右侧气体总览与图例 ----------
             UiCard gRight = new UiCard
             {
-                Text = "当前星球气体总量排行",
+                Text = "当前星球气体 / 液体总量排行",
                 Location = new Point(634, 108),
                 Size = new Size(270, 474),
                 BackColor = C(CARD),
@@ -214,20 +233,18 @@ namespace ONITrainer.Features
             _lstTotals.DrawItem += DrawTotalItem;
             gRight.Controls.Add(_lstTotals);
 
-            gRight.Controls.Add(new Label
+            _legend = new OverlayLegend
             {
-                Text = "气压图例：蓝 <0.2 kg · 绿 0.5~2 kg · 红 >5 kg\r\n温度图例：蓝 寒带 · 绿 舒适 · 橙红 高温区\r\n只读采集：绝不改写任何游戏格子或气压数据。",
-                ForeColor = C(SUB),
-                BackColor = Color.Transparent,
-                Font = _fontSmall,
-                Location = new Point(12, 384),
-                Size = new Size(246, 78)
-            });
+                Location = new Point(12, 380),
+                Size = new Size(246, 84),
+                BackColor = C(CARD)
+            };
+            gRight.Controls.Add(_legend);
             Controls.Add(gRight);
 
             _lblHint = new Label
             {
-                Text = "只读降采样（step=2）；点击右上角「关闭」或主窗第5页开关即可立即停止后台采集。",
+                Text = "只读采样，绝不改写任何游戏格子或气压数据；点击右上角「关闭」或主窗第 5 页开关即可立即停止后台采集。",
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
@@ -237,6 +254,36 @@ namespace ONITrainer.Features
             };
             Controls.Add(_lblHint);
             FormClosing += OnFormClosing;
+            UpdateLegend();
+        }
+
+        void UpdateLegend()
+        {
+            if (_legend == null) return;
+            int mode = _cboMode != null ? Math.Max(0, _cboMode.SelectedIndex) : 0;
+            if (mode == (int)GasViewMode.ByPressure)
+            {
+                _legend.SetScale("气压（kg/格）", "", OverlayScales.Pressure,
+                    new float[] { 0f, 0.2f, 1f, 2f, 3.5f, 5f, 10f },
+                    "仅气体格参与着色；液体与固体按元素色显示");
+            }
+            else if (mode == (int)GasViewMode.ByTemperature)
+            {
+                _legend.SetScale("气体温度（℃）", "", OverlayScales.Temperature,
+                    new float[] { -80f, -40f, 0f, 22f, 45f, 80f, 150f, 400f, 1400f },
+                    "≥1400 ℃ 统一显示为最深色");
+            }
+            else if (mode == (int)GasViewMode.ByOxygen)
+            {
+                _legend.SetScale("氧气含量（kg/格）", "", OverlayScales.Oxygen,
+                    new float[] { 0f, 0.2f, 1f, 2f, 4f },
+                    "按氧气/污染氧质量分级，非游戏可呼吸判定");
+            }
+            else
+            {
+                _legend.SetScale("元素着色", "", null, null,
+                    "气体按元素原色并随质量提亮；液体按元素色，固体压暗作背景；近黑=未探索，蓝灰=真空");
+            }
         }
 
         Label MakeLbl(string t, int x, int y, int w, int rgb)
@@ -323,9 +370,10 @@ namespace ONITrainer.Features
             {
                 string path = OverlayWin32Helper.BuildSnapshotPath("overlay_gas.onig");
                 int wid = _selectedWorldId;
+                int step = _step;
                 string err;
                 string resp = _bridge.RunHelperCmd(
-                    string.Format(CultureInfo.InvariantCulture, "GASSNAP {0}|2|{1}", wid, path),
+                    string.Format(CultureInfo.InvariantCulture, "GASSNAP {0}|{1}|{2}", wid, step, path),
                     out err, 2500);
                 if (_closing || IsDisposed || !IsHandleCreated) return;
                 if (resp != null && (resp.StartsWith("gassnap|", StringComparison.Ordinal) || resp.StartsWith("OK gassnap|", StringComparison.Ordinal)))
@@ -366,7 +414,8 @@ namespace ONITrainer.Features
             _lastPollErr = null;
             _snap = snap;
             _badgeState.ForeColor = C(ACC);
-            _badgeState.Text = string.Format(CultureInfo.InvariantCulture, "{0} · {1} 种气体", snap.WorldName, snap.Totals.Count);
+            _badgeState.Text = string.Format(CultureInfo.InvariantCulture, "{0} · 气 {1} / 液 {2}",
+                snap.WorldName, snap.Totals.Count, snap.LiquidTotals.Count);
 
             _suppressUi = true;
             try
@@ -431,6 +480,7 @@ namespace ONITrainer.Features
 
             GasTotalEntry prevSel = _lstTotals.SelectedItem as GasTotalEntry;
             string prevElemId = prevSel != null ? prevSel.ElemId : null;
+            bool prevLiquid = prevSel != null && prevSel.IsLiquid;
             int prevTop = _lstTotals.TopIndex;
             _lstTotals.BeginUpdate();
             _lstTotals.Items.Clear();
@@ -438,14 +488,28 @@ namespace ONITrainer.Features
             for (int i = 0; i < snap.Totals.Count; i++)
             {
                 _lstTotals.Items.Add(snap.Totals[i]);
-                if (prevElemId != null && string.Equals(snap.Totals[i].ElemId, prevElemId, StringComparison.OrdinalIgnoreCase))
-                    nextSel = i;
+                if (prevElemId != null && !prevLiquid && string.Equals(snap.Totals[i].ElemId, prevElemId, StringComparison.OrdinalIgnoreCase))
+                    nextSel = _lstTotals.Items.Count - 1;
+            }
+            for (int i = 0; i < snap.LiquidTotals.Count; i++)
+            {
+                _lstTotals.Items.Add(snap.LiquidTotals[i]);
+                if (prevElemId != null && prevLiquid && string.Equals(snap.LiquidTotals[i].ElemId, prevElemId, StringComparison.OrdinalIgnoreCase))
+                    nextSel = _lstTotals.Items.Count - 1;
             }
             if (nextSel >= 0) _lstTotals.SelectedIndex = nextSel;
             if (prevTop >= 0 && prevTop < _lstTotals.Items.Count) _lstTotals.TopIndex = prevTop;
             _lstTotals.EndUpdate();
 
             RedrawCurrent();
+        }
+
+        int CurrentStep()
+        {
+            int idx = _cboStep != null ? _cboStep.SelectedIndex : 1;
+            if (idx <= 0) return 1;
+            if (idx == 2) return 4;
+            return 2;
         }
 
         void RedrawCurrent()
@@ -455,34 +519,30 @@ namespace ONITrainer.Features
             Bitmap next = OverlayData.RenderGasBitmap(_snap, mode, _selectedElemFilter);
             Bitmap prev = _bmp;
             _bmp = next;
-            _picMap.Image = next;
+            if (_canvas != null) _canvas.SetImage(next);
             if (prev != null) { try { prev.Dispose(); } catch { } }
         }
 
-        bool TryPickCell(Point pt, out int gx, out int gy)
+        bool TryPickImageCell(int ix, int iy, out int gx, out int gy)
         {
             gx = -1; gy = -1;
-            if (_snap == null || _bmp == null || _picMap.ClientSize.Width <= 0 || _picMap.ClientSize.Height <= 0)
+            if (_snap == null || ix < 0 || iy < 0 || ix >= _snap.SampleW || iy >= _snap.SampleH)
                 return false;
-            float cw = _picMap.ClientSize.Width, ch = _picMap.ClientSize.Height;
-            float iw = _bmp.Width, ih = _bmp.Height;
-            float scale = Math.Min(cw / iw, ch / ih);
-            float rw = iw * scale, rh = ih * scale;
-            float ox = (cw - rw) * 0.5f, oy = (ch - rh) * 0.5f;
-            float nx = (pt.X - ox) / rw;
-            float ny = (pt.Y - oy) / rh;
-            if (nx < 0f || nx >= 1f || ny < 0f || ny >= 1f) return false;
-            int sx = Math.Min(_snap.SampleW - 1, (int)(nx * _snap.SampleW));
-            int sy = Math.Min(_snap.SampleH - 1, _snap.SampleH - 1 - (int)(ny * _snap.SampleH));
+            int sx = ix;
+            int sy = _snap.SampleH - 1 - iy;
             gx = Math.Min(_snap.WorldW - 1, sx * _snap.Step);
             gy = Math.Min(_snap.WorldH - 1, sy * _snap.Step);
             return true;
         }
 
-        void OnMapMouseMove(object sender, MouseEventArgs e)
+        void OnCanvasHover(int ix, int iy)
         {
             int gx, gy;
-            if (!TryPickCell(e.Location, out gx, out gy)) return;
+            if (!TryPickImageCell(ix, iy, out gx, out gy))
+            {
+                _lblHover.Text = "悬停看气体 · 滚轮缩放 · 双击跳镜头";
+                return;
+            }
             int sx = gx / _snap.Step, sy = gy / _snap.Step;
             int si = sy * _snap.SampleW + sx;
             if (si < 0 || si >= _snap.Kind.Length) return;
@@ -493,15 +553,16 @@ namespace ONITrainer.Features
             {
                 ushort ei = _snap.ElemIdx[si];
                 string en = ei < _snap.Palette.Count ? _snap.Palette[ei].Name : "物质";
-                _lblHover.Text = string.Format(CultureInfo.InvariantCulture, "({0},{1}) {2} {3:0.##}kg {4:0.#}℃", gx, gy, en, _snap.Mass[si], _snap.TempC[si]);
+                string state = k == 2 ? "气体" : (k == 4 ? "液体" : "固体");
+                _lblHover.Text = string.Format(CultureInfo.InvariantCulture,
+                    "({0},{1}) {2}·{3} {4:0.##}kg {5:0.#}℃", gx, gy, state, en, _snap.Mass[si], _snap.TempC[si]);
             }
         }
 
-        void OnMapDoubleClick(object sender, EventArgs e)
+        void OnCanvasDoubleClick(int ix, int iy)
         {
-            Point pt = _picMap.PointToClient(Cursor.Position);
             int gx, gy;
-            if (_snap == null || !TryPickCell(pt, out gx, out gy)) return;
+            if (_snap == null || !TryPickImageCell(ix, iy, out gx, out gy)) return;
             int wid = _snap.WorldId;
             ThreadPool.QueueUserWorkItem(delegate { OverlayWin32Helper.FocusLocalAsync(_bridge, wid, gx, gy); });
         }
@@ -519,10 +580,12 @@ namespace ONITrainer.Features
             using (SolidBrush sw = new SolidBrush(Color.FromArgb(g.R, g.G, g.B)))
                 e.Graphics.FillRectangle(sw, e.Bounds.Left + 6, swY, 12, 12);
 
-            string line = string.Format(CultureInfo.InvariantCulture, "{0}  ·  {1:0.#} kg", g.ElemName, g.TotalKg);
+            string tag = g.IsLiquid ? "液 " : "";
+            string line = string.Format(CultureInfo.InvariantCulture, "{0}{1}  ·  {2:0.#} kg", tag, g.ElemName, g.TotalKg);
             TextRenderer.DrawText(e.Graphics, line, _fontSmall,
                 new Rectangle(e.Bounds.Left + 24, e.Bounds.Top, e.Bounds.Width - 28, e.Bounds.Height),
-                C(TXT), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                g.IsLiquid ? C(0x8FC7FF) : C(TXT),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
 
         public void CloseForFeatureOff()
@@ -530,6 +593,7 @@ namespace ONITrainer.Features
             if (_closing) return;
             _closing = true;
             try { if (_timer != null) _timer.Dispose(); } catch { }
+            try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
             if (!IsDisposed) { try { Close(); } catch { } }
         }
 
@@ -539,6 +603,7 @@ namespace ONITrainer.Features
             {
                 _closing = true;
                 try { if (_timer != null) _timer.Dispose(); } catch { }
+                try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
                 Action h = ClosedByUser;
                 if (h != null) BeginInvoke(h);
             }

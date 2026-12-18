@@ -17,6 +17,8 @@ namespace ONITrainer.Features
 
         readonly Bridge _bridge;
         readonly Action<string> _log;
+        readonly Func<int> _getGamePid;
+        readonly OverlayTopMostGuard _topGuard;
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
         readonly Font _fontSmall = new Font("Microsoft YaHei UI", 8.5F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
@@ -28,7 +30,7 @@ namespace ONITrainer.Features
 
         UiBadge _badgeReadOnly, _badgeSummary;
         ComboBox _cboWorld;
-        UiCheck _chkOnlyAnomaly;
+        UiCheck _chkOnlyAnomaly, _chkTopMost, _chkAlpha;
         UiButton _btnRefresh, _btnJump, _btnClose;
         PictureBox _picAuto;
         ListBox _lstNets;
@@ -36,6 +38,8 @@ namespace ONITrainer.Features
 
         int _selectedWorldId = -1;
         int _highlightNetId = -1;
+        int _hoverNetId = -1;
+        readonly Dictionary<int, int> _cellNet = new Dictionary<int, int>();
         AutomationSnapshot _snap;
         Bitmap _bmp;
         string _lastPollErr;
@@ -43,10 +47,11 @@ namespace ONITrainer.Features
 
         public event Action ClosedByUser;
 
-        public AutomationOverlayForm(Bridge bridge, Action<string> log)
+        public AutomationOverlayForm(Bridge bridge, Action<string> log, Func<int> getGamePid = null)
         {
             _bridge = bridge;
             _log = log;
+            _getGamePid = getGamePid;
 
             Text = "自动化覆盖层 · 只读信号诊断（工坊功能）";
             ClientSize = new Size(920, 620);
@@ -63,6 +68,7 @@ namespace ONITrainer.Features
             DpiHelper.ScaleLayout(this);
             float dpiScale = DpiHelper.GetDpiScale(this);
             if (dpiScale > 1.01f) _lstNets.ItemHeight = (int)Math.Round(24 * dpiScale);
+            _topGuard = new OverlayTopMostGuard(this, () => _getGamePid != null ? _getGamePid() : 0, false);
 
             if (_bridge != null)
             {
@@ -79,7 +85,7 @@ namespace ONITrainer.Features
             {
                 Text = "",
                 Location = new Point(16, 10),
-                Size = new Size(888, 58),
+                Size = new Size(888, 84),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
                 ForeColor = C(TXT)
@@ -92,8 +98,8 @@ namespace ONITrainer.Features
                 BackColor = C(ACC_BG),
                 BorderColor = C(ACC_BD),
                 Font = _fontSmall,
-                Location = new Point(12, 15),
-                Size = new Size(256, 28)
+                Location = new Point(12, 11),
+                Size = new Size(256, 26)
             };
             gTop.Controls.Add(_badgeReadOnly);
 
@@ -103,14 +109,14 @@ namespace ONITrainer.Features
                 ForeColor = C(TXT),
                 BackColor = Color.Transparent,
                 Font = _fontReg,
-                Location = new Point(276, 18),
+                Location = new Point(276, 14),
                 Size = new Size(38, 22)
             });
 
             _cboWorld = new ComboBox
             {
-                Location = new Point(316, 15),
-                Size = new Size(162, 26),
+                Location = new Point(316, 11),
+                Size = new Size(186, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
@@ -122,18 +128,6 @@ namespace ONITrainer.Features
             _cboWorld.SelectedIndexChanged += (s, e) => OnWorldChanged();
             gTop.Controls.Add(_cboWorld);
 
-            _chkOnlyAnomaly = new UiCheck
-            {
-                Text = "仅高亮异常网络",
-                ForeColor = C(WARN),
-                BackColor = C(CARD),
-                Font = _fontReg,
-                Location = new Point(488, 17),
-                Size = new Size(138, 22)
-            };
-            _chkOnlyAnomaly.CheckedChanged += (s, e) => RedrawCurrent();
-            gTop.Controls.Add(_chkOnlyAnomaly);
-
             _badgeSummary = new UiBadge
             {
                 Text = "网络 0 · 异常 0",
@@ -141,25 +135,77 @@ namespace ONITrainer.Features
                 BackColor = C(INPUT),
                 BorderColor = C(BORDER),
                 Font = _fontSmall,
-                Location = new Point(632, 15),
-                Size = new Size(106, 28)
+                Location = new Point(512, 11),
+                Size = new Size(126, 26)
             };
             gTop.Controls.Add(_badgeSummary);
 
-            _btnRefresh = Btn("刷新", 744, 14, 64, 30);
+            _btnRefresh = Btn("刷新", 744, 10, 64, 28);
             _btnRefresh.Click += (s, e) => ThreadPool.QueueUserWorkItem(Poll, null);
             gTop.Controls.Add(_btnRefresh);
 
-            _btnClose = Btn("关闭", 814, 14, 62, 30);
+            _btnClose = Btn("关闭", 814, 10, 62, 28);
             _btnClose.Click += (s, e) => Close();
             gTop.Controls.Add(_btnClose);
+
+            _chkOnlyAnomaly = new UiCheck
+            {
+                Text = "仅高亮异常网络",
+                ForeColor = C(WARN),
+                BackColor = C(CARD),
+                Font = _fontReg,
+                Location = new Point(14, 49),
+                Size = new Size(148, 22)
+            };
+            _chkOnlyAnomaly.CheckedChanged += (s, e) => RedrawCurrent();
+            gTop.Controls.Add(_chkOnlyAnomaly);
+
+            _chkTopMost = new UiCheck
+            {
+                Text = "窗口置顶",
+                ForeColor = C(TXT),
+                BackColor = C(CARD),
+                Font = _fontReg,
+                Location = new Point(176, 49),
+                Size = new Size(104, 22)
+            };
+            _chkTopMost.CheckedChanged += (s, e) =>
+            {
+                TopMost = _chkTopMost.Checked;
+                if (_topGuard != null) _topGuard.Enabled = _chkTopMost.Checked;
+            };
+            gTop.Controls.Add(_chkTopMost);
+
+            _chkAlpha = new UiCheck
+            {
+                Text = "半透明显示",
+                ForeColor = C(TXT),
+                BackColor = C(CARD),
+                Font = _fontReg,
+                Location = new Point(292, 49),
+                Size = new Size(116, 22)
+            };
+            _chkAlpha.CheckedChanged += (s, e) => Opacity = _chkAlpha.Checked ? 0.68 : 1.0;
+            gTop.Controls.Add(_chkAlpha);
+
+            gTop.Controls.Add(new Label
+            {
+                Text = "鼠标悬停高亮 · 双击地图或列表跳镜头",
+                ForeColor = C(ACC),
+                BackColor = Color.Transparent,
+                Font = _fontSmall,
+                TextAlign = ContentAlignment.MiddleRight,
+                Location = new Point(420, 49),
+                Size = new Size(456, 22),
+                AutoEllipsis = true
+            });
             Controls.Add(gTop);
 
             UiCard gLeft = new UiCard
             {
-                Text = "信号网络拓扑与状态（绿=激活 红=未激活 蓝=信号线组 琥珀=异常连接）",
-                Location = new Point(16, 76),
-                Size = new Size(572, 506),
+                Text = "信号网络拓扑（绿=激活 红=未激活 蓝=信号线组 琥珀=异常 · 方块=发送端 圆点=接收端）",
+                Location = new Point(16, 102),
+                Size = new Size(572, 480),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
                 ForeColor = C(ACC),
@@ -169,20 +215,25 @@ namespace ONITrainer.Features
             _picAuto = new PictureBox
             {
                 Location = new Point(12, 30),
-                Size = new Size(548, 464),
+                Size = new Size(548, 438),
                 BackColor = C(0x0E1118),
                 SizeMode = PictureBoxSizeMode.Zoom,
                 BorderStyle = BorderStyle.FixedSingle
             };
             _picAuto.DoubleClick += OnAutoDoubleClick;
+            _picAuto.MouseMove += OnAutoMouseMove;
+            _picAuto.MouseLeave += (s, e) =>
+            {
+                if (_hoverNetId != -1) { _hoverNetId = -1; RedrawCurrent(); }
+            };
             gLeft.Controls.Add(_picAuto);
             Controls.Add(gLeft);
 
             UiCard gRight = new UiCard
             {
                 Text = "网络与异常诊断清单（双击跳镜头）",
-                Location = new Point(598, 76),
-                Size = new Size(306, 506),
+                Location = new Point(598, 102),
+                Size = new Size(306, 480),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
                 ForeColor = C(ACC),
@@ -192,7 +243,7 @@ namespace ONITrainer.Features
             _lstNets = new ListBox
             {
                 Location = new Point(12, 30),
-                Size = new Size(282, 336),
+                Size = new Size(282, 310),
                 BackColor = C(CARD2),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -208,7 +259,7 @@ namespace ONITrainer.Features
 
             _txtNetDetail = new TextBox
             {
-                Location = new Point(12, 374),
+                Location = new Point(12, 348),
                 Size = new Size(282, 82),
                 Multiline = true,
                 ReadOnly = true,
@@ -221,7 +272,7 @@ namespace ONITrainer.Features
             };
             gRight.Controls.Add(_txtNetDetail);
 
-            _btnJump = Btn("定位游戏镜头到选中网络", 12, 464, 282, 30);
+            _btnJump = Btn("定位游戏镜头到选中网络", 12, 438, 282, 30);
             _btnJump.Click += (s, e) => JumpSelectedNet();
             gRight.Controls.Add(_btnJump);
             Controls.Add(gRight);
@@ -317,25 +368,9 @@ namespace ONITrainer.Features
 
         void OnAutoDoubleClick(object sender, EventArgs e)
         {
-            if (_snap == null || _bmp == null || _snap.WorldW <= 0 || _snap.WorldH <= 0) return;
-            if (_picAuto.ClientSize.Width <= 0 || _picAuto.ClientSize.Height <= 0) return;
             Point pt = _picAuto.PointToClient(Cursor.Position);
-            float cw = _picAuto.ClientSize.Width, ch = _picAuto.ClientSize.Height;
-            float iw = _bmp.Width, ih = _bmp.Height;
-            float zScale = Math.Min(cw / iw, ch / ih);
-            float rw = iw * zScale, rh = ih * zScale;
-            float zox = (cw - rw) * 0.5f, zoy = (ch - rh) * 0.5f;
-            float ix = (pt.X - zox) / zScale;
-            float iy = (pt.Y - zoy) / zScale;
-
-            float pad = 10f;
-            float scale = Math.Min((iw - pad * 2f) / _snap.WorldW, (ih - pad * 2f) / _snap.WorldH);
-            if (scale <= 0f) return;
-            float ox = (iw - _snap.WorldW * scale) * 0.5f;
-            float oy = (ih - _snap.WorldH * scale) * 0.5f;
-            int gx = (int)Math.Floor((ix - ox) / scale);
-            int gy = _snap.WorldH - 1 - (int)Math.Floor((iy - oy) / scale);
-            if (gx < 0 || gx >= _snap.WorldW || gy < 0 || gy >= _snap.WorldH) return;
+            int gx, gy;
+            if (!TryClientToCell(pt, out gx, out gy)) return;
             int wid = _snap.WorldId;
             ThreadPool.QueueUserWorkItem(delegate { OverlayWin32Helper.FocusLocalAsync(_bridge, wid, gx, gy); });
         }
@@ -389,6 +424,15 @@ namespace ONITrainer.Features
             if (_closing || IsDisposed || snap == null) return;
             _lastPollErr = null;
             _snap = snap;
+
+            _cellNet.Clear();
+            for (int i = 0; i < snap.Networks.Count; i++)
+            {
+                AutomationNetworkDto n = snap.Networks[i];
+                for (int k = 0; k < n.Wires.Count; k++) _cellNet[n.Wires[k].Y * snap.WorldW + n.Wires[k].X] = n.NetId;
+                for (int k = 0; k < n.Senders.Count; k++) _cellNet[n.Senders[k].Y * snap.WorldW + n.Senders[k].X] = n.NetId;
+                for (int k = 0; k < n.Receivers.Count; k++) _cellNet[n.Receivers[k].Y * snap.WorldW + n.Receivers[k].X] = n.NetId;
+            }
 
             int anomCnt = 0;
             for (int i = 0; i < snap.Networks.Count; i++)
@@ -452,11 +496,50 @@ namespace ONITrainer.Features
         void RedrawCurrent()
         {
             if (_snap == null) return;
-            Bitmap next = OverlayData.RenderAutoBitmap(_snap, _picAuto.ClientSize.Width, _picAuto.ClientSize.Height, _highlightNetId, _chkOnlyAnomaly.Checked);
+            Bitmap next = OverlayData.RenderAutoBitmap(_snap, _picAuto.ClientSize.Width, _picAuto.ClientSize.Height, _highlightNetId, _chkOnlyAnomaly.Checked, _hoverNetId);
             Bitmap prev = _bmp;
             _bmp = next;
             _picAuto.Image = next;
             if (prev != null) { try { prev.Dispose(); } catch { } }
+        }
+
+        bool TryClientToCell(Point pt, out int gx, out int gy)
+        {
+            gx = -1; gy = -1;
+            if (_snap == null || _bmp == null || _snap.WorldW <= 0 || _snap.WorldH <= 0) return false;
+            if (_picAuto.ClientSize.Width <= 0 || _picAuto.ClientSize.Height <= 0) return false;
+            float cw = _picAuto.ClientSize.Width, ch = _picAuto.ClientSize.Height;
+            float iw = _bmp.Width, ih = _bmp.Height;
+            float zScale = Math.Min(cw / iw, ch / ih);
+            float rw = iw * zScale, rh = ih * zScale;
+            float zox = (cw - rw) * 0.5f, zoy = (ch - rh) * 0.5f;
+            float ix = (pt.X - zox) / zScale;
+            float iy = (pt.Y - zoy) / zScale;
+
+            float pad = 10f;
+            float scale = Math.Min((iw - pad * 2f) / _snap.WorldW, (ih - pad * 2f) / _snap.WorldH);
+            if (scale <= 0f) return false;
+            float ox = (iw - _snap.WorldW * scale) * 0.5f;
+            float oy = (ih - _snap.WorldH * scale) * 0.5f;
+            int cx = (int)Math.Floor((ix - ox) / scale);
+            int cy = _snap.WorldH - 1 - (int)Math.Floor((iy - oy) / scale);
+            if (cx < 0 || cx >= _snap.WorldW || cy < 0 || cy >= _snap.WorldH) return false;
+            gx = cx; gy = cy;
+            return true;
+        }
+
+        void OnAutoMouseMove(object sender, MouseEventArgs e)
+        {
+            int gx, gy;
+            int next = -1;
+            if (TryClientToCell(e.Location, out gx, out gy))
+            {
+                int key = gy * _snap.WorldW + gx;
+                if (!_cellNet.TryGetValue(key, out next)) next = -1;
+            }
+            if (next == _hoverNetId) return;
+            _hoverNetId = next;
+            RedrawCurrent();
         }
 
         void DrawNetItem(object sender, DrawItemEventArgs e)
@@ -479,6 +562,7 @@ namespace ONITrainer.Features
             if (_closing) return;
             _closing = true;
             try { if (_timer != null) _timer.Dispose(); } catch { }
+            try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
             if (!IsDisposed) { try { Close(); } catch { } }
         }
 
@@ -488,6 +572,7 @@ namespace ONITrainer.Features
             {
                 _closing = true;
                 try { if (_timer != null) _timer.Dispose(); } catch { }
+                try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
                 Action h = ClosedByUser;
                 if (h != null) BeginInvoke(h);
             }
