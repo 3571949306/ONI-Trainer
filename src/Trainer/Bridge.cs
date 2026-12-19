@@ -979,16 +979,96 @@ namespace ONITrainer
             return false;
         }
 
+        static IntPtr FindLoadedModuleBase(int pid, string moduleFileName)
+        {
+            if (pid <= 0 || string.IsNullOrEmpty(moduleFileName)) return IntPtr.Zero;
+            IntPtr snap = INVALID_HANDLE_VALUE;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, (uint)pid);
+                if (snap != INVALID_HANDLE_VALUE && snap != IntPtr.Zero) break;
+                int err = Marshal.GetLastWin32Error();
+                if (err == 5) return IntPtr.Zero;
+                if (err == 24) { Thread.Sleep(15); continue; }
+                return IntPtr.Zero;
+            }
+            if (snap == INVALID_HANDLE_VALUE || snap == IntPtr.Zero) return IntPtr.Zero;
+            try
+            {
+                MODULEENTRY32W me = new MODULEENTRY32W();
+                me.dwSize = (uint)Marshal.SizeOf(typeof(MODULEENTRY32W));
+                if (!Module32FirstW(snap, ref me)) return IntPtr.Zero;
+                do
+                {
+                    if (string.Equals(me.szModule ?? "", moduleFileName, StringComparison.OrdinalIgnoreCase))
+                        return me.modBaseAddr;
+                }
+                while (Module32NextW(snap, ref me));
+            }
+            catch { }
+            finally { CloseHandle(snap); }
+            return IntPtr.Zero;
+        }
+
+        static string PipeNameForBase(int pid, IntPtr modBase)
+        {
+            ulong addr = unchecked((ulong)modBase.ToInt64());
+            return "oni_trainer_" + pid.ToString(CultureInfo.InvariantCulture) + "_" + addr.ToString("x", CultureInfo.InvariantCulture);
+        }
+
+        static bool PipeExists(string pipeName)
+        {
+            if (string.IsNullOrEmpty(pipeName)) return false;
+            try
+            {
+                foreach (string f in Directory.GetFiles(@"\\.\pipe\"))
+                {
+                    if (string.Equals(Path.GetFileName(f), pipeName, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         public static Bridge Connect(int pid, string dllPath, out string err)
         {
             err = null;
             string dllDir = string.IsNullOrEmpty(dllPath) ? RuntimeDir : Path.GetDirectoryName(dllPath);
-            string pipe = FindPipe(pid, dllDir);
-            if (pipe != null)
+            string dllName = string.IsNullOrEmpty(dllPath) ? null : Path.GetFileName(dllPath);
+            string pipe = null;
+            string skipPipe = null;
+
+            if (!string.IsNullOrEmpty(dllName))
             {
-                Bridge old = new Bridge { _name = pipe };
-                if (WaitPing(old, 6, 200)) return old;
-                pipe = null;
+                IntPtr ownBase = FindLoadedModuleBase(pid, dllName);
+                if (ownBase != IntPtr.Zero)
+                {
+                    string ownPipe = PipeNameForBase(pid, ownBase);
+                    for (int i = 0; i < 50; i++)
+                    {
+                        if (!IsProcessAlive(pid)) { err = "游戏进程已退出"; return null; }
+                        if (PipeExists(ownPipe)) { pipe = ownPipe; break; }
+                        Thread.Sleep(200);
+                    }
+                    if (pipe == null) { err = "未能连接到游戏（可能被安全软件拦截）"; return null; }
+                    Bridge own = new Bridge { _name = pipe };
+                    if (!WaitPing(own, 20, 250)) { err = "游戏连接无响应"; return null; }
+                    return own;
+                }
+            }
+
+            string oldPipe = FindPipe(pid, dllDir, null);
+            if (oldPipe != null)
+            {
+                Bridge old = new Bridge { _name = oldPipe };
+                if (WaitPing(old, 6, 200))
+                {
+                    string capsResp = old.Cmd("CAPS", 600, 1500);
+                    BridgeCapabilities caps = BridgeCapabilities.Parse(capsResp);
+                    if (caps.HookReady) return old;
+                }
+                skipPipe = oldPipe;
             }
 
             if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
@@ -1002,7 +1082,16 @@ namespace ONITrainer
             {
                 if (!IsProcessAlive(pid)) { err = "游戏进程已退出"; return null; }
                 Thread.Sleep(200);
-                pipe = FindPipe(pid, dllDir);
+                if (!string.IsNullOrEmpty(dllName))
+                {
+                    IntPtr newBase = FindLoadedModuleBase(pid, dllName);
+                    if (newBase != IntPtr.Zero)
+                    {
+                        string newPipe = PipeNameForBase(pid, newBase);
+                        if (PipeExists(newPipe)) pipe = newPipe;
+                    }
+                }
+                if (pipe == null) pipe = FindPipe(pid, dllDir, skipPipe);
             }
             if (pipe == null) { err = "未能连接到游戏（可能被安全软件拦截）"; return null; }
 
@@ -1015,7 +1104,7 @@ namespace ONITrainer
             return b;
         }
 
-        static string FindPipe(int pid, string dllDir)
+        static string FindPipe(int pid, string dllDir, string excludePipe)
         {
             string prefix = "oni_trainer_" + pid + "_";
             // Prefer live kernel pipe directory first (never stale).
@@ -1025,7 +1114,12 @@ namespace ONITrainer
                 foreach (string f in Directory.GetFiles(@"\\.\pipe\"))
                 {
                     string n = Path.GetFileName(f);
-                    if (n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) best = n;
+                    if (n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrEmpty(excludePipe) && string.Equals(n, excludePipe, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        best = n;
+                    }
                 }
                 if (best != null) return best;
             }
@@ -1045,7 +1139,12 @@ namespace ONITrainer
                     if (!string.IsNullOrEmpty(last) && last.StartsWith(@"\\.\pipe\"))
                     {
                         string n = last.Substring(9);
-                        if (n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return n;
+                        if (n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!string.IsNullOrEmpty(excludePipe) && string.Equals(n, excludePipe, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            return n;
+                        }
                     }
                 }
                 catch { }

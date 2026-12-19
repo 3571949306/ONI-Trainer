@@ -357,7 +357,9 @@ namespace ONITrainer
             if (_closing || IsDisposed) return;
             if (_bridge == null || !_inSave)
             {
-                string disconn = TrainerL10n.T("游戏状态：未连接", "Colony: Disconnected");
+                string disconn = _bridge == null
+                    ? TrainerL10n.T("游戏状态：未连接", "Colony: Disconnected")
+                    : TrainerL10n.T("游戏状态：已连接游戏，等待进入存档", "Colony: Attached, waiting for save");
                 if (_lblGameState != null && _lblGameState.Text != disconn)
                     _lblGameState.Text = disconn;
                 return;
@@ -866,7 +868,8 @@ namespace ONITrainer
                 Log,
                 () => { _tabs.SelectedTab = tabWorld; PickElement(); },
                 OpenWorkshopFeature,
-                () => _pid);
+                () => _pid,
+                () => _inSave);
             _featurePage.BuildInto(pWorkshop);
 
             Controls.Add(body);
@@ -2512,10 +2515,20 @@ namespace ONITrainer
         void RefreshSaveHeader()
         {
             _saveHeader = null;
+            if (_bridge == null || !_inSave)
+            {
+                RefreshSnapshotList();
+                return;
+            }
             try
             {
                 string err;
                 string savePath = _bridge.RunHelperCmd("SAVEPATH", out err, 2500);
+                if (string.IsNullOrEmpty(savePath))
+                {
+                    Thread.Sleep(200);
+                    savePath = _bridge.RunHelperCmd("SAVEPATH", out err, 2500);
+                }
                 if (!string.IsNullOrEmpty(savePath)) _savePath = savePath;
                 SaveHeaderInfo header;
                 if (!string.IsNullOrEmpty(_savePath) && SaveHeaderInspector.TryRead(_savePath, out header, out err))
@@ -2672,6 +2685,16 @@ namespace ONITrainer
         {
             try
             {
+                if (string.IsNullOrEmpty(_savePath) && _inSave && _bridge != null)
+                {
+                    string spErr;
+                    string lazyPath = _bridge.RunHelperCmd("SAVEPATH", out spErr, 2500);
+                    if (!string.IsNullOrEmpty(lazyPath))
+                    {
+                        _savePath = lazyPath;
+                        RefreshSaveHeader();
+                    }
+                }
                 if (string.IsNullOrEmpty(_savePath))
                 {
                     Log("[提示] 请先进入一次存档以定位存档路径");

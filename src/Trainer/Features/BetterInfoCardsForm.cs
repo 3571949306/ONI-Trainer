@@ -344,6 +344,10 @@ namespace ONITrainer.Features
                         }));
                         return;
                     }
+                    if (msg.IndexOf("busy", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return;
+                    }
                     int fails = Interlocked.Increment(ref _failStreak);
                     if (fails >= FailLimit)
                     {
@@ -352,6 +356,15 @@ namespace ONITrainer.Features
                             if (_closing) return;
                             Action<string> h = FatalError;
                             if (h != null) h(msg);
+                        }));
+                    }
+                    else
+                    {
+                        int curFails = fails;
+                        BeginInvoke((Action)(() =>
+                        {
+                            if (!_closing && !IsDisposed)
+                                _lblStatus.Text = "游戏连接繁忙或暂未响应，正在重试（" + curFails + "/" + FailLimit + "）…";
                         }));
                     }
                     return;

@@ -15,6 +15,7 @@ namespace ONITrainer.Features
         readonly Action<string> _log;
         readonly Action<FeatureId> _openFeature;
         readonly Func<int> _getGamePid;
+        readonly Func<bool> _isInSave;
         readonly Dictionary<FeatureId, UiSwitch> _toggles = new Dictionary<FeatureId, UiSwitch>();
         readonly ResearchQueueService _researchService;
         readonly GeyserTooltipService _geyserService;
@@ -48,12 +49,13 @@ namespace ONITrainer.Features
         public ImmigrantsService Immigrants { get { return _immigrants; } }
         public LogisticsService Logistics { get { return _logistics; } }
 
-        public FeaturePage(Func<Bridge> getBridge, Action<string> log, Action openFavorites, Action<FeatureId> openFeature, Func<int> getGamePid = null)
+        public FeaturePage(Func<Bridge> getBridge, Action<string> log, Action openFavorites, Action<FeatureId> openFeature, Func<int> getGamePid = null, Func<bool> isInSave = null)
         {
             _getBridge = getBridge;
             _log = log;
             _openFeature = openFeature;
             _getGamePid = getGamePid;
+            _isInSave = isInSave;
             _researchService = new ResearchQueueService(getBridge, log);
             _geyserService = new GeyserTooltipService(getBridge, log);
             _immigrants = new ImmigrantsService(getBridge, log);
@@ -404,7 +406,7 @@ namespace ONITrainer.Features
                 foreach (FeatureId oid in OverlayFeatureIds)
                 {
                     FeatureDefinition od = FeatureRegistry.Get(oid);
-                    if (od != null && FeatureSettings.IsFeatureEnabled(od)) StartOverlayFeature(oid);
+                    if (od != null && FeatureSettings.IsFeatureEnabled(od)) StartOverlayFeature(oid, false);
                 }
                 RefreshDupeProfilesBadge();
                 RefreshLogisticsBadges();
@@ -470,13 +472,20 @@ namespace ONITrainer.Features
             if (_openFeature != null) _openFeature(id);
         }
 
-        void StartGeyserTooltip()
+        void StartGeyserTooltip(bool revertSwitchIfNotReady = true)
         {
             Bridge bridge = _getBridge != null ? _getBridge() : null;
-            if (bridge == null)
+            bool inSave = _isInSave == null || _isInSave();
+            if (bridge == null || !inSave)
             {
-                if (_log != null) _log("[工坊] 喷泉提示：未连接（进入存档后再开启）");
-                SetFeatureSwitch(FeatureId.GeyserTooltip, false, true);
+                if (revertSwitchIfNotReady)
+                {
+                    if (_log != null)
+                        _log(bridge == null
+                            ? "[工坊] 喷泉提示：未连接游戏（进入存档后再开启）"
+                            : "[工坊] 喷泉提示：尚未进入存档（进入存档后再开启）");
+                    SetFeatureSwitch(FeatureId.GeyserTooltip, false, true);
+                }
                 return;
             }
             if (_geyserForm != null && !_geyserForm.IsDisposed)
@@ -514,20 +523,25 @@ namespace ONITrainer.Features
 
         void OnGeyserFatal(string msg)
         {
-            if (_log != null) _log("[工坊] 喷泉提示：" + msg + "，已自动关闭");
+            if (_log != null) _log("[工坊] 喷泉提示：" + UiMessage.Humanize(msg) + "，已自动关闭");
             StopGeyserTooltip(true);
         }
 
-        void StartOverlayFeature(FeatureId id)
+        void StartOverlayFeature(FeatureId id, bool revertSwitchIfNotReady = true)
         {
             if (!IsOverlayFeature(id)) return;
             FeatureDefinition def = FeatureRegistry.Get(id);
             string title = def != null ? def.Name : id.ToString();
             Bridge bridge = _getBridge != null ? _getBridge() : null;
-            if (bridge == null)
+            bool inSave = _isInSave == null || _isInSave();
+            if (bridge == null || !inSave)
             {
-                if (_log != null) _log("[工坊] " + title + "：未连接（进入存档后再开启）");
-                SetFeatureSwitch(id, false, true);
+                if (revertSwitchIfNotReady)
+                {
+                    if (_log != null)
+                        _log("[工坊] " + title + "：" + (bridge == null ? "未连接游戏（进入存档后再开启）" : "尚未进入存档（进入存档后再开启）"));
+                    SetFeatureSwitch(id, false, true);
+                }
                 RefreshOverlayBadges();
                 return;
             }
@@ -682,7 +696,7 @@ namespace ONITrainer.Features
         {
             FeatureDefinition def = FeatureRegistry.Get(id);
             string title = def != null ? def.Name : id.ToString();
-            if (_log != null) _log("[工坊] " + title + "：" + msg + "，已自动关闭");
+            if (_log != null) _log("[工坊] " + title + "：" + UiMessage.Humanize(msg) + "，已自动关闭");
             StopOverlayFeature(id, true);
         }
 
@@ -797,11 +811,11 @@ namespace ONITrainer.Features
                 bool rqOn = rq != null && FeatureSettings.IsFeatureEnabled(rq);
                 _researchService.OnConnected(bridge, rqOn);
                 FeatureDefinition g = FeatureRegistry.Get(FeatureId.GeyserTooltip);
-                if (g != null && FeatureSettings.IsFeatureEnabled(g)) StartGeyserTooltip();
+                if (g != null && FeatureSettings.IsFeatureEnabled(g)) StartGeyserTooltip(false);
                 foreach (FeatureId oid in OverlayFeatureIds)
                 {
                     FeatureDefinition od = FeatureRegistry.Get(oid);
-                    if (od != null && FeatureSettings.IsFeatureEnabled(od)) StartOverlayFeature(oid);
+                    if (od != null && FeatureSettings.IsFeatureEnabled(od)) StartOverlayFeature(oid, false);
                 }
                 RefreshResearchBadge();
                 RefreshDupeProfilesBadge();

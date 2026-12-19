@@ -385,31 +385,68 @@ static void log_assembly_cb(MonoAssembly* a, void* ud) {
     logf("  asm: %s", n);
 }
 
+static bool image_name_equals(const char* name, const char* target) {
+    if (!name || !name[0] || !target || !target[0]) return false;
+    const char* s1 = strrchr(name, '\\');
+    const char* s2 = strrchr(name, '/');
+    const char* base = name;
+    if (s1 && s1 + 1 > base) base = s1 + 1;
+    if (s2 && s2 + 1 > base) base = s2 + 1;
+    size_t tlen = strlen(target);
+    if (_strnicmp(base, target, tlen) != 0) return false;
+    const char* tail = base + tlen;
+    return tail[0] == 0 || _stricmp(tail, ".dll") == 0;
+}
+
+static bool is_valid_game_image(MonoImage* img) {
+    if (!img) return false;
+    if (!m_class_from_name) return true;
+    return m_class_from_name(img, "", "World") != 0;
+}
+
+static MonoImage* load_image_pair(const char* bare, const char* with_dll, bool require_world) {
+    if (!m_image_loaded) return 0;
+    MonoImage* img = m_image_loaded(bare);
+    if (img && (!require_world || is_valid_game_image(img))) return img;
+    img = m_image_loaded(with_dll);
+    if (img && (!require_world || is_valid_game_image(img))) return img;
+    return 0;
+}
+
 static void find_assembly_cb(MonoAssembly* a, void* ud) {
     MonoImage* img = m_assembly_get_image ? m_assembly_get_image(a) : 0;
     const char* n = img && m_image_get_name ? m_image_get_name(img) : "";
     if (!n[0]) return;
-    const char* base = strrchr(n, '\\');
-    if (base) base++; else base = n;
-    // Names may or may not carry the .dll suffix — match on the core filename.
-    if (!g_image_game && strstr(base, "Assembly-CSharp")) g_image_game = img;
-    else if (!g_image_core && strstr(base, "UnityEngine.CoreModule")) g_image_core = img;
-    else if (!g_image_corlib && strstr(base, "mscorlib")) g_image_corlib = img;
+    if (!g_image_game && image_name_equals(n, "Assembly-CSharp")) {
+        if (is_valid_game_image(img)) g_image_game = img;
+    } else if (!g_image_core && image_name_equals(n, "UnityEngine.CoreModule")) {
+        g_image_core = img;
+    } else if (!g_image_corlib && image_name_equals(n, "mscorlib")) {
+        g_image_corlib = img;
+    }
 }
 
 static void find_images() {
+    if (g_image_game && !is_valid_game_image(g_image_game)) {
+        const char* bad = m_image_get_name ? m_image_get_name(g_image_game) : "?";
+        logf("find_images: resetting invalid g_image_game=%p(%s)", g_image_game, bad ? bad : "?");
+        g_image_game = 0;
+    }
     if (g_image_game && g_image_core && g_image_corlib) return;
     if (m_image_loaded) {
-        if (!g_image_game) g_image_game = m_image_loaded("Assembly-CSharp.dll");
-        if (!g_image_core) g_image_core = m_image_loaded("UnityEngine.CoreModule.dll");
-        if (!g_image_corlib) g_image_corlib = m_image_loaded("mscorlib.dll");
+        if (!g_image_game) g_image_game = load_image_pair("Assembly-CSharp", "Assembly-CSharp.dll", true);
+        if (!g_image_core) g_image_core = load_image_pair("UnityEngine.CoreModule", "UnityEngine.CoreModule.dll", false);
+        if (!g_image_corlib) g_image_corlib = load_image_pair("mscorlib", "mscorlib.dll", false);
     }
     if (g_image_game && g_image_core && g_image_corlib) return;
     if (m_assembly_foreach) m_assembly_foreach(find_assembly_cb, 0);
     else if (m_domain_assembly_foreach && g_domain) m_domain_assembly_foreach(g_domain, find_assembly_cb, 0);
     if (!(g_image_game && g_image_core && g_image_corlib)) {
-        logf("image lookup failed, listing assemblies:");
-        if (m_assembly_foreach) m_assembly_foreach(log_assembly_cb, 0);
+        static int s_asm_dump_count = 0;
+        if (s_asm_dump_count++ < 2) {
+            logf("image lookup failed, listing assemblies:");
+            if (m_assembly_foreach) m_assembly_foreach(log_assembly_cb, 0);
+        }
     }
 }
 
@@ -427,7 +464,13 @@ static void init() {
         g_attached = 1;
     }
     find_images();
-    logf("images: game=%p core=%p corlib=%p ready=%d", g_image_game, g_image_core, g_image_corlib,
+    const char* gn = (g_image_game && m_image_get_name) ? m_image_get_name(g_image_game) : "-";
+    const char* cn = (g_image_core && m_image_get_name) ? m_image_get_name(g_image_core) : "-";
+    const char* mn = (g_image_corlib && m_image_get_name) ? m_image_get_name(g_image_corlib) : "-";
+    logf("images: game=%p(%s) core=%p(%s) corlib=%p(%s) ready=%d",
+         g_image_game, gn ? gn : "-",
+         g_image_core, cn ? cn : "-",
+         g_image_corlib, mn ? mn : "-",
          g_image_game && g_image_core && g_image_corlib);
     g_ready = (g_image_game && g_image_core && g_image_corlib) ? 1 : 0;
 }
@@ -2845,7 +2888,10 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "HELPERCMD ", 10)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_game_update_tramp) {
+            if (!world_instance()) { snprintf(out, outsz, "ERR not-in-save"); return; }
+            if (!install_game_update_hook()) { snprintf(out, outsz, "ERR no-hook"); return; }
+        }
         if (!g_helper_exec_main) { snprintf(out, outsz, "ERR no-helper"); return; }
         const char* pargs = buf + 10;
         while (*pargs == ' ') ++pargs;
@@ -2868,21 +2914,30 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         return;
     }
     if (!_strnicmp(buf, "PRINTPODLOCK ", 12)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_game_update_tramp) {
+            if (!world_instance()) { snprintf(out, outsz, "ERR not-in-save"); return; }
+            if (!install_game_update_hook()) { snprintf(out, outsz, "ERR no-hook"); return; }
+        }
         if (!g_helper_tick_main) { snprintf(out, outsz, "ERR no-helper"); return; }
         g_printpod_lock = atoi(buf + 12) ? 1 : 0;
         snprintf(out, outsz, "OK done:%d", g_printpod_lock);
         return;
     }
     if (!_strnicmp(buf, "LOGISTICSMASK ", 14)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_game_update_tramp) {
+            if (!world_instance()) { snprintf(out, outsz, "ERR not-in-save"); return; }
+            if (!install_game_update_hook()) { snprintf(out, outsz, "ERR no-hook"); return; }
+        }
         if (!g_helper_tick_main) { snprintf(out, outsz, "ERR no-helper"); return; }
         g_logistics_mask = atoi(buf + 14) & (512 | 1024);
         snprintf(out, outsz, "OK done:%d", g_logistics_mask);
         return;
     }
     if (!_strnicmp(buf, "SURVIVAL", 8)) {
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
+        if (!g_game_update_tramp) {
+            if (!world_instance()) { snprintf(out, outsz, "ERR not-in-save"); return; }
+            if (!install_game_update_hook()) { snprintf(out, outsz, "ERR no-hook"); return; }
+        }
         if (!g_helper_tick_main) { snprintf(out, outsz, "ERR no-helper"); return; }
         int mask = atoi(buf + 8);
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SURVIVAL; c.i1 = mask;
