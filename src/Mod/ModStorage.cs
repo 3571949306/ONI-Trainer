@@ -61,6 +61,13 @@ namespace ONITrainerMod
         public string TraitsSummary = "";
     }
 
+    public sealed class ModResearchPlan
+    {
+        public string Name = "";
+        public string DlcScope = "exp1"; // "auto" | "exp1" | "base"
+        public readonly List<string> TechIds = new List<string>();
+    }
+
     public sealed class ModSnapshotInfo
     {
         public string FileName = "";
@@ -113,6 +120,8 @@ namespace ONITrainerMod
         public static float MapY = 88f;
         public static float AutoX = 170f;
         public static float AutoY = 104f;
+        public static float TechTreeX = 80f;
+        public static float TechTreeY = 48f;
         public static bool GuideDismissed;
         public static float GuideX = -1f;
         public static float GuideY = -1f;
@@ -122,6 +131,19 @@ namespace ONITrainerMod
         public static bool ShowGasOverlay;
         public static bool ShowMapOverlay;
         public static bool ShowAutoOverlay;
+
+        // Saved continuous & duplicant helper toggles (restored automatically on save enter)
+        public static float SavedStressCap = -1f;
+        public static int SavedMoraleBoost = -1;
+        public static float SavedMoraleExp = -1f;
+        public static float SavedWorkSpeed;
+        public static int SavedSurvivalMask;
+        public static bool SavedPrintPodLock;
+
+        // Research plans (auto-enabled on new saves when enabled)
+        public static bool ResearchQueueAutoEnabled = true;
+        public static string ActiveResearchPlanName = "";
+        public static readonly List<ModResearchPlan> ResearchPlans = new List<ModResearchPlan>();
 
         public static bool NoManualEnabled;
         public static bool NoManualSweeperOnly = true;
@@ -185,6 +207,36 @@ namespace ONITrainerMod
             Profiles.Add(p3);
 
             DefaultProfileName = p1.Name;
+
+            ResearchPlans.Clear();
+            ModResearchPlan rp1 = new ModResearchPlan { Name = "眼冒金星 · 推荐开局", DlcScope = "exp1" };
+            rp1.TechIds.AddRange(new string[]
+            {
+                "FarmingTech", "PowerRegulation", "LiquidPiping", "SanitationSciences",
+                "GasPiping", "ImprovedOxygen", "AdvancedResearch", "PressureManagement",
+                "SmartStorage", "FineDining", "Combustion", "BasicRefinement",
+                "LogicControl", "SolidTransport", "Smelting", "NuclearResearch"
+            });
+            ResearchPlans.Add(rp1);
+            ModResearchPlan rp2 = new ModResearchPlan { Name = "本体 · 经典开局", DlcScope = "base" };
+            rp2.TechIds.AddRange(new string[]
+            {
+                "FarmingTech", "PowerRegulation", "LiquidPiping", "SanitationSciences",
+                "GasPiping", "ImprovedOxygen", "AdvancedResearch", "PressureManagement",
+                "SmartStorage", "FineDining", "Combustion", "BasicRefinement",
+                "LogicControl", "SolidTransport", "Smelting"
+            });
+            ResearchPlans.Add(rp2);
+            ActiveResearchPlanName = rp1.Name;
+        }
+
+        public static ModResearchPlan GetActiveResearchPlan()
+        {
+            EnsureLoaded();
+            for (int i = 0; i < ResearchPlans.Count; i++)
+                if (string.Equals(ResearchPlans[i].Name, ActiveResearchPlanName, StringComparison.OrdinalIgnoreCase))
+                    return ResearchPlans[i];
+            return ResearchPlans.Count > 0 ? ResearchPlans[0] : null;
         }
 
         public static string DataRoot
@@ -306,6 +358,17 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "MapY", StringComparison.OrdinalIgnoreCase)) MapY = ParseFloat(v, MapY, -2000f, 10000f);
                     else if (string.Equals(k, "AutoX", StringComparison.OrdinalIgnoreCase)) AutoX = ParseFloat(v, AutoX, -2000f, 10000f);
                     else if (string.Equals(k, "AutoY", StringComparison.OrdinalIgnoreCase)) AutoY = ParseFloat(v, AutoY, -2000f, 10000f);
+                    else if (string.Equals(k, "TechTreeX", StringComparison.OrdinalIgnoreCase)) TechTreeX = ParseFloat(v, TechTreeX, -2000f, 10000f);
+                    else if (string.Equals(k, "TechTreeY", StringComparison.OrdinalIgnoreCase)) TechTreeY = ParseFloat(v, TechTreeY, -2000f, 10000f);
+                    else if (string.Equals(k, "SavedStressCap", StringComparison.OrdinalIgnoreCase)) SavedStressCap = ParseFloat(v, -1f, -1f, 100f);
+                    else if (string.Equals(k, "SavedMoraleBoost", StringComparison.OrdinalIgnoreCase)) SavedMoraleBoost = ParseInt(v, -1, -1, 100);
+                    else if (string.Equals(k, "SavedMoraleExp", StringComparison.OrdinalIgnoreCase)) SavedMoraleExp = ParseFloat(v, -1f, -1f, 100f);
+                    else if (string.Equals(k, "SavedWorkSpeed", StringComparison.OrdinalIgnoreCase)) SavedWorkSpeed = ParseFloat(v, 0f, 0f, 500f);
+                    else if (string.Equals(k, "SavedSurvivalMask", StringComparison.OrdinalIgnoreCase)) SavedSurvivalMask = ParseInt(v, 0, 0, 31);
+                    else if (string.Equals(k, "SavedPrintPodLock", StringComparison.OrdinalIgnoreCase)) SavedPrintPodLock = v == "1";
+                    else if (string.Equals(k, "ResearchQueueAutoEnabled", StringComparison.OrdinalIgnoreCase)) ResearchQueueAutoEnabled = v == "1";
+                    else if (string.Equals(k, "ActiveResearchPlanName", StringComparison.OrdinalIgnoreCase)) ActiveResearchPlanName = FromB64(v);
+                    else if (string.Equals(k, "ResearchPlansB64", StringComparison.OrdinalIgnoreCase)) LoadResearchPlansB64(v);
                     else if (string.Equals(k, "GuideDismissed", StringComparison.OrdinalIgnoreCase)) GuideDismissed = v == "1";
                     else if (string.Equals(k, "GuideX", StringComparison.OrdinalIgnoreCase)) GuideX = ParseFloat(v, GuideX, -2000f, 10000f);
                     else if (string.Equals(k, "GuideY", StringComparison.OrdinalIgnoreCase)) GuideY = ParseFloat(v, GuideY, -2000f, 10000f);
@@ -362,6 +425,17 @@ namespace ONITrainerMod
                 sb.AppendLine("MapY=" + MapY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("AutoX=" + AutoX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("AutoY=" + AutoY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("TechTreeX=" + TechTreeX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("TechTreeY=" + TechTreeY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SavedStressCap=" + SavedStressCap.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SavedMoraleBoost=" + SavedMoraleBoost.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("SavedMoraleExp=" + SavedMoraleExp.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SavedWorkSpeed=" + SavedWorkSpeed.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SavedSurvivalMask=" + SavedSurvivalMask.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("SavedPrintPodLock=" + (SavedPrintPodLock ? "1" : "0"));
+                sb.AppendLine("ResearchQueueAutoEnabled=" + (ResearchQueueAutoEnabled ? "1" : "0"));
+                sb.AppendLine("ActiveResearchPlanName=" + ToB64(ActiveResearchPlanName ?? ""));
+                sb.AppendLine("ResearchPlansB64=" + SaveResearchPlansB64());
                 sb.AppendLine("GuideDismissed=" + (GuideDismissed ? "1" : "0"));
                 sb.AppendLine("GuideX=" + GuideX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("GuideY=" + GuideY.ToString("0.#", CultureInfo.InvariantCulture));
@@ -732,6 +806,48 @@ namespace ONITrainerMod
                     Note = cols.Length > 3 ? cols[3].Trim() : "",
                     TraitsSummary = cols.Length > 4 ? cols[4].Trim() : ""
                 });
+            }
+        }
+
+        static string SaveResearchPlansB64()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ResearchPlans.Count; i++)
+            {
+                ModResearchPlan p = ResearchPlans[i];
+                if (p == null || string.IsNullOrEmpty(p.Name)) continue;
+                sb.AppendLine(p.Name.Replace('|', '/') + "|" + (p.DlcScope ?? "exp1") + "|" + string.Join(",", p.TechIds.ToArray()));
+            }
+            return ToB64(sb.ToString());
+        }
+
+        static void LoadResearchPlansB64(string b64)
+        {
+            string raw = FromB64(b64);
+            if (string.IsNullOrEmpty(raw)) return;
+            List<ModResearchPlan> parsed = new List<ModResearchPlan>();
+            string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string[] cols = lines[i].Split('|');
+                if (cols.Length < 3 || string.IsNullOrEmpty(cols[0].Trim())) continue;
+                ModResearchPlan p = new ModResearchPlan
+                {
+                    Name = cols[0].Trim(),
+                    DlcScope = string.IsNullOrEmpty(cols[1].Trim()) ? "exp1" : cols[1].Trim().ToLowerInvariant()
+                };
+                string[] ids = cols[2].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int k = 0; k < ids.Length; k++)
+                {
+                    string tid = ids[k].Trim();
+                    if (tid.Length > 0 && !p.TechIds.Contains(tid)) p.TechIds.Add(tid);
+                }
+                parsed.Add(p);
+            }
+            if (parsed.Count > 0)
+            {
+                ResearchPlans.Clear();
+                ResearchPlans.AddRange(parsed);
             }
         }
 

@@ -62,6 +62,7 @@ namespace ONITrainer.Features
         public int Cell = -1;
         public int CamCell = -1;
         public float DistCells = -1f;
+        public int CenterPct = -1;
         public bool InRange;
         public string Error = "";
         public bool NotFound;      // ERR none：镜头附近没有喷泉（非故障）
@@ -87,6 +88,7 @@ namespace ONITrainer.Features
     {
         public const float CacheTtlSeconds = 30f;
         public const float CameraNearRadiusCells = 6f;
+        public const float CameraScreenRadiusFrac = 0.30f;
 
         readonly Func<Bridge> _getBridge;
         readonly Action<string> _log;
@@ -218,7 +220,7 @@ namespace ONITrainer.Features
             if (bridge == null) { st.Error = "未连接"; return st; }
             string err;
             string resp = null;
-            try { resp = bridge.GeyserTrack(instId, CameraNearRadiusCells, out err); }
+            try { resp = bridge.GeyserTrackScreen(instId, CameraScreenRadiusFrac, out err); }
             catch (Exception e) { err = e.Message; resp = null; }
             if (resp == null)
             {
@@ -281,6 +283,11 @@ namespace ONITrainer.Features
                 {
                     float f;
                     if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out f)) st.DistCells = f;
+                }
+                else if (k.Equals("pct", StringComparison.OrdinalIgnoreCase))
+                {
+                    int n;
+                    if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) st.CenterPct = n;
                 }
                 else if (k.Equals("inrange", StringComparison.OrdinalIgnoreCase))
                 {

@@ -81,7 +81,7 @@ namespace ONITrainer.Features
             _fadeTimer.Start();
 
             _timer = new System.Threading.Timer(Poll, null, PollPeriodMs, PollPeriodMs);
-            if (_log != null) _log("[工坊] 喷泉提示：已打开（跟随镜头中心 6 格内最近喷泉，5 Hz）");
+            if (_log != null) _log("[工坊] 喷泉提示：已打开（跟随屏幕中心 30% 范围内最近喷泉，5 Hz）");
         }
 
         public bool IsClosing { get { return _closing; } }
@@ -171,7 +171,7 @@ namespace ONITrainer.Features
 
             Controls.Add(new Label
             {
-                Text = "跟随镜头 6 格内喷泉（关后手动选）",
+                Text = "跟随屏幕中心 30% 范围喷泉（关后手动选）",
                 ForeColor = C(TXT),
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 8.25F),
@@ -657,7 +657,10 @@ namespace ONITrainer.Features
                 pos = "位置：世界 #" + live.WorldId.ToString(CultureInfo.InvariantCulture) + "（全球格 " +
                       live.Cell.ToString(CultureInfo.InvariantCulture) + "）";
             }
-            if (live.DistCells >= 0f)
+            if (live.CenterPct >= 0 && live.DistCells >= 0f)
+                pos += " · 距中心 " + live.CenterPct.ToString(CultureInfo.InvariantCulture) + "% (" +
+                       live.DistCells.ToString("0.#", CultureInfo.InvariantCulture) + " 格)";
+            else if (live.DistCells >= 0f)
                 pos += " · 距镜头 " + live.DistCells.ToString("0.#", CultureInfo.InvariantCulture) + " 格";
             _lblPos.Text = pos;
 
@@ -693,8 +696,8 @@ namespace ONITrainer.Features
         void ShowEmptyFollow()
         {
             if (_closing || IsDisposed) return;
-            _lblName.Text = "镜头中心 6 格内没有喷泉";
-            _lblYield.Text = "把镜头移到喷泉上，或关闭「跟随」手动选择";
+            _lblName.Text = "屏幕中心 30% 范围内没有喷泉";
+            _lblYield.Text = "把喷泉移到画面中央附近，或关闭「跟随」手动选择";
             _lblCycle.Text = "点右上「刷新」可重新读取喷泉缓存";
             _lblPhase.Text = "当前阶段：—";
             _badgePhase.Text = "附近无";

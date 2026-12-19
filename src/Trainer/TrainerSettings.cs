@@ -38,6 +38,15 @@ namespace ONITrainer
         static string _seedDbMirror = "";
         static bool _seedDbAutoPull = true;
         static string _seedDbGitHubToken = "";
+        static bool _dupeStressCapEnabled;
+        static int _dupeStressCapValue;
+        static bool _dupeMoraleEnabled;
+        static int _dupeMoraleValue = 30;
+        static bool _dupeMoraleExpEnabled;
+        static int _dupeMoraleExpValue;
+        static int _dupeWorkSpeedBonus;
+        static int _dupeSurvivalMask;
+        static bool _printPodLockEnabled;
 
         public static bool AdvancedMode { get { EnsureLoaded(); return _advancedMode; } }
         public static bool EnableHotkeys { get { EnsureLoaded(); return _enableHotkeys; } }
@@ -68,6 +77,15 @@ namespace ONITrainer
         public static string SeedDbMirror { get { EnsureLoaded(); return _seedDbMirror; } }
         public static bool SeedDbAutoPull { get { EnsureLoaded(); return _seedDbAutoPull; } }
         public static string SeedDbGitHubToken { get { EnsureLoaded(); return _seedDbGitHubToken; } }
+        public static bool DupeStressCapEnabled { get { EnsureLoaded(); return _dupeStressCapEnabled; } }
+        public static int DupeStressCapValue { get { EnsureLoaded(); return _dupeStressCapValue; } }
+        public static bool DupeMoraleEnabled { get { EnsureLoaded(); return _dupeMoraleEnabled; } }
+        public static int DupeMoraleValue { get { EnsureLoaded(); return _dupeMoraleValue; } }
+        public static bool DupeMoraleExpEnabled { get { EnsureLoaded(); return _dupeMoraleExpEnabled; } }
+        public static int DupeMoraleExpValue { get { EnsureLoaded(); return _dupeMoraleExpValue; } }
+        public static int DupeWorkSpeedBonus { get { EnsureLoaded(); return _dupeWorkSpeedBonus; } }
+        public static int DupeSurvivalMask { get { EnsureLoaded(); return _dupeSurvivalMask; } }
+        public static bool PrintPodLockEnabled { get { EnsureLoaded(); return _printPodLockEnabled; } }
 
         public static int EffectiveWorkerCount
         {
@@ -200,6 +218,24 @@ namespace ONITrainer
                             _seedDbAutoPull = ParseBool(v, true);
                         else if (string.Equals(k, "SeedDbGitHubToken", StringComparison.OrdinalIgnoreCase))
                             _seedDbGitHubToken = (v ?? "").Trim();
+                        else if (string.Equals(k, "DupeStressCapEnabled", StringComparison.OrdinalIgnoreCase))
+                            _dupeStressCapEnabled = ParseBool(v, false);
+                        else if (string.Equals(k, "DupeStressCapValue", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _dupeStressCapValue = ClampInt(iv, 0, 100);
+                        else if (string.Equals(k, "DupeMoraleEnabled", StringComparison.OrdinalIgnoreCase))
+                            _dupeMoraleEnabled = ParseBool(v, false);
+                        else if (string.Equals(k, "DupeMoraleValue", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _dupeMoraleValue = ClampInt(iv, 0, 90);
+                        else if (string.Equals(k, "DupeMoraleExpEnabled", StringComparison.OrdinalIgnoreCase))
+                            _dupeMoraleExpEnabled = ParseBool(v, false);
+                        else if (string.Equals(k, "DupeMoraleExpValue", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _dupeMoraleExpValue = ClampInt(iv, 0, 100);
+                        else if (string.Equals(k, "DupeWorkSpeedBonus", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _dupeWorkSpeedBonus = ClampInt(iv, 0, 500);
+                        else if (string.Equals(k, "DupeSurvivalMask", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
+                            _dupeSurvivalMask = iv & 31;
+                        else if (string.Equals(k, "PrintPodLockEnabled", StringComparison.OrdinalIgnoreCase))
+                            _printPodLockEnabled = ParseBool(v, false);
                     }
                 }
                 catch { }
@@ -236,6 +272,15 @@ namespace ONITrainer
             _seedDbMirror = "";
             _seedDbAutoPull = true;
             _seedDbGitHubToken = "";
+            _dupeStressCapEnabled = false;
+            _dupeStressCapValue = 0;
+            _dupeMoraleEnabled = false;
+            _dupeMoraleValue = 30;
+            _dupeMoraleExpEnabled = false;
+            _dupeMoraleExpValue = 0;
+            _dupeWorkSpeedBonus = 0;
+            _dupeSurvivalMask = 0;
+            _printPodLockEnabled = false;
         }
 
         static bool ParseBool(string v, bool defVal)
@@ -473,6 +518,80 @@ namespace ONITrainer
             }
         }
 
+        public static void SetDupeStressCap(bool enabled, int value)
+        {
+            int cv = ClampInt(value, 0, 100);
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_dupeStressCapEnabled == enabled && _dupeStressCapValue == cv) return;
+                _dupeStressCapEnabled = enabled;
+                _dupeStressCapValue = cv;
+                SaveInternal();
+            }
+        }
+
+        public static void SetDupeMorale(bool enabled, int value)
+        {
+            int cv = ClampInt(value, 0, 90);
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_dupeMoraleEnabled == enabled && _dupeMoraleValue == cv) return;
+                _dupeMoraleEnabled = enabled;
+                _dupeMoraleValue = cv;
+                SaveInternal();
+            }
+        }
+
+        public static void SetDupeMoraleExp(bool enabled, int value)
+        {
+            int cv = ClampInt(value, 0, 100);
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_dupeMoraleExpEnabled == enabled && _dupeMoraleExpValue == cv) return;
+                _dupeMoraleExpEnabled = enabled;
+                _dupeMoraleExpValue = cv;
+                SaveInternal();
+            }
+        }
+
+        public static void SetDupeWorkSpeed(int bonus)
+        {
+            int cb = ClampInt(bonus, 0, 500);
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_dupeWorkSpeedBonus == cb) return;
+                _dupeWorkSpeedBonus = cb;
+                SaveInternal();
+            }
+        }
+
+        public static void SetDupeSurvivalMask(int mask)
+        {
+            int cm = mask & 31;
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_dupeSurvivalMask == cm) return;
+                _dupeSurvivalMask = cm;
+                SaveInternal();
+            }
+        }
+
+        public static void SetPrintPodLock(bool enabled)
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_printPodLockEnabled == enabled) return;
+                _printPodLockEnabled = enabled;
+                SaveInternal();
+            }
+        }
+
         static void RaiseEvent(Action cb)
         {
             if (cb != null)
@@ -520,6 +639,15 @@ namespace ONITrainer
                 sb.AppendLine("SeedDbMirror=" + (_seedDbMirror ?? ""));
                 sb.AppendLine("SeedDbAutoPull=" + (_seedDbAutoPull ? "1" : "0"));
                 sb.AppendLine("SeedDbGitHubToken=" + (_seedDbGitHubToken ?? ""));
+                sb.AppendLine("DupeStressCapEnabled=" + (_dupeStressCapEnabled ? "1" : "0"));
+                sb.AppendLine("DupeStressCapValue=" + _dupeStressCapValue);
+                sb.AppendLine("DupeMoraleEnabled=" + (_dupeMoraleEnabled ? "1" : "0"));
+                sb.AppendLine("DupeMoraleValue=" + _dupeMoraleValue);
+                sb.AppendLine("DupeMoraleExpEnabled=" + (_dupeMoraleExpEnabled ? "1" : "0"));
+                sb.AppendLine("DupeMoraleExpValue=" + _dupeMoraleExpValue);
+                sb.AppendLine("DupeWorkSpeedBonus=" + _dupeWorkSpeedBonus);
+                sb.AppendLine("DupeSurvivalMask=" + _dupeSurvivalMask);
+                sb.AppendLine("PrintPodLockEnabled=" + (_printPodLockEnabled ? "1" : "0"));
                 byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
                 string tmp = path + ".tmp";
                 string bak = path + ".bak";

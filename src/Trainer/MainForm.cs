@@ -93,6 +93,7 @@ namespace ONITrainer
             float s = GetDpiScale(f);
             s_lastScale = s;
             ScaleLayoutForScale(f, s);
+            OverlayWin32.ApplyDarkWindowChrome(f);
             TrainerL10n.AttachAndApply(f);
         }
 
@@ -272,7 +273,7 @@ namespace ONITrainer
         volatile bool _inSave;
         bool _speedApplied, _stressActive, _moraleActive, _moraleExpActive, _workSpeedActive, _printPodLockActive;
         int _survivalMask;
-        int _currentSpeed = 1;
+        float _currentSpeed = 1f;
         int _workSpeedBonus;
         long _backupDoneForPtr;
         bool _suppressSurvivalCheck;
@@ -286,7 +287,8 @@ namespace ONITrainer
         System.Windows.Forms.Timer _gameStateTimer;
         int _gameStatePolling;
         RichTextBox _log;
-        NumericUpDown _numSpeed, _numStress, _numMorale, _numMoraleExp, _numMass, _numTemp;
+        NumericUpDown _numStress, _numMorale, _numMoraleExp, _numMass, _numTemp;
+        UiStepSlider _sldSpeed;
         Elem _curElem;
         List<Elem> _allElems = new List<Elem>();
         Button _btnOverlayToggle, _btnPickElem, _btnTech, _btnTechPath, _btnSkillAdd, _btnSkillAll, _btnDupe, _btnSpawn, _btnReveal, _btnStudyAll;
@@ -566,7 +568,7 @@ namespace ONITrainer
             body.Controls.Add(_tabs);
 
             // ================= TAB 1: 常用基础 =================
-            GroupBox gTechSpeed = Card("科技解锁与游戏倍速", 16, 10, 800, 114);
+            GroupBox gTechSpeed = Card("科技解锁与游戏倍速", 16, 10, 800, 130);
             _btnTech = B("全部科技解锁  [F5]", 16, 24, 250, 32, true);
             _btnTech.Click += (s, e) => TechAll();
             _btnTechPath = B("选中科技路径  [F9]", 278, 24, 250, 32, false);
@@ -575,27 +577,26 @@ namespace ONITrainer
             gTechSpeed.Controls.Add(_btnTechPath);
             gTechSpeed.Controls.Add(Lbl("解锁后自动刷新建造菜单，无需重进", 542, 30, 244, SUB));
 
-            gTechSpeed.Controls.Add(Lbl("游戏倍速", 16, 72, 68, TXT));
-            int[] quickSpd = { 1, 3, 5, 10 };
-            int spX = 88;
-            for (int i = 0; i < quickSpd.Length; i++)
+            gTechSpeed.Controls.Add(Lbl("游戏倍速", 16, 76, 68, TXT));
+            _sldSpeed = new UiStepSlider
             {
-                int v = quickSpd[i];
-                Button bs = B(v + "x", spX, 68, 54, 30, false);
-                bs.Click += (s, e) => { _numSpeed.Value = v; ApplySpeed(v); };
-                gTechSpeed.Controls.Add(bs);
-                spX += 60;
-            }
-            _numSpeed = Num(342, 70, 64, 1M, 100M, 5M, 0, 1M);
-            gTechSpeed.Controls.Add(_numSpeed);
-            gTechSpeed.Controls.Add(Lbl("倍", 410, 74, 22, SUB));
-            Button bsApply = B("应用", 438, 68, 82, 30, true);
-            bsApply.Click += (s, e) => ApplySpeed((int)_numSpeed.Value);
-            gTechSpeed.Controls.Add(bsApply);
-            _lblSpeedState = StateLbl(534, 72, 250, "当前：1x（退出自动恢复）");
+                Location = new Point(88, 64),
+                Size = new Size(452, 54),
+                BackColor = C(CARD),
+                ForeColor = C(TXT)
+            };
+            _sldSpeed.PreviewChanged += v =>
+            {
+                string fmt = UiStepSlider.FormatSpeed(v);
+                SetToggleBadge(_lblSpeedState, Math.Abs(v - 1f) > 0.01f,
+                    Math.Abs(v - 1f) > 0.01f ? ("拖动：" + fmt + "x（松开生效）") : "当前：1x（退出自动恢复）");
+            };
+            _sldSpeed.StepCommitted += v => ApplySpeed(v);
+            gTechSpeed.Controls.Add(_sldSpeed);
+            _lblSpeedState = StateLbl(548, 74, 236, "当前：1x（退出自动恢复）");
             gTechSpeed.Controls.Add(_lblSpeedState);
 
-            GroupBox gBasicDupePod = Card("复制人技能与打印舱", 16, 134, 800, 114);
+            GroupBox gBasicDupePod = Card("复制人技能与打印舱", 16, 150, 800, 114);
             _btnSkillAdd = B("全体技能点 +1  [F6]", 16, 24, 230, 32, false);
             _btnSkillAll = B("全体技能学满  [F7]", 258, 24, 230, 32, true);
             _btnDupe = B("按名字指定技能点…  [F10]", 500, 24, 284, 32, false);
@@ -626,7 +627,7 @@ namespace ONITrainer
             gBasicDupePod.Controls.Add(bImmigrantsReroll);
             gBasicDupePod.Controls.Add(_lblPrintPodState);
 
-            GroupBox gBasicMap = Card("地图视野与喷泉分析", 16, 258, 800, 82);
+            GroupBox gBasicMap = Card("地图视野与喷泉分析", 16, 274, 800, 82);
             _btnReveal = B("一键揭开全图迷雾（含显影地物）", 16, 26, 276, 34, true);
             _btnReveal.Click += (s, e) => RevealAll();
             _btnStudyAll = B("分析全部间歇泉 / 火山", 306, 26, 224, 34, false);
@@ -644,7 +645,7 @@ namespace ONITrainer
             // ================= TAB 2: 复制人 =================
             GroupBox gDupeStat = Card("压力与士气调节", 16, 10, 800, 136);
             gDupeStat.Controls.Add(Lbl("压力上限", 16, 26, 96, TXT));
-            _numStress = Num(118, 23, 68, 0M, 100M, 0M, 0, 1M);
+            _numStress = Num(118, 23, 68, 0M, 100M, TrainerSettings.DupeStressCapValue, 0, 1M);
             gDupeStat.Controls.Add(_numStress);
             gDupeStat.Controls.Add(Lbl("%（0 = 无压力，持续校准）", 194, 26, 206, SUB));
             Button bStrOn = B("应用", 408, 22, 76, 28, true); bStrOn.Click += (s, e) => ApplyStress();
@@ -653,7 +654,7 @@ namespace ONITrainer
             gDupeStat.Controls.Add(bStrOn); gDupeStat.Controls.Add(bStrOff); gDupeStat.Controls.Add(_lblStressState);
 
             gDupeStat.Controls.Add(Lbl("士气加成", 16, 62, 96, TXT));
-            _numMorale = Num(118, 59, 68, 0M, 90M, 30M, 0, 1M);
+            _numMorale = Num(118, 59, 68, 0M, 90M, TrainerSettings.DupeMoraleValue, 0, 1M);
             gDupeStat.Controls.Add(_numMorale);
             gDupeStat.Controls.Add(Lbl("点（普通 / 仿生人均支持）", 194, 62, 206, SUB));
             Button bMorOn = B("应用", 408, 58, 76, 28, true); bMorOn.Click += (s, e) => ApplyMorale();
@@ -662,7 +663,7 @@ namespace ONITrainer
             gDupeStat.Controls.Add(bMorOn); gDupeStat.Controls.Add(bMorOff); gDupeStat.Controls.Add(_lblMoraleState);
 
             gDupeStat.Controls.Add(Lbl("士气需求上限", 16, 98, 96, TXT));
-            _numMoraleExp = Num(118, 95, 68, 0M, 100M, 0M, 0, 1M);
+            _numMoraleExp = Num(118, 95, 68, 0M, 100M, TrainerSettings.DupeMoraleExpValue, 0, 1M);
             gDupeStat.Controls.Add(_numMoraleExp);
             gDupeStat.Controls.Add(Lbl("点（0 = 无需求，不写存档）", 194, 98, 206, SUB));
             Button bExpOn = B("应用", 408, 94, 76, 28, true); bExpOn.Click += (s, e) => ApplyMoraleExp();
@@ -875,6 +876,7 @@ namespace ONITrainer
             if (_uiTip != null && _btnOverlayToggle != null)
                 _uiTip.SetToolTip(_btnOverlayToggle, "开关游戏内高透明迷你浮窗（游戏内随时 Alt+~ 显隐 · Alt+Z 展开面板 · Ctrl+Alt+~ 穿透）");
 
+            SyncSavedToggleBadgesDisconnected();
             BuildFirstRunGuide(false);
         }
 
@@ -1043,7 +1045,7 @@ namespace ONITrainer
                 "• 直接启动游戏并进入存档，顶部状态条会自动变绿显示已就绪。\r\n" +
                 "• 如同时使用 OniMoono，请确保启动器里的 Sandbox 选项设为关闭 (Off)。\r\n" +
                 "• 点击「设置」可切换简体中文 / English 界面，随时可再次打开本引导。",
-                "• 常用基础：一键解锁全部科技 [F5]、解锁选中前置路径 [F9]、1x–100x 倍速。\r\n" +
+                "• 常用基础：一键解锁全部科技 [F5]、解锁选中前置路径 [F9]、0.5x–7x 滑动挡位倍速。\r\n" +
                 "• 技能与打印舱：全体技能点 +1 [F6]、全学满 [F7]、打印舱立刻就绪与重抽。\r\n" +
                 "• 游戏内浮窗：在桌面/无边框游戏上方悬浮快捷面板；Alt+~ 显隐，Alt+Z 展开，\r\n" +
                 "  Ctrl+Alt+~ 开启/关闭鼠标穿透，可自由拖动位置。",
@@ -1066,7 +1068,7 @@ namespace ONITrainer
                 "• Launch Oxygen Not Included and load any save; the top badge turns green automatically.\r\n" +
                 "• If using OniMoono, keep Sandbox turned Off in its launcher settings.\r\n" +
                 "• Switch between English & Simplified Chinese anytime inside Settings.",
-                "• Quick Basics: Unlock All Research [F5], Tech Prereqs [F9], custom 1x–100x speed.\r\n" +
+                "• Quick Basics: Unlock All Research [F5], Tech Prereqs [F9], 0.5x–7x stepped speed slider.\r\n" +
                 "• Skills & Pod: +1 Skill Point [F6], Max All Skills [F7], instant pod & care reroll.\r\n" +
                 "• Mini Floating HUD: Alt+~ toggles HUD, Alt+Z expands quick drawer,\r\n" +
                 "  Ctrl+Alt+~ toggles click-through; drag top bar to reposition.",
@@ -1278,33 +1280,182 @@ namespace ONITrainer
             _moraleExpActive = false;
             _workSpeedActive = false;
             _survivalMask = 0;
-            _currentSpeed = 1;
+            _currentSpeed = 1f;
             _workSpeedBonus = 0;
             _printPodLockActive = false;
             _backupDoneForPtr = 0;
+            SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(1f); });
             SetToggleBadge(_lblSpeedState, false, "当前：1x（退出自动恢复）");
-            SetToggleBadge(_lblStressState, false, "未开启");
-            SetToggleBadge(_lblMoraleState, false, "未开启");
-            SetToggleBadge(_lblMoraleExpState, false, "未开启");
-            SetToggleBadge(_lblWorkState, false, "未开启");
-            SetToggleBadge(_lblPrintPodState, false, "未开启");
             SetToggleBadge(_lblUndoState, false, "暂无可撤销操作");
+            SyncSavedToggleBadgesDisconnected();
+            RefreshSnapshotList();
+            if (_featurePage != null) _featurePage.OnDisconnected();
+        }
+
+        void SyncSavedToggleBadgesDisconnected()
+        {
+            SetToggleBadge(_lblStressState, TrainerSettings.DupeStressCapEnabled,
+                TrainerSettings.DupeStressCapEnabled ? ("已记住：≤ " + TrainerSettings.DupeStressCapValue + "%") : "未开启");
+            SetToggleBadge(_lblMoraleState, TrainerSettings.DupeMoraleEnabled,
+                TrainerSettings.DupeMoraleEnabled ? ("已记住：+" + TrainerSettings.DupeMoraleValue) : "未开启");
+            SetToggleBadge(_lblMoraleExpState, TrainerSettings.DupeMoraleExpEnabled,
+                TrainerSettings.DupeMoraleExpEnabled ? ("已记住：≤ " + TrainerSettings.DupeMoraleExpValue) : "未开启");
+            SetToggleBadge(_lblWorkState, TrainerSettings.DupeWorkSpeedBonus > 0,
+                TrainerSettings.DupeWorkSpeedBonus > 0 ? ("已记住：+" + TrainerSettings.DupeWorkSpeedBonus) : "未开启");
+            SetToggleBadge(_lblPrintPodState, TrainerSettings.PrintPodLockEnabled,
+                TrainerSettings.PrintPodLockEnabled ? "已记住：持续就绪" : "未开启");
             SetUi(() =>
             {
                 _suppressSurvivalCheck = true;
+                int sm = TrainerSettings.DupeSurvivalMask;
                 for (int i = 0; i < _chkSurv.Length; i++)
-                    if (_chkSurv[i] != null) _chkSurv[i].Checked = false;
+                    if (_chkSurv[i] != null) _chkSurv[i].Checked = ((sm & (1 << i)) != 0);
                 _suppressSurvivalCheck = false;
                 if (_chkPrintPod != null)
                 {
-                    // Prevent CheckedChanged side-effect during disconnect reset
                     _chkPrintPod.Tag = "suppress";
-                    _chkPrintPod.Checked = false;
+                    _chkPrintPod.Checked = TrainerSettings.PrintPodLockEnabled;
                     _chkPrintPod.Tag = null;
                 }
             });
-            RefreshSnapshotList();
-            if (_featurePage != null) _featurePage.OnDisconnected();
+        }
+
+        void RestoreSavedTogglesOnConnect(long expectedGamePtr)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Thread.Sleep(650);
+                    if (_closing || !_inSave || _lastGamePtr != expectedGamePtr || _bridge == null) return;
+                    List<string> applied = new List<string>();
+                    int r;
+                    string err;
+
+                    if (TrainerSettings.DupeStressCapEnabled)
+                    {
+                        int sv = TrainerSettings.DupeStressCapValue;
+                        string resp = _bridge.Cmd("STRESS " + sv, 1000, 4000);
+                        if (ParseDone(resp, out r))
+                        {
+                            _stressActive = true;
+                            SetToggleBadge(_lblStressState, true, "已开启：≤ " + sv + "%");
+                            applied.Add("压力≤" + sv + "%");
+                        }
+                    }
+
+                    if (TrainerSettings.DupeMoraleEnabled)
+                    {
+                        int mv = TrainerSettings.DupeMoraleValue;
+                        if (ApplyMoraleCore(mv, out r))
+                        {
+                            _moraleActive = true;
+                            SetToggleBadge(_lblMoraleState, true, "已开启：+" + mv);
+                            applied.Add("士气+" + mv);
+                        }
+                        else
+                        {
+                            Thread.Sleep(1500);
+                            if (!_closing && _inSave && _lastGamePtr == expectedGamePtr && ApplyMoraleCore(mv, out r))
+                            {
+                                _moraleActive = true;
+                                SetToggleBadge(_lblMoraleState, true, "已开启：+" + mv);
+                                applied.Add("士气+" + mv);
+                            }
+                        }
+                    }
+
+                    if (TrainerSettings.DupeMoraleExpEnabled)
+                    {
+                        int ev = TrainerSettings.DupeMoraleExpValue;
+                        string resp = _bridge.Cmd("MORALEEXP " + ev, 1000, 4000);
+                        if (ParseDone(resp, out r))
+                        {
+                            _moraleExpActive = true;
+                            SetToggleBadge(_lblMoraleExpState, true, "已开启：≤ " + ev);
+                            applied.Add("需求≤" + ev);
+                        }
+                    }
+
+                    if (TrainerSettings.DupeWorkSpeedBonus > 0)
+                    {
+                        int wb = TrainerSettings.DupeWorkSpeedBonus;
+                        string resp = _bridge.RunHelperCmd("WORKSPEED " + wb, out err, 5000);
+                        if (resp != null)
+                        {
+                            _workSpeedBonus = wb;
+                            _workSpeedActive = true;
+                            SetToggleBadge(_lblWorkState, true, "已开启：+" + wb);
+                            applied.Add("效率+" + wb);
+                        }
+                    }
+
+                    if (TrainerSettings.DupeSurvivalMask != 0)
+                    {
+                        int sm = TrainerSettings.DupeSurvivalMask;
+                        if (_bridge.SetSurvivalMask(sm, out err))
+                        {
+                            _survivalMask = sm;
+                            SetUi(() =>
+                            {
+                                _suppressSurvivalCheck = true;
+                                for (int i = 0; i < _chkSurv.Length; i++)
+                                    if (_chkSurv[i] != null) _chkSurv[i].Checked = ((sm & (1 << i)) != 0);
+                                _suppressSurvivalCheck = false;
+                            });
+                            applied.Add("生存锁");
+                        }
+                    }
+
+                    if (TrainerSettings.PrintPodLockEnabled)
+                    {
+                        if (_bridge.SetPrintPodLock(true, out err))
+                        {
+                            _printPodLockActive = true;
+                            SetToggleBadge(_lblPrintPodState, true, "已锁定：持续就绪");
+                            SetUi(() =>
+                            {
+                                if (_chkPrintPod != null)
+                                {
+                                    _chkPrintPod.Tag = "suppress";
+                                    _chkPrintPod.Checked = true;
+                                    _chkPrintPod.Tag = null;
+                                }
+                            });
+                            applied.Add("打印舱无限");
+                        }
+                    }
+
+                    if (applied.Count > 0)
+                        Log("[自动恢复] 已自动启用上次保存的功能：" + string.Join("、", applied.ToArray()));
+                }
+                catch { }
+            });
+        }
+
+        bool ApplyMoraleCore(int v, out int ok)
+        {
+            ok = 0;
+            if (_bridge == null) return false;
+            if (_bridge.IsCoreClr)
+            {
+                string err;
+                string resp = _bridge.RunHelperCmd("MORALEALL " + v.ToString(CultureInfo.InvariantCulture), out err, 5000);
+                if (resp != null)
+                {
+                    Match m = Regex.Match(resp, @"done:(-?\d+)");
+                    if (m.Success) int.TryParse(m.Groups[1].Value, out ok);
+                }
+                return ok > 0;
+            }
+            List<long> targets = ResolveLiveResumes();
+            foreach (long a in targets)
+            {
+                string resp = _bridge.Cmd("MORALERESUME " + a.ToString("x") + " " + v, 1000, 4000);
+                int n;
+                if (ParseDone(resp, out n)) ok++;
+            }
+            return ok > 0;
         }
 
         void OnGlobalSettingsChanged()
@@ -1401,7 +1552,7 @@ namespace ONITrainer
                 GetSurvivalMask = () => _survivalMask,
                 GetPrintPodLock = () => _printPodLockActive,
                 IsWorkshopFeatureOn = fid => _featurePage != null && _featurePage.IsFeatureRunningOrEnabled(fid),
-                ApplySpeed = v => { SetUi(() => { if (_numSpeed != null && v >= 1 && v <= 100) _numSpeed.Value = v; }); ApplySpeed(v); },
+                ApplySpeed = v => { float nv = UiStepSlider.NormalizeStop(v); SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(nv); }); ApplySpeed(nv); },
                 ToggleStress = ToggleStressFromOverlay,
                 ToggleMorale = ToggleMoraleFromOverlay,
                 ToggleMoraleExp = ToggleMoraleExpFromOverlay,
@@ -1583,8 +1734,8 @@ namespace ONITrainer
 
         void OpenResearchQueue()
         {
-            if (!EnsureReady()) return;
-            using (ResearchQueueForm f = new ResearchQueueForm(_bridge, Log))
+            ResearchQueueService svc = _featurePage != null ? _featurePage.ResearchQueue : new ResearchQueueService(() => _bridge, Log);
+            using (ResearchQueueForm f = new ResearchQueueForm(_inSave ? _bridge : null, svc, Log))
                 f.ShowDialog(this);
         }
 
@@ -1917,16 +2068,16 @@ namespace ONITrainer
                             _overlayForm.ToggleExpanded(true);
                         return;
                     case 10:
-                        SetUi(() => { if (_numSpeed != null) _numSpeed.Value = 1; });
-                        ApplySpeed(1);
+                        SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(1f); });
+                        ApplySpeed(1f);
                         return;
                     case 11:
-                        SetUi(() => { if (_numSpeed != null) _numSpeed.Value = 3; });
-                        ApplySpeed(3);
+                        SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(3f); });
+                        ApplySpeed(3f);
                         return;
                     case 12:
-                        SetUi(() => { if (_numSpeed != null) _numSpeed.Value = 10; });
-                        ApplySpeed(10);
+                        SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(7f); });
+                        ApplySpeed(7f);
                         return;
                 }
             }
@@ -2198,6 +2349,7 @@ namespace ONITrainer
                             }
                             FeatureRuntime.NotifySaveChanged(gamePtr);
                             if (_featurePage != null) _featurePage.OnConnected(_bridge);
+                            RestoreSavedTogglesOnConnect(gamePtr);
                             if (TrainerSettings.OverlayEnabled)
                             {
                                 try
@@ -3156,23 +3308,35 @@ namespace ONITrainer
         }
 
         // ---------- Speed ----------
-        void ApplySpeed(int v)
+        void ApplySpeed(float v)
         {
-            if (!EnsureReady()) return;
+            float spd = Math.Max(0.5f, Math.Min(7f, v));
+            string fmt = UiStepSlider.FormatSpeed(spd);
+            if (!EnsureReady())
+            {
+                SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(_currentSpeed); });
+                string curFmt = UiStepSlider.FormatSpeed(_currentSpeed);
+                SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + curFmt + "x") : "当前：1x（退出自动恢复）");
+                return;
+            }
             RunBg("设置游戏倍速", () =>
             {
-                string resp = _bridge.Cmd("SPEED " + v, 1000, 4000);
+                string resp = _bridge.Cmd("SPEED " + fmt, 1000, 4000);
                 int res;
                 if (ParseDone(resp, out res))
                 {
-                    _currentSpeed = v;
-                    _speedApplied = (v != 1);
-                    SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + v + "x") : "当前：1x（退出自动恢复）");
-                    Log(v == 1 ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + v + "x");
-                    NotifyInGame(v == 1 ? "倍速已恢复 1x" : ("倍速 " + v + "x"));
+                    _currentSpeed = spd;
+                    _speedApplied = (Math.Abs(spd - 1f) > 0.01f);
+                    SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(spd); });
+                    SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + fmt + "x") : "当前：1x（退出自动恢复）");
+                    Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + fmt + "x");
+                    NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + fmt + "x"));
                 }
                 else
+                {
+                    SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(_currentSpeed); });
                     Log("[失败] 设置倍速：" + ErrReason(resp));
+                }
             });
         }
 
@@ -3221,8 +3385,14 @@ namespace ONITrainer
         // ---------- Stress / Morale / Morale Expectation ----------
         void ApplyStress()
         {
-            if (!EnsureReady()) return;
             int v = (int)_numStress.Value;
+            TrainerSettings.SetDupeStressCap(true, v);
+            if (!EnsureReady())
+            {
+                SetToggleBadge(_lblStressState, true, "已记住：≤ " + v + "%");
+                Log("[已保存] 压力上限已设为 ≤ " + v + "%，进档自动启用");
+                return;
+            }
             RunBg("设置压力上限", () =>
             {
                 EnsureAutoBackupOnce();
@@ -3241,7 +3411,13 @@ namespace ONITrainer
 
         void OffStress()
         {
-            if (!EnsureReady()) return;
+            TrainerSettings.SetDupeStressCap(false, (int)_numStress.Value);
+            if (!EnsureReady())
+            {
+                _stressActive = false;
+                SetToggleBadge(_lblStressState, false, "未开启");
+                return;
+            }
             RunBg("关闭压力上限", () =>
             {
                 string resp = _bridge.Cmd("STRESS -1", 1000, 4000);
@@ -3259,8 +3435,14 @@ namespace ONITrainer
 
         void ApplyMorale()
         {
-            if (!EnsureReady()) return;
             int v = (int)_numMorale.Value;
+            TrainerSettings.SetDupeMorale(true, v);
+            if (!EnsureReady())
+            {
+                SetToggleBadge(_lblMoraleState, true, "已记住：+" + v);
+                Log("[已保存] 士气加成已设为 +" + v + "，进档自动启用");
+                return;
+            }
             if (_bridge != null && _bridge.IsCoreClr)
             {
                 RunBg("设置士气加成", () =>
@@ -3311,7 +3493,13 @@ namespace ONITrainer
 
         void OffMorale()
         {
-            if (!EnsureReady()) return;
+            TrainerSettings.SetDupeMorale(false, (int)_numMorale.Value);
+            if (!EnsureReady())
+            {
+                _moraleActive = false;
+                SetToggleBadge(_lblMoraleState, false, "未开启");
+                return;
+            }
             if (_bridge != null && _bridge.IsCoreClr)
             {
                 RunBg("关闭士气加成", () =>
@@ -3350,8 +3538,14 @@ namespace ONITrainer
 
         void ApplyMoraleExp()
         {
-            if (!EnsureReady()) return;
             int v = (int)_numMoraleExp.Value;
+            TrainerSettings.SetDupeMoraleExp(true, v);
+            if (!EnsureReady())
+            {
+                SetToggleBadge(_lblMoraleExpState, true, "已记住：≤ " + v);
+                Log("[已保存] 士气需求上限已设为 ≤ " + v + "，进档自动启用");
+                return;
+            }
             RunBg("设置士气需求上限", () =>
             {
                 string resp = _bridge.Cmd("MORALEEXP " + v, 1000, 4000);
@@ -3369,7 +3563,13 @@ namespace ONITrainer
 
         void OffMoraleExp()
         {
-            if (!EnsureReady()) return;
+            TrainerSettings.SetDupeMoraleExp(false, (int)_numMoraleExp.Value);
+            if (!EnsureReady())
+            {
+                _moraleExpActive = false;
+                SetToggleBadge(_lblMoraleExpState, false, "未开启");
+                return;
+            }
             RunBg("关闭士气需求上限", () =>
             {
                 string resp = _bridge.Cmd("MORALEEXP -1", 1000, 4000);
@@ -3388,7 +3588,15 @@ namespace ONITrainer
         // ---------- Work Speed, Survival, PrintPod, Cell/Conduit Tools, Editors ----------
         void SetWorkSpeed(int bonus)
         {
-            if (!EnsureReady()) return;
+            TrainerSettings.SetDupeWorkSpeed(bonus);
+            if (!EnsureReady())
+            {
+                _workSpeedBonus = bonus;
+                _workSpeedActive = (bonus > 0);
+                SetToggleBadge(_lblWorkState, _workSpeedActive, _workSpeedActive ? ("已记住：+" + bonus) : "未开启");
+                Log(bonus > 0 ? "[已保存] 工作效率提速 +" + bonus + "，进档自动启用" : "[已保存] 工作效率提速已关闭");
+                return;
+            }
             RunBg("建造挖掘提速", () =>
             {
                 string err;
@@ -3414,12 +3622,11 @@ namespace ONITrainer
             {
                 if (_chkSurv[i] != null && _chkSurv[i].Checked) mask |= (1 << i);
             }
+            TrainerSettings.SetDupeSurvivalMask(mask);
             if (!EnsureReady())
             {
-                _suppressSurvivalCheck = true;
-                for (int i = 0; i < _chkSurv.Length; i++)
-                    if (_chkSurv[i] != null) _chkSurv[i].Checked = ((_survivalMask & (1 << i)) != 0);
-                _suppressSurvivalCheck = false;
+                _survivalMask = mask;
+                Log(mask == 0 ? "[已保存] 生存状态持续锁已关闭" : "[已保存] 生存状态持续锁已记住，进档自动启用");
                 return;
             }
             RunBg("设置生存状态锁", () =>
@@ -3455,15 +3662,12 @@ namespace ONITrainer
 
         void SetPrintPodLock(bool enabled)
         {
-            if (_chkPrintPod != null &&Equals(_chkPrintPod.Tag, "suppress")) return;
+            if (_chkPrintPod != null && Equals(_chkPrintPod.Tag, "suppress")) return;
+            TrainerSettings.SetPrintPodLock(enabled);
             if (!EnsureReady())
             {
-                if (_chkPrintPod != null)
-                {
-                    _chkPrintPod.Tag = "suppress";
-                    _chkPrintPod.Checked = _printPodLockActive;
-                    _chkPrintPod.Tag = null;
-                }
+                SetToggleBadge(_lblPrintPodState, enabled, enabled ? "已记住：持续就绪" : "未开启");
+                Log(enabled ? "[已保存] 打印舱无限刷选已记住，进档自动启用" : "[已保存] 打印舱无限刷选已关闭");
                 return;
             }
             RunBg("设置打印舱无限刷选", () =>

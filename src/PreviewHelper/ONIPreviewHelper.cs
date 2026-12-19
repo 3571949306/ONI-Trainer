@@ -183,9 +183,9 @@ namespace ONIPreviewHelper
         static ConstructorInfo s_cVec3F3;
         static List<FieldInfo> s_geyserMemoizerFields;
 
-        // 固定镜头偏移（FixedCameraPan）与喷泉实时状态（GeyserTooltip）反射
-        static PropertyInfo s_pCamTargetPos, s_pCamOrthoSize, s_pCamIsTargetPosSet;
-        static FieldInfo s_fCamFollowTarget, s_fCamFollowTargetPos, s_fVec3X, s_fVec3Y, s_fVec3Z;
+        // 喷泉实时状态（GeyserTooltip）与相机查询反射
+        static PropertyInfo s_pCamTargetPos, s_pCamOrthoSize, s_pCamAspect;
+        static FieldInfo s_fVec3X, s_fVec3Y, s_fVec3Z;
         static FieldInfo s_fCamBaseCamera;
         static PropertyInfo s_pClusterActiveWorldId;
         static MethodInfo s_mGeyserLifeTime, s_mGeyserLifeTimeD;
@@ -298,18 +298,9 @@ namespace ONIPreviewHelper
         static FieldInfo s_fGameClockInstance;
         static MethodInfo s_mGameClockGetCycle, s_mGameClockCyclePct;
 
-        // 固定镜头偏移运行态（桥接层每帧调用 TickCameraOffset 做幂等校准）
-        static bool s_camOffEnabled;
-        static float s_camOffDx, s_camOffDy;
-        static bool s_camAnchorValid;
-        static float s_camAnchorX, s_camAnchorY;
-        static int s_camAnchorWorld = -1;
-        static string s_camMode = "off";
-
         // 显示模式检测/无边框全屏切换（仅主线程 ExecMainThread 调用）
         static Type s_tScreen, s_tFullScreenMode;
         static PropertyInfo s_pScreenFullScreenMode, s_pScreenWidth, s_pScreenHeight;
-        static int s_camErrStreak;
 
         static string s_lastGenError;
         static Delegate s_progressCb;
@@ -3919,12 +3910,13 @@ namespace ONIPreviewHelper
                 if (s_tCamCtrl != null)
                 {
                     s_fCamCtrlInst = s_tCamCtrl.GetField("<Instance>k__BackingField", ALL);
-                    s_fCamFollowTarget = s_tCamCtrl.GetField("followTarget", ALL);
-                    s_fCamFollowTargetPos = s_tCamCtrl.GetField("followTargetPos", ALL);
                     s_fCamBaseCamera = s_tCamCtrl.GetField("baseCamera", ALL);
                     s_pCamTargetPos = s_tCamCtrl.GetProperty("targetPos", ALL);
                     s_pCamOrthoSize = s_tCamCtrl.GetProperty("targetOrthographicSize", ALL);
-                    s_pCamIsTargetPosSet = s_tCamCtrl.GetProperty("isTargetPosSet", ALL);
+                    if (s_fCamBaseCamera != null && s_fCamBaseCamera.FieldType != null)
+                    {
+                        s_pCamAspect = s_fCamBaseCamera.FieldType.GetProperty("aspect", ALL);
+                    }
                 }
                 s_tVec3 = s_asmCore.GetType("UnityEngine.Vector3", true);
                 if (s_tVec3 != null)
@@ -4832,7 +4824,7 @@ namespace ONIPreviewHelper
             return CmdFocusCell(string.Format(CultureInfo.InvariantCulture, "{0} {1}", wid, cell));
         }
 
-        // ==================== 固定镜头偏移（FixedCameraPan，主线程每帧幂等校准） ====================
+        // ==================== 共享相机与世界辅助 ====================
 
         static object CamInstance()
         {
@@ -4927,151 +4919,64 @@ namespace ONIPreviewHelper
             catch { return false; }
         }
 
-        // 锚点取镜头目标位置；切星球（activeWorldId 变化）时重新锚定，避免把镜头拉回旧星球
-        static string ApplyCamOffsetTick()
+        static float ReadCamAspect(object cam)
         {
-            if (!s_camOffEnabled) return null;
-            object cam = CamInstance();
-            if (cam == null || s_mCamSetTargetPos == null || s_cVec3F3 == null)
-            {
-                s_camOffEnabled = false;
-                s_camAnchorValid = false;
-                s_camMode = "off";
-                return "ERR no-camera";
-            }
-            int world = ReadActiveWorldId();
-            if (!s_camAnchorValid || (world >= 0 && s_camAnchorWorld >= 0 && world != s_camAnchorWorld))
-            {
-                float tx, ty;
-                if (ReadCamCenter(cam, out tx, out ty))
-                {
-                    s_camAnchorX = tx;
-                    s_camAnchorY = ty;
-                    s_camAnchorValid = true;
-                }
-                s_camAnchorWorld = world;
-            }
-            if (!s_camAnchorValid) return "ERR no-camera";
-
-            float px = s_camAnchorX + s_camOffDx;
-            float py = s_camAnchorY + s_camOffDy;
-            int cell;
-            if (!ResolveActiveCell(px, py, out cell))
-            {
-                // 过场动画/星球切换的过渡帧：静默跳过，等镜头目标位置稳定
-                s_camErrStreak++;
-                return null;
-            }
-            float zoom = ReadCamZoom(cam);
-            object target = s_cVec3F3.Invoke(new object[] { px, py, -100f });
-            // animate 传 false：避免每帧播放镜头音效（该参数只控制音效/过场分支，平滑仍由 NormalCamUpdate 负责）
-            s_mCamSetTargetPos.Invoke(cam, new object[] { target, zoom, false });
-            s_camErrStreak = 0;
-            s_camMode = "anchor";
-            return null;
-        }
-
-        // 由 bridge.cpp 的 game_update_hook 每帧调用（仅开启时）；连续失败自动关闭
-        public static void TickCameraOffset()
-        {
-            if (!s_camOffEnabled) return;
             try
             {
-                ApplyCamOffsetTick();
-            }
-            catch
-            {
-                s_camErrStreak += 3;
-            }
-            if (s_camErrStreak > 240)
-            {
-                s_camOffEnabled = false;
-                s_camAnchorValid = false;
-                s_camMode = "off";
-            }
-        }
-
-        // CAMOFFSET <dx> <dy> [1]：dx/dy 为格数；两个都接近 0 时关闭；第三参传 1 可强制开启（锁在当前位置）
-        static string CmdCamOffset(string arg)
-        {
-            string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (ps.Length < 2) return "ERR args";
-            float dx, dy;
-            if (!float.TryParse(ps[0], NumberStyles.Float, CultureInfo.InvariantCulture, out dx) ||
-                !float.TryParse(ps[1], NumberStyles.Float, CultureInfo.InvariantCulture, out dy))
-                return "ERR bad-num";
-            if (dx < -64f) dx = -64f;
-            else if (dx > 64f) dx = 64f;
-            if (dy < -64f) dy = -64f;
-            else if (dy > 64f) dy = 64f;
-            bool force = ps.Length >= 3 && ps[2] == "1";
-
-            object cam = CamInstance();
-            if (cam == null)
-            {
-                ResetCameraOffset();
-                return "ERR no-camera";
-            }
-
-            bool enable = force || Math.Abs(dx) > 0.0005f || Math.Abs(dy) > 0.0005f;
-            bool wasEnabled = s_camOffEnabled;
-            s_camOffDx = dx;
-            s_camOffDy = dy;
-            s_camErrStreak = 0;
-            s_camOffEnabled = enable;
-            s_camMode = enable ? "anchor" : "off";
-            if (!enable)
-            {
-                s_camAnchorValid = false;
-                s_camAnchorWorld = -1;
-                return "OK enabled:0|dx:0|dy:0|mode:off";
-            }
-
-            // 只在「关闭→开启」时重新锚定；已开启时调整偏移不重锚，避免锚点随上次偏移累积漂移
-            if (!wasEnabled || !s_camAnchorValid)
-            {
-                float ax, ay;
-                if (!ReadCamCenter(cam, out ax, out ay))
+                if (cam != null && s_fCamBaseCamera != null)
                 {
-                    ResetCameraOffset();
-                    return "ERR no-camera";
+                    object camComp = s_fCamBaseCamera.GetValue(cam);
+                    if (camComp != null)
+                    {
+                        PropertyInfo pAsp = s_pCamAspect ?? camComp.GetType().GetProperty("aspect", ALL);
+                        if (pAsp != null)
+                        {
+                            s_pCamAspect = pAsp;
+                            float asp = (float)pAsp.GetValue(camComp, null);
+                            if (asp >= 0.8f && asp <= 4.0f) return asp;
+                        }
+                    }
                 }
-                s_camAnchorX = ax;
-                s_camAnchorY = ay;
-                s_camAnchorValid = true;
-                s_camAnchorWorld = ReadActiveWorldId();
             }
-            string applyErr = ApplyCamOffsetTick();
-            if (applyErr != null)
+            catch { }
+            try
             {
-                ResetCameraOffset();
-                return applyErr;
+                InitScreenReflection();
+                if (s_pScreenWidth != null && s_pScreenHeight != null)
+                {
+                    int sw = (int)s_pScreenWidth.GetValue(null, null);
+                    int sh = (int)s_pScreenHeight.GetValue(null, null);
+                    if (sw > 0 && sh > 0)
+                    {
+                        float asp = (float)sw / (float)sh;
+                        if (asp >= 0.8f && asp <= 4.0f) return asp;
+                    }
+                }
             }
-            return string.Format(CultureInfo.InvariantCulture, "OK enabled:1|dx:{0:0.###}|dy:{1:0.###}|mode:{2}", dx, dy, s_camMode);
+            catch { }
+            return 16f / 9f;
         }
 
-        static string CmdCamStatus()
+        static float ReadCamOrthoSizeLive(object cam)
         {
-            object cam = CamInstance();
-            if (cam == null) return "ERR no-camera";
-            float tx, ty;
-            bool hasPos = ReadCamCenter(cam, out tx, out ty);
-            return string.Format(CultureInfo.InvariantCulture,
-                "OK enabled:{0}|dx:{1:0.###}|dy:{2:0.###}|mode:{3}|zoom:{4:0.###}|world:{5}|anchor:{6:0.##},{7:0.##}|pos:{8:0.##},{9:0.##}|errors:{10}",
-                s_camOffEnabled ? 1 : 0, s_camOffDx, s_camOffDy, s_camMode, ReadCamZoom(cam), ReadActiveWorldId(),
-                s_camAnchorX, s_camAnchorY, hasPos ? tx : 0f, hasPos ? ty : 0f, s_camErrStreak);
-        }
-
-        // 关闭偏移并恢复默认跟随（CLEANUP / 换档 / 断线时调用）
-        static void ResetCameraOffset()
-        {
-            s_camOffEnabled = false;
-            s_camOffDx = 0f;
-            s_camOffDy = 0f;
-            s_camAnchorValid = false;
-            s_camAnchorWorld = -1;
-            s_camErrStreak = 0;
-            s_camMode = "off";
+            try
+            {
+                if (cam != null && s_fCamBaseCamera != null)
+                {
+                    object camComp = s_fCamBaseCamera.GetValue(cam);
+                    if (camComp != null)
+                    {
+                        PropertyInfo pOs = camComp.GetType().GetProperty("orthographicSize", ALL);
+                        if (pOs != null)
+                        {
+                            float os = (float)pOs.GetValue(camComp, null);
+                            if (os >= 1f && os <= 200f) return os;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return ReadCamZoom(cam);
         }
 
         static float SampleMixingRatio()
@@ -5281,10 +5186,6 @@ namespace ONIPreviewHelper
                     return CmdFocusCell(arg);
                 if (string.Equals(verb, "FOCUSXY", StringComparison.OrdinalIgnoreCase))
                     return CmdFocusXY(arg);
-                if (string.Equals(verb, "CAMOFFSET", StringComparison.OrdinalIgnoreCase))
-                    return CmdCamOffset(arg);
-                if (string.Equals(verb, "CAMSTATUS", StringComparison.OrdinalIgnoreCase))
-                    return CmdCamStatus();
                 if (string.Equals(verb, "ACHIEVEMENTSTATE", StringComparison.OrdinalIgnoreCase))
                     return CmdAchievementState();
                 if (string.Equals(verb, "POPFX", StringComparison.OrdinalIgnoreCase))
@@ -5331,6 +5232,12 @@ namespace ONIPreviewHelper
                     return CmdAutoSnap(arg);
                 if (string.Equals(verb, "DISPLAYMODE", StringComparison.OrdinalIgnoreCase))
                     return CmdDisplayMode(arg);
+                if (string.Equals(verb, "TECHGRAPH", StringComparison.OrdinalIgnoreCase))
+                    return CmdTechGraph(arg);
+                if (string.Equals(verb, "RESEARCHPLAN_STEP", StringComparison.OrdinalIgnoreCase))
+                    return CmdResearchPlanStep(arg);
+                if (string.Equals(verb, "RESEARCHCANCEL", StringComparison.OrdinalIgnoreCase))
+                    return CmdResearchCancel();
                 if (string.Equals(verb, "CLEANUP", StringComparison.OrdinalIgnoreCase))
                 {
                     s_undoStack.Clear();
@@ -5341,7 +5248,6 @@ namespace ONIPreviewHelper
                     RestoreEfficientSupply();
                     s_noManualEnabled = false;
                     s_effSupplyEnabled = false;
-                    ResetCameraOffset();
                     return CmdWorkSpeed("0");
                 }
 
@@ -5353,6 +5259,425 @@ namespace ONIPreviewHelper
                 while (inner.InnerException != null) inner = inner.InnerException;
                 return "ERR exc:" + inner.Message;
             }
+        }
+
+        // ==================== 研究计划与互动科技树（TECHGRAPH / RESEARCHPLAN_STEP / RESEARCHCANCEL） ====================
+
+        static string SanitizeTsvField(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            StringBuilder sb = new StringBuilder(s.Length);
+            bool inTag = false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                if (ch == '<') { inTag = true; continue; }
+                if (ch == '>') { inTag = false; continue; }
+                if (inTag) continue;
+                if (ch == '\t' || ch == '\r' || ch == '\n') sb.Append(' ');
+                else if (ch == '|') sb.Append('/');
+                else sb.Append(ch);
+            }
+            return sb.ToString().Trim();
+        }
+
+        static string ReadMemberStr(object obj, string name)
+        {
+            if (obj == null) return "";
+            Type t = obj.GetType();
+            try
+            {
+                FieldInfo f = FindFieldChain(t, name);
+                if (f != null) { object v = f.GetValue(obj); return v != null ? v.ToString() : ""; }
+                PropertyInfo p = t.GetProperty(name, ALL);
+                if (p != null) { object v = p.GetValue(obj, null); return v != null ? v.ToString() : ""; }
+            }
+            catch { }
+            return "";
+        }
+
+        static float ReadMemberFloat(object obj, string name, float defVal)
+        {
+            if (obj == null) return defVal;
+            Type t = obj.GetType();
+            try
+            {
+                FieldInfo f = FindFieldChain(t, name);
+                if (f != null) return Convert.ToSingle(f.GetValue(obj), CultureInfo.InvariantCulture);
+                PropertyInfo p = t.GetProperty(name, ALL);
+                if (p != null) return Convert.ToSingle(p.GetValue(obj, null), CultureInfo.InvariantCulture);
+            }
+            catch { }
+            return defVal;
+        }
+
+        static object ReadMemberObj(object obj, string name)
+        {
+            if (obj == null) return null;
+            Type t = obj.GetType();
+            try
+            {
+                FieldInfo f = FindFieldChain(t, name);
+                if (f != null) return f.GetValue(obj);
+                PropertyInfo p = t.GetProperty(name, ALL);
+                if (p != null) return p.GetValue(obj, null);
+            }
+            catch { }
+            return null;
+        }
+
+        static string FormatDictKv(object dictObj)
+        {
+            IDictionary dict = dictObj as IDictionary;
+            if (dict == null || dict.Count == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            foreach (DictionaryEntry de in dict)
+            {
+                if (de.Key == null || de.Value == null) continue;
+                float val;
+                try { val = Convert.ToSingle(de.Value, CultureInfo.InvariantCulture); }
+                catch { continue; }
+                if (val <= 0f) continue;
+                if (sb.Length > 0) sb.Append(',');
+                sb.Append(de.Key.ToString().Replace(',', '_').Replace(':', '_')).Append(':')
+                  .Append(val.ToString("0.#", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        static string CmdTechGraph(string arg)
+        {
+            object db = s_mDbGet != null ? s_mDbGet.Invoke(null, null) : null;
+            if (db == null)
+            {
+                Type tDb = s_asmCs != null ? s_asmCs.GetType("Db", false) : null;
+                MethodInfo mGet = tDb != null ? tDb.GetMethod("Get", ALL, null, Type.EmptyTypes, null) : null;
+                if (mGet != null) db = mGet.Invoke(null, null);
+            }
+            if (db == null) return "ERR no-db";
+
+            Type tDlc = s_tDlcManager ?? (s_asmFp != null ? s_asmFp.GetType("DlcManager", false) : null)
+                        ?? (s_asmCs != null ? s_asmCs.GetType("DlcManager", false) : null);
+            bool isExp1 = false;
+            string activeDlcs = "";
+            MethodInfo mIsDlcValid = null;
+            if (tDlc != null)
+            {
+                try
+                {
+                    MethodInfo mExp1 = tDlc.GetMethod("IsExpansion1Active", ALL, null, Type.EmptyTypes, null);
+                    if (mExp1 != null) isExp1 = (bool)mExp1.Invoke(null, null);
+                }
+                catch { }
+                try
+                {
+                    MethodInfo mActive = tDlc.GetMethod("GetActiveDLCIds", ALL, null, Type.EmptyTypes, null);
+                    string[] dlcs = mActive != null ? (mActive.Invoke(null, null) as string[]) : null;
+                    if (dlcs != null && dlcs.Length > 0) activeDlcs = string.Join(",", dlcs);
+                }
+                catch { }
+                try
+                {
+                    mIsDlcValid = tDlc.GetMethod("IsDlcListValidForCurrentContent", ALL, null, new Type[] { typeof(string[]) }, null);
+                }
+                catch { }
+            }
+
+            Type tResearch = s_asmCs != null ? s_asmCs.GetType("Research", false) : null;
+            object research = null;
+            MethodInfo mGetOrAdd = null;
+            string activeId = "";
+            string targetId = "";
+            if (tResearch != null)
+            {
+                FieldInfo fInst = tResearch.GetField("Instance", ALL);
+                if (fInst != null) research = fInst.GetValue(null);
+                Type tTech = s_asmCs != null ? s_asmCs.GetType("Tech", false) : null;
+                if (tTech != null)
+                    mGetOrAdd = tResearch.GetMethod("GetOrAdd", ALL, null, new Type[] { tTech }, null);
+                if (research != null)
+                {
+                    try
+                    {
+                        MethodInfo mAct = tResearch.GetMethod("GetActiveResearch", ALL, null, Type.EmptyTypes, null);
+                        object actTi = mAct != null ? mAct.Invoke(research, null) : null;
+                        object actTech = ReadMemberObj(actTi, "tech");
+                        activeId = ReadMemberStr(actTech, "Id");
+                    }
+                    catch { }
+                    try
+                    {
+                        MethodInfo mTgt = tResearch.GetMethod("GetTargetResearch", ALL, null, Type.EmptyTypes, null);
+                        object tgtTi = mTgt != null ? mTgt.Invoke(research, null) : null;
+                        object tgtTech = ReadMemberObj(tgtTi, "tech");
+                        targetId = ReadMemberStr(tgtTech, "Id");
+                    }
+                    catch { }
+                }
+            }
+
+            StringBuilder sb = new StringBuilder(16384);
+            sb.Append("META\tdlc=").Append(isExp1 ? "exp1" : "base")
+              .Append("\tdlcs=").Append(SanitizeTsvField(activeDlcs))
+              .Append("\tactive=").Append(SanitizeTsvField(activeId))
+              .Append("\ttarget=").Append(SanitizeTsvField(targetId))
+              .Append('\n');
+
+            object titlesRes = ReadMemberObj(db, "TechTreeTitles");
+            IList titles = ReadMemberObj(titlesRes, "resources") as IList;
+            if (titles != null)
+            {
+                for (int i = 0; i < titles.Count; i++)
+                {
+                    object cat = titles[i];
+                    if (cat == null) continue;
+                    string cid = SanitizeTsvField(ReadMemberStr(cat, "Id"));
+                    if (string.IsNullOrEmpty(cid)) continue;
+                    string cname = SanitizeTsvField(ReadMemberStr(cat, "Name"));
+                    object node = ReadMemberObj(cat, "node");
+                    float nx = ReadMemberFloat(node, "nodeX", 0f);
+                    float ny = ReadMemberFloat(node, "nodeY", 0f);
+                    float nw = ReadMemberFloat(node, "width", 180f);
+                    float nh = ReadMemberFloat(node, "height", 200f);
+                    sb.Append("CAT\t").Append(cid).Append('\t').Append(cname).Append('\t')
+                      .Append(nx.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                      .Append(ny.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                      .Append(nw.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                      .Append(nh.ToString("0.#", CultureInfo.InvariantCulture)).Append('\n');
+                }
+            }
+
+            object techsRes = ReadMemberObj(db, "Techs");
+            IList techs = ReadMemberObj(techsRes, "resources") as IList;
+            if (techs == null || techs.Count == 0) return "ERR no-techs";
+
+            int count = 0;
+            for (int i = 0; i < techs.Count; i++)
+            {
+                object tech = techs[i];
+                if (tech == null) continue;
+                string tid = SanitizeTsvField(ReadMemberStr(tech, "Id"));
+                if (string.IsNullOrEmpty(tid)) continue;
+                string tname = SanitizeTsvField(ReadMemberStr(tech, "Name"));
+                string tcat = SanitizeTsvField(ReadMemberStr(tech, "category"));
+                int tier = (int)ReadMemberFloat(tech, "tier", 0f);
+                object node = ReadMemberObj(tech, "node");
+                float nx = ReadMemberFloat(node, "nodeX", 0f);
+                float ny = ReadMemberFloat(node, "nodeY", 0f);
+                float nw = ReadMemberFloat(node, "width", 172f);
+                float nh = ReadMemberFloat(node, "height", 86f);
+
+                bool complete = false;
+                string progStr = "";
+                if (research != null && mGetOrAdd != null)
+                {
+                    try
+                    {
+                        object ti = mGetOrAdd.Invoke(research, new object[] { tech });
+                        if (ti != null)
+                        {
+                            MethodInfo mComp = ti.GetType().GetMethod("IsComplete", ALL, null, Type.EmptyTypes, null);
+                            if (mComp != null) complete = (bool)mComp.Invoke(ti, null);
+                            else
+                            {
+                                object cv = ReadMemberObj(ti, "complete");
+                                if (cv is bool) complete = (bool)cv;
+                            }
+                            object inv = ReadMemberObj(ti, "progressInventory");
+                            if (inv != null) progStr = FormatDictKv(ReadMemberObj(inv, "PointsByTypeID"));
+                        }
+                    }
+                    catch { }
+                }
+
+                string reqCsv = "";
+                IList reqs = ReadMemberObj(tech, "requiredTech") as IList;
+                if (reqs != null && reqs.Count > 0)
+                {
+                    StringBuilder rsb = new StringBuilder();
+                    for (int r = 0; r < reqs.Count; r++)
+                    {
+                        string rid = SanitizeTsvField(ReadMemberStr(reqs[r], "Id"));
+                        if (string.IsNullOrEmpty(rid)) continue;
+                        if (rsb.Length > 0) rsb.Append(',');
+                        rsb.Append(rid);
+                    }
+                    reqCsv = rsb.ToString();
+                }
+
+                string costStr = FormatDictKv(ReadMemberObj(tech, "costsByResearchTypeID"));
+
+                string itemsPipe = "";
+                IList uItems = ReadMemberObj(tech, "unlockedItems") as IList;
+                if (uItems != null && uItems.Count > 0)
+                {
+                    StringBuilder isb = new StringBuilder();
+                    for (int u = 0; u < uItems.Count; u++)
+                    {
+                        object it = uItems[u];
+                        if (it == null) continue;
+                        if (mIsDlcValid != null)
+                        {
+                            try
+                            {
+                                string[] reqDlc = ReadMemberObj(it, "requiredDlcIds") as string[];
+                                if (reqDlc != null && reqDlc.Length > 0)
+                                {
+                                    bool okReq = (bool)mIsDlcValid.Invoke(null, new object[] { reqDlc });
+                                    if (!okReq) continue;
+                                }
+                                string[] fobDlc = ReadMemberObj(it, "forbiddenDlcIds") as string[];
+                                if (fobDlc != null && fobDlc.Length > 0)
+                                {
+                                    bool anyForb = (bool)mIsDlcValid.Invoke(null, new object[] { fobDlc });
+                                    if (anyForb) continue;
+                                }
+                            }
+                            catch { }
+                        }
+                        string iname = SanitizeTsvField(ReadMemberStr(it, "Name"));
+                        if (string.IsNullOrEmpty(iname)) iname = SanitizeTsvField(ReadMemberStr(it, "Id"));
+                        if (string.IsNullOrEmpty(iname)) continue;
+                        if (isb.Length > 0) isb.Append('|');
+                        isb.Append(iname);
+                    }
+                    itemsPipe = isb.ToString();
+                }
+
+                bool isAct = string.Equals(tid, activeId, StringComparison.OrdinalIgnoreCase);
+                bool isTgt = string.Equals(tid, targetId, StringComparison.OrdinalIgnoreCase);
+
+                sb.Append("TECH\t").Append(tid).Append('\t').Append(tname).Append('\t').Append(tcat).Append('\t')
+                  .Append(tier.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(nx.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(ny.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(nw.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(nh.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(complete ? "1" : "0").Append('\t')
+                  .Append(isAct ? "1" : "0").Append('\t')
+                  .Append(isTgt ? "1" : "0").Append('\t')
+                  .Append(reqCsv).Append('\t')
+                  .Append(costStr).Append('\t')
+                  .Append(progStr).Append('\t')
+                  .Append(itemsPipe).Append('\n');
+                count++;
+            }
+
+            string tsv = sb.ToString();
+            string outPath = (arg ?? "").Trim();
+            if (!string.IsNullOrEmpty(outPath))
+            {
+                string dir = Path.GetDirectoryName(outPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(outPath, tsv, new UTF8Encoding(false));
+                return "OK:" + count.ToString(CultureInfo.InvariantCulture);
+            }
+            return "OK\n" + tsv;
+        }
+
+        static string CmdResearchPlanStep(string arg)
+        {
+            string trimmed = (arg ?? "").Trim();
+            if (string.IsNullOrEmpty(trimmed)) return "OK NONE";
+            string[] parts = trimmed.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string csv = parts[0];
+            bool force = parts.Length >= 2 && parts[1] == "1";
+
+            Type tResearch = s_asmCs != null ? s_asmCs.GetType("Research", false) : null;
+            Type tTech = s_asmCs != null ? s_asmCs.GetType("Tech", false) : null;
+            if (tResearch == null || tTech == null) return "ERR no-research";
+            FieldInfo fInst = tResearch.GetField("Instance", ALL);
+            object research = fInst != null ? fInst.GetValue(null) : null;
+            if (research == null) return "ERR not-in-save";
+
+            MethodInfo mGetOrAdd = tResearch.GetMethod("GetOrAdd", ALL, null, new Type[] { tTech }, null);
+            MethodInfo mSetActive = tResearch.GetMethod("SetActiveResearch", ALL, null, new Type[] { tTech, typeof(bool) }, null);
+            if (mGetOrAdd == null || mSetActive == null) return "ERR no-methods";
+
+            if (!force)
+            {
+                try
+                {
+                    MethodInfo mAct = tResearch.GetMethod("GetActiveResearch", ALL, null, Type.EmptyTypes, null);
+                    object actTi = mAct != null ? mAct.Invoke(research, null) : null;
+                    if (actTi != null)
+                    {
+                        MethodInfo mComp = actTi.GetType().GetMethod("IsComplete", ALL, null, Type.EmptyTypes, null);
+                        bool done = mComp != null && (bool)mComp.Invoke(actTi, null);
+                        if (!done) return "OK BUSY:" + ReadMemberStr(ReadMemberObj(actTi, "tech"), "Id");
+                    }
+                    MethodInfo mTgt = tResearch.GetMethod("GetTargetResearch", ALL, null, Type.EmptyTypes, null);
+                    object tgtTi = mTgt != null ? mTgt.Invoke(research, null) : null;
+                    if (tgtTi != null)
+                    {
+                        MethodInfo mComp = tgtTi.GetType().GetMethod("IsComplete", ALL, null, Type.EmptyTypes, null);
+                        bool done = mComp != null && (bool)mComp.Invoke(tgtTi, null);
+                        if (!done) return "OK BUSY:" + ReadMemberStr(ReadMemberObj(tgtTi, "tech"), "Id");
+                    }
+                }
+                catch { }
+            }
+
+            object db = s_mDbGet != null ? s_mDbGet.Invoke(null, null) : null;
+            if (db == null)
+            {
+                Type tDb = s_asmCs.GetType("Db", false);
+                MethodInfo mGet = tDb != null ? tDb.GetMethod("Get", ALL, null, Type.EmptyTypes, null) : null;
+                if (mGet != null) db = mGet.Invoke(null, null);
+            }
+            IList techs = ReadMemberObj(ReadMemberObj(db, "Techs"), "resources") as IList;
+            if (techs == null) return "ERR no-techs";
+
+            Dictionary<string, object> byId = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < techs.Count; i++)
+            {
+                object tk = techs[i];
+                string id = ReadMemberStr(tk, "Id");
+                if (!string.IsNullOrEmpty(id) && !byId.ContainsKey(id)) byId[id] = tk;
+            }
+
+            string[] ids = csv.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            int matched = 0;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string id = ids[i].Trim();
+                object tk;
+                if (!byId.TryGetValue(id, out tk) || tk == null) continue;
+                matched++;
+                object ti = mGetOrAdd.Invoke(research, new object[] { tk });
+                bool comp = false;
+                if (ti != null)
+                {
+                    MethodInfo mComp = ti.GetType().GetMethod("IsComplete", ALL, null, Type.EmptyTypes, null);
+                    if (mComp != null) comp = (bool)mComp.Invoke(ti, null);
+                }
+                if (comp) continue;
+                mSetActive.Invoke(research, new object[] { tk, true });
+                return "OK SET:" + id;
+            }
+
+            return matched > 0 ? "OK ALLDONE" : "OK NONE";
+        }
+
+        static string CmdResearchCancel()
+        {
+            Type tResearch = s_asmCs != null ? s_asmCs.GetType("Research", false) : null;
+            Type tTech = s_asmCs != null ? s_asmCs.GetType("Tech", false) : null;
+            if (tResearch == null || tTech == null) return "ERR no-research";
+            FieldInfo fInst = tResearch.GetField("Instance", ALL);
+            object research = fInst != null ? fInst.GetValue(null) : null;
+            if (research == null) return "ERR not-in-save";
+            MethodInfo mCancel = tResearch.GetMethod("CancelResearch", ALL, null, new Type[] { tTech, typeof(bool) }, null);
+            if (mCancel == null) return "ERR no-cancel";
+            MethodInfo mAct = tResearch.GetMethod("GetActiveResearch", ALL, null, Type.EmptyTypes, null);
+            object actTi = mAct != null ? mAct.Invoke(research, null) : null;
+            object actTech = ReadMemberObj(actTi, "tech");
+            if (actTech != null)
+            {
+                mCancel.Invoke(research, new object[] { actTech, false });
+                return "OK cancelled";
+            }
+            return "OK idle";
         }
 
         static void InitScreenReflection()
@@ -7343,16 +7668,31 @@ namespace ONIPreviewHelper
             return -1;
         }
 
-        // GEYSERTRACK <instId> <radiusCells>：instId>0 跟踪指定喷泉；=0 取镜头中心 radius 格内最近喷泉
+        // GEYSERTRACK <instId> <radiusCells | SCREEN:frac>：instId>0 跟踪指定喷泉；=0 取屏幕中心比例范围(如 0.30)或 radius 格内最近喷泉
         static string CmdGeyserTrack(string arg)
         {
             string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             int instId = 0;
-            float radius = 3f;
+            bool screenMode = false;
+            float screenFrac = 0.30f;
+            float radius = 6f;
             if (ps.Length >= 1) int.TryParse(ps[0], out instId);
-            if (ps.Length >= 2) float.TryParse(ps[1], NumberStyles.Float, CultureInfo.InvariantCulture, out radius);
-            if (radius < 1f) radius = 1f;
-            if (radius > 60f) radius = 60f;
+            if (ps.Length >= 2)
+            {
+                if (ps[1].StartsWith("SCREEN:", StringComparison.OrdinalIgnoreCase))
+                {
+                    screenMode = true;
+                    float.TryParse(ps[1].Substring(7), NumberStyles.Float, CultureInfo.InvariantCulture, out screenFrac);
+                    if (screenFrac < 0.05f) screenFrac = 0.05f;
+                    if (screenFrac > 0.85f) screenFrac = 0.85f;
+                }
+                else
+                {
+                    float.TryParse(ps[1], NumberStyles.Float, CultureInfo.InvariantCulture, out radius);
+                    if (radius < 1f) radius = 1f;
+                    if (radius > 60f) radius = 60f;
+                }
+            }
 
             object cam = CamInstance();
             if (cam == null) return "ERR no-camera";
@@ -7363,18 +7703,19 @@ namespace ONIPreviewHelper
             int camWorld = ReadActiveWorldId();
             int width = 0;
             try { if (s_fGridW != null) width = (int)s_fGridW.GetValue(null); } catch { }
-            int camPX = 0, camPY = 0;
-            if (camOk && width > 0)
-            {
-                camPX = camCell % width;
-                camPY = camCell / width;
-            }
+
+            float orthoSize = ReadCamOrthoSizeLive(cam);
+            float aspect = ReadCamAspect(cam);
+            float screenH = Math.Max(4f, 2f * orthoSize);
+            float screenW = Math.Max(4f, screenH * aspect);
 
             object target = null;
             int targetWorld = -1;
             int targetCell = -1;
+            double bestMetric = double.MaxValue;
             double bestDist = double.MaxValue;
             float dist = -1f;
+            int pct = -1;
             bool near = false;
 
             if (instId > 0)
@@ -7388,19 +7729,25 @@ namespace ONIPreviewHelper
                         targetWorld = (int)s_mGetMyWorldId.Invoke(null, new object[] { target });
                 }
                 catch { targetWorld = -1; }
-                if (camOk && width > 0 && targetCell >= 0)
+                if (width > 0 && targetCell >= 0)
                 {
-                    double dx = (targetCell % width) - camPX;
-                    double dy = (targetCell / width) - camPY;
+                    double gx = (targetCell % width) + 0.5;
+                    double gy = (targetCell / width) + 1.5;
+                    double dx = gx - camX;
+                    double dy = gy - camY;
                     dist = (float)Math.Sqrt(dx * dx + dy * dy);
-                    near = dist <= radius;
+                    double nx = dx / screenW;
+                    double ny = dy / screenH;
+                    double vr = Math.Sqrt(nx * nx + ny * ny);
+                    pct = (int)Math.Round(vr * 100.0);
+                    near = screenMode ? (vr <= screenFrac) : (dist <= radius);
                 }
             }
             else
             {
                 List<object> all = CollectAllLiveGeysers();
                 if (all.Count == 0) return "ERR none";
-                if (width <= 0 || !camOk) return "ERR no-camera";
+                if (width <= 0) return "ERR no-camera";
                 for (int i = 0; i < all.Count; i++)
                 {
                     object g = all[i];
@@ -7415,16 +7762,39 @@ namespace ONIPreviewHelper
                     if (camWorld >= 0 && wid >= 0 && wid != camWorld) continue;
                     int gc = GeyserCellSafe(g);
                     if (gc < 0) continue;
-                    double dx = (gc % width) - camPX;
-                    double dy = (gc / width) - camPY;
+                    double gx = (gc % width) + 0.5;
+                    double gy = (gc / width) + 1.5;
+                    double dx = gx - camX;
+                    double dy = gy - camY;
                     double d = Math.Sqrt(dx * dx + dy * dy);
-                    if (d > radius) continue;
-                    if (d < bestDist)
+                    double nx = dx / screenW;
+                    double ny = dy / screenH;
+                    double vr = Math.Sqrt(nx * nx + ny * ny);
+
+                    if (screenMode)
                     {
-                        bestDist = d;
-                        target = g;
-                        targetWorld = wid;
-                        targetCell = gc;
+                        if (vr > screenFrac) continue;
+                        if (vr < bestMetric - 1e-6 || (Math.Abs(vr - bestMetric) <= 1e-6 && d < bestDist))
+                        {
+                            bestMetric = vr;
+                            bestDist = d;
+                            pct = (int)Math.Round(vr * 100.0);
+                            target = g;
+                            targetWorld = wid;
+                            targetCell = gc;
+                        }
+                    }
+                    else
+                    {
+                        if (d > radius) continue;
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            pct = (int)Math.Round(vr * 100.0);
+                            target = g;
+                            targetWorld = wid;
+                            targetCell = gc;
+                        }
                     }
                 }
                 if (target == null) return "ERR none";
@@ -7438,8 +7808,8 @@ namespace ONIPreviewHelper
             float remain = 0f;
             ComputeGeyserPhase(target, cfg, out phase, out remain);
             return string.Format(CultureInfo.InvariantCulture,
-                "OK inst:{0}|phase:{1}|remain:{2:0.#}|world:{3}|cell:{4}|camcell:{5}|dist:{6:0.##}|inrange:{7}",
-                instId, phase, remain, targetWorld, targetCell, camOk ? camCell : -1, dist, near ? 1 : 0);
+                "OK inst:{0}|phase:{1}|remain:{2:0.#}|world:{3}|cell:{4}|camcell:{5}|dist:{6:0.##}|pct:{7}|inrange:{8}",
+                instId, phase, remain, targetWorld, targetCell, camOk ? camCell : -1, dist, pct, near ? 1 : 0);
         }
 
         // ==================== M1-③：移民候选重抽 + 打印舱方案 ====================

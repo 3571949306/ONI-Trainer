@@ -450,11 +450,17 @@ namespace ONITrainer.Ui
                 if (m.Groups[2].Success) r += string.Format(" · Avg Stress {0} · Avg Morale {1}", m.Groups[2].Value.Trim(), m.Groups[3].Value.Trim());
                 return r;
             }
-            m = Regex.Match(s, @"^当前：(\d+)x（退出自动恢复）$");
+            m = Regex.Match(s, @"^当前：(\d+(?:\.\d+)?)x（退出自动恢复）$");
             if (m.Success) return string.Format("Now: {0}x (resets on exit)", m.Groups[1].Value);
 
             m = Regex.Match(s, @"^已开启：(.+)$");
             if (m.Success) return "On: " + Translate(m.Groups[1].Value);
+
+            m = Regex.Match(s, @"^已记住：(.+)$");
+            if (m.Success) return "Saved: " + Translate(m.Groups[1].Value);
+
+            m = Regex.Match(s, @"^拖动：(.+)$");
+            if (m.Success) return "Set: " + Translate(m.Groups[1].Value);
 
             m = Regex.Match(s, @"^可用 (\d+) / (\d+)$");
             if (m.Success) return string.Format("Ready {0} / {1}", m.Groups[1].Value, m.Groups[2].Value);
@@ -669,7 +675,7 @@ namespace ONITrainer.Ui
 
             // Tab 5: Utility Suite (FeaturePage)
             A("进入存档后自动探测可用辅助功能 · 无需安装 Mod · 不修改游戏文件", "Colony utility tools auto-enabled inside a save · No Mod · Game files untouched");
-            A("可用 0 / 12", "Ready 0 / 12");
+            A("可用 0 / 12", "Ready 0 / 10");
             A("游戏连接状态", "Game Connection Status");
             A("● 未连接（进入存档后自动探测）", "● Not connected (auto-detects inside save)");
             A("● 游戏已连接 · 存档就绪 · 辅助功能可用", "● Game connected · Save ready · Utility tools active");
@@ -679,7 +685,8 @@ namespace ONITrainer.Ui
             A("科研与元素", "Research & Elements");
             A("物流与补给", "Logistics & Supply");
             A("复制人与打印舱", "Dupes & Printing Pod");
-            A("镜头与覆盖层", "Camera & Overlays");
+            A("镜头与覆盖层", "Read-Only Overlays");
+            A("只读覆盖层", "Read-Only Overlays");
             A("研究队列", "Research Queue");
             A("科技入队、排序与自动推进", "Queue, reorder, and auto-advance research");
             A("禁止人力运送", "No Manual Delivery");
@@ -692,10 +699,6 @@ namespace ONITrainer.Ui
             A("预览并替换下一批复制人", "Preview & reroll care package candidates");
             A("打印舱方案", "Pod Templates");
             A("属性、特质与压力反应模板", "Attribute, trait & reaction templates for dupes");
-            A("收藏资源", "Favorite Elements");
-            A("元素选择器星标与快捷循环", "Star elements & quick-cycle spawn target");
-            A("固定镜头偏移", "Fixed Camera Offset");
-            A("锁定镜头并允许微调视野", "Lock camera & fine-tune view offset");
             A("增强信息卡", "Enhanced Info Card");
             A("鼠标格建筑与库存信息浮层", "Live cell material, buildings & storage overlay");
             A("气体覆盖层", "Gas Overlay");
@@ -712,8 +715,6 @@ namespace ONITrainer.Ui
             A("运行中", "Running");
             A("自动套用", "Auto-Apply");
             A("已收藏 0", "Favorites: 0");
-            A("偏移归零", "Reset Offset");
-            A("锁定镜头并整体平移视野（X/Y 各 ±20 格，0.5 步进）", "Lock & pan camera offset (X/Y ±20 tiles, step 0.5)");
             A("打开右侧「打开…」可配置建筑黑白名单并查看拦截记录", "Click Open... to set building whitelist/rules and view blocked jobs");
             A("打开右侧「打开…」可调整补货阈值、滞回防抖与排除建筑", "Click Open... to tune refill thresholds, hysteresis & excluded buildings");
             A("当前为手动套用模式（点右侧「打开…」管理方案）", "Manual mode (click Open... to manage templates)");
@@ -1081,7 +1082,8 @@ namespace ONITrainer.Ui
 
             A("喷泉周期提示 · 工坊功能", "Geyser Cycle Tooltip · Utility Suite");
             A("喷泉周期提示 · 5 Hz", "Geyser Cycle Tooltip · 5 Hz");
-            A("跟随镜头 6 格内喷泉（关后手动选）", "Follow nearest geyser in 6 tiles (off=manual)");
+            A("跟随屏幕中心 30% 范围喷泉（关后手动选）", "Follow geyser within 30% of screen center");
+            A("跟随镜头 6 格内喷泉（关后手动选）", "Follow geyser within 30% of screen center");
             A("等待喷泉数据…", "Waiting for geyser data...");
             A("等待中", "Waiting");
             A("位置：—", "Location: —");

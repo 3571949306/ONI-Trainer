@@ -33,14 +33,18 @@ namespace ONITrainerMod
             public readonly List<DupeTraitItem> Traits = new List<DupeTraitItem>();
         }
 
-        int _speedActive = 1;
-        string _customSpeedInput = "8";
+        float _speedActive = 1f;
         float _stressCapActive = -1f;
         float _moraleExpActive = -1f;
         int _moraleBoostActive = -1;
-        string _workSpeedInput = "20";
+        float _workSpeedActive;
+        string _workSpeedInput = "50";
         int _survivalMask;
         bool _printPodLock;
+
+        static readonly float[] ModSpeedStops = new float[] { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 6f, 7f };
+        static readonly float[] ModSpeedWeights = new float[] { 0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10.25f, 11.5f };
+        bool _speedDragging;
 
         readonly List<DupeSkillRow> _dupesSkill = new List<DupeSkillRow>();
         readonly List<DupeFullRow> _dupesFull = new List<DupeFullRow>();
@@ -71,22 +75,16 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
             ModUiTheme.EndCard();
 
-            ModUiTheme.BeginCard(ModL10n.T("游戏倍速（关闭或退出时自动恢复正常速度）", "Game Speed (Auto-restores 1x on Exit)"));
+            ModUiTheme.BeginCard(ModL10n.T("游戏倍速（0.5x–7x 滑动挡位，退出自动恢复）", "Game Speed (0.5x–7x Stepped Slider, Auto-restores 1x)"));
+            DrawModSpeedSlider();
             GUILayout.BeginHorizontal();
-            int[] presets = new int[] { 1, 2, 3, 5, 10, 20, 50, 100 };
-            for (int i = 0; i < presets.Length; i++)
+            for (int i = 0; i < ModSpeedStops.Length; i++)
             {
-                int spd = presets[i];
-                if (ModUiTheme.ToggleButton(spd + "×", _speedActive == spd, GUILayout.Width(48f)))
+                float spd = ModSpeedStops[i];
+                string lbl = spd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+                bool on = Math.Abs(_speedActive - spd) < 0.01f;
+                if (GUILayout.Button(lbl, on ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Height(22f)))
                     SetGameSpeed(spd);
-            }
-            GUILayout.FlexibleSpace();
-            _customSpeedInput = ModUiTheme.LabeledInput(ModL10n.T("自定义", "Custom"), _customSpeedInput, 48f, 44f);
-            if (GUILayout.Button(ModL10n.T("应用", "Apply"), ModUiTheme.ButtonStyle, GUILayout.Width(48f)))
-            {
-                int cs;
-                if (int.TryParse(_customSpeedInput, NumberStyles.Integer, CultureInfo.InvariantCulture, out cs) && cs >= 1 && cs <= 100)
-                    SetGameSpeed(cs);
             }
             GUILayout.EndHorizontal();
             ModUiTheme.EndCard();
@@ -106,9 +104,11 @@ namespace ONITrainerMod
             if (ModUiTheme.ToggleButton(ModL10n.T("打印舱无限立刻就绪", "Keep Pod Always Ready"), _printPodLock))
             {
                 _printPodLock = !_printPodLock;
+                ModStorage.SavedPrintPodLock = _printPodLock;
+                ModStorage.Save();
                 string p, e;
                 if (ExecOk("PRINTPODLOCK " + (_printPodLock ? "1" : "0"), out p, out e))
-                    Log(_printPodLock ? ModL10n.T("[完成] 打印舱持续锁定：开", "[Done] Always-ready Printing Pod: ON")
+                    Log(_printPodLock ? ModL10n.T("[完成] 打印舱持续锁定：开（已记住）", "[Done] Always-ready Printing Pod: ON (saved)")
                         : ModL10n.T("[完成] 打印舱持续锁定：关", "[Done] Always-ready Printing Pod: OFF"), true);
             }
             if (GUILayout.Button(ModL10n.T("全员状态一键补满", "Restore All Stats Now"), ModUiTheme.ButtonStyle)) DoHealAllNow();
@@ -169,20 +169,12 @@ namespace ONITrainerMod
             {
                 float wv;
                 if (float.TryParse(_workSpeedInput, NumberStyles.Float, CultureInfo.InvariantCulture, out wv))
-                {
-                    EnsureBackupOnce();
-                    string p, e;
-                    if (ExecOk("HELPERCMD WORKSPEED " + wv.ToString(CultureInfo.InvariantCulture), out p, out e))
-                        Log(ModL10n.T("[完成] 工作效率提升已开启：+", "[Done] Work speed boost: +") + wv, true);
-                    else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                }
+                    SetWorkSpeedMod(Math.Max(0f, Math.Min(500f, wv)));
             }
-            if (GUILayout.Button(ModL10n.T("恢复原速", "Reset (0)"), ModUiTheme.ButtonStyle, GUILayout.Width(84f)))
-            {
-                string p, e;
-                ExecOk("HELPERCMD WORKSPEED 0", out p, out e);
-                Log(ModL10n.T("[完成] 作业速度已恢复正常", "[Done] Work speed restored"), true);
-            }
+            if (ModUiTheme.ToggleButton("+50", Math.Abs(_workSpeedActive - 50f) < 0.1f, GUILayout.Width(44f))) SetWorkSpeedMod(50f);
+            if (ModUiTheme.ToggleButton("+200", Math.Abs(_workSpeedActive - 200f) < 0.1f, GUILayout.Width(50f))) SetWorkSpeedMod(200f);
+            if (GUILayout.Button(ModL10n.T("恢复原速", "Reset"), ModUiTheme.ButtonStyle, GUILayout.Width(68f)))
+                SetWorkSpeedMod(0f);
             GUILayout.EndHorizontal();
             ModUiTheme.EndCard();
 
@@ -409,19 +401,76 @@ namespace ONITrainerMod
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }
 
-        void SetGameSpeed(int spd)
+        void DrawModSpeedSlider()
         {
+            Rect r = GUILayoutUtility.GetRect(220f, 30f, GUILayout.ExpandWidth(true));
+            float left = r.x + 12f;
+            float right = r.xMax - 12f;
+            float cy = r.y + 13f;
+            float trackW = Math.Max(40f, right - left);
+
+            ModUiTheme.DrawSolidRect(new Rect(left, cy - 3f, trackW, 6f), ModUiTheme.Input);
+            int curIdx = 1;
+            float best = Math.Abs(ModSpeedStops[0] - _speedActive);
+            for (int i = 1; i < ModSpeedStops.Length; i++)
+            {
+                float d = Math.Abs(ModSpeedStops[i] - _speedActive);
+                if (d < best) { best = d; curIdx = i; }
+            }
+            float thumbX = left + trackW * (ModSpeedWeights[curIdx] / 11.5f);
+            ModUiTheme.DrawSolidRect(new Rect(left, cy - 3f, Math.Max(2f, thumbX - left), 6f), ModUiTheme.Acc);
+            for (int i = 0; i < ModSpeedStops.Length; i++)
+            {
+                float sx = left + trackW * (ModSpeedWeights[i] / 11.5f);
+                bool major = Math.Abs(ModSpeedStops[i] - 1f) < 0.01f || Math.Abs(ModSpeedStops[i] - 5f) < 0.01f;
+                float h = major ? 10f : 6f;
+                ModUiTheme.DrawSolidRect(new Rect(sx - 1f, cy - h * 0.5f, 2f, h), i <= curIdx ? ModUiTheme.CardDark : ModUiTheme.Sub);
+            }
+            ModUiTheme.DrawSolidRect(new Rect(thumbX - 6f, cy - 8f, 12f, 16f), ModUiTheme.AccHover);
+
+            Event ev = Event.current;
+            if (ev != null && (ev.type == EventType.MouseDown || (_speedDragging && ev.type == EventType.MouseDrag)) && ev.button == 0)
+            {
+                if (r.Contains(ev.mousePosition) || _speedDragging)
+                {
+                    _speedDragging = true;
+                    float frac = Math.Max(0f, Math.Min(1f, (ev.mousePosition.x - left) / trackW));
+                    float wTarget = frac * 11.5f;
+                    int hit = 0;
+                    float hd = Math.Abs(ModSpeedWeights[0] - wTarget);
+                    for (int i = 1; i < ModSpeedWeights.Length; i++)
+                    {
+                        float d = Math.Abs(ModSpeedWeights[i] - wTarget);
+                        if (d < hd) { hd = d; hit = i; }
+                    }
+                    if (Math.Abs(ModSpeedStops[hit] - _speedActive) > 0.01f)
+                        SetGameSpeed(ModSpeedStops[hit]);
+                    ev.Use();
+                }
+            }
+            else if (ev != null && _speedDragging && ev.type == EventType.MouseUp)
+            {
+                _speedDragging = false;
+                ev.Use();
+            }
+        }
+
+        void SetGameSpeed(float spd)
+        {
+            string fmt = spd.ToString("0.##", CultureInfo.InvariantCulture);
             string p, e;
-            if (ExecOk("SPEED " + spd.ToString(CultureInfo.InvariantCulture), out p, out e))
+            if (ExecOk("SPEED " + fmt, out p, out e))
             {
                 _speedActive = spd;
-                Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + spd + "×", true);
+                Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }
 
         void SetStressCap(float cap)
         {
+            ModStorage.SavedStressCap = cap;
+            ModStorage.Save();
             string p, e;
             if (ExecOk("STRESS " + cap.ToString(CultureInfo.InvariantCulture), out p, out e))
             {
@@ -435,6 +484,8 @@ namespace ONITrainerMod
 
         void SetMoraleAll(int bonus)
         {
+            ModStorage.SavedMoraleBoost = bonus;
+            ModStorage.Save();
             string p, e;
             if (ExecOk("HELPERCMD MORALEALL " + bonus.ToString(CultureInfo.InvariantCulture), out p, out e))
             {
@@ -448,6 +499,8 @@ namespace ONITrainerMod
 
         void SetMoraleExp(float cap)
         {
+            ModStorage.SavedMoraleExp = cap;
+            ModStorage.Save();
             string p, e;
             if (ExecOk("MORALEEXP " + cap.ToString(CultureInfo.InvariantCulture), out p, out e))
             {
@@ -455,6 +508,22 @@ namespace ONITrainerMod
                 Log(cap < 0f
                     ? ModL10n.T("[完成] 士气需求锁已解除", "[Done] Morale need cap cleared")
                     : ModL10n.T("[完成] 士气需求上限 ≤", "[Done] Morale need capped at <=") + cap, true);
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void SetWorkSpeedMod(float bonus)
+        {
+            ModStorage.SavedWorkSpeed = bonus;
+            ModStorage.Save();
+            EnsureBackupOnce();
+            string p, e;
+            if (ExecOk("HELPERCMD WORKSPEED " + bonus.ToString("0.#", CultureInfo.InvariantCulture), out p, out e))
+            {
+                _workSpeedActive = bonus;
+                Log(bonus > 0f
+                    ? ModL10n.T("[完成] 工作效率提升：+", "[Done] Work speed boost: +") + bonus.ToString("0.#", CultureInfo.InvariantCulture)
+                    : ModL10n.T("[完成] 作业速度已恢复正常", "[Done] Work speed restored"), true);
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }
@@ -494,6 +563,8 @@ namespace ONITrainerMod
 
         void SetSurvivalMask(int mask)
         {
+            ModStorage.SavedSurvivalMask = mask & 31;
+            ModStorage.Save();
             string p, e;
             if (ExecOk("SURVIVAL " + mask.ToString(CultureInfo.InvariantCulture), out p, out e))
             {

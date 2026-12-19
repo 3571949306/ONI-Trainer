@@ -34,20 +34,23 @@ namespace ONITrainerMod
             public bool IsStaged;
         }
 
-        int _workshopSubTab; // 0=工坊总览&浮窗&镜头 1=研究队列 2=物流&补给 3=打印舱方案&候选重抽
-        readonly List<ModTechRow> _techs = new List<ModTechRow>();
-        string _techFilter = "";
-        Vector2 _techScroll, _workshopScroll, _logiBldScroll, _podScroll, _profileScroll;
+        int _workshopSubTab; // 0=悬浮视窗 1=研究计划 2=物流&补给 3=打印舱方案&候选重抽
+        ModTechGraphData _techGraph;
+        float _ttZoom = 0.78f;
+        Vector2 _ttPan = new Vector2(18f, 18f);
+        bool _ttDragging;
+        bool _ttDragMoved;
+        Vector2 _ttDownPos, _ttLastPos;
+        string _ttDlcFilter = "auto"; // "auto" | "exp1" | "base"
+        string _ttNewPlanName = "新研发计划";
+        Vector2 _ttPillScroll;
+        Vector2 _workshopScroll, _logiBldScroll, _podScroll, _profileScroll;
 
         readonly List<ModLogisticsBldRow> _logisticsBuildings = new List<ModLogisticsBldRow>();
         string _logiFilter = "";
         string _noManualStatText = "";
         string _effSupplyStatText = "";
         string _effRefillStr = "30", _effLowStr = "15", _effHystStr = "10", _effBoostStr = "15";
-
-        bool _camOffActive;
-        float _camOffX, _camOffY;
-        string _camOffStatus = "";
 
         bool _podAvailable;
         float _podTime;
@@ -66,8 +69,8 @@ namespace ONITrainerMod
             GUILayout.BeginHorizontal();
             string[] subs = new string[]
             {
-                ModL10n.T("浮窗开关 · 收藏 · 镜头", "Overlays · Favorites · Camera"),
-                ModL10n.T("研究队列", "Research Queue"),
+                ModL10n.T("悬浮视窗", "Live Overlays"),
+                ModL10n.T("研究计划 · 科技树", "Research Planner"),
                 ModL10n.T("禁止手搬 · 高效补给", "No Manual · Efficient Supply"),
                 ModL10n.T("打印舱方案 · 候选重抽", "Printing Pod Presets & Reroll")
             };
@@ -103,110 +106,339 @@ namespace ONITrainerMod
             GUI.enabled = true;
             ModUiTheme.EndCard();
 
-            ModUiTheme.BeginCard(ModL10n.T("固定镜头偏移", "Fixed Camera Offset"));
-            GUI.enabled = _inSave;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("X 偏移:", "X Offset:"), ModUiTheme.SubLabelStyle, GUILayout.Width(58f));
-            _camOffX = GUILayout.HorizontalSlider(_camOffX, -20f, 20f, GUILayout.Width(160f));
-            GUILayout.Label(_camOffX.ToString("0.0", CultureInfo.InvariantCulture), ModUiTheme.LabelStyle, GUILayout.Width(38f));
-            GUILayout.Label(ModL10n.T("Y 偏移:", "Y Offset:"), ModUiTheme.SubLabelStyle, GUILayout.Width(58f));
-            _camOffY = GUILayout.HorizontalSlider(_camOffY, -20f, 20f, GUILayout.Width(160f));
-            GUILayout.Label(_camOffY.ToString("0.0", CultureInfo.InvariantCulture), ModUiTheme.LabelStyle, GUILayout.Width(38f));
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("应用镜头偏移", "Apply Offset"), ModUiTheme.AccButtonStyle))
-            {
-                string p, e;
-                string cmd = string.Format(CultureInfo.InvariantCulture, "CAMOFFSET {0:0.##} {1:0.##}", _camOffX, _camOffY);
-                if (ExecOk(cmd, out p, out e)) { _camOffActive = true; _camOffStatus = ModL10n.T("已生效", "Active"); Log(ModL10n.T("[完成] 镜头偏移已生效", "[Done] Camera offset applied"), true); }
-                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-            }
-            if (GUILayout.Button(ModL10n.T("复位归零 (0, 0)", "Reset (0, 0)"), ModUiTheme.ButtonStyle))
-            {
-                _camOffX = 0f; _camOffY = 0f;
-                string p, e;
-                ExecOk("CAMOFFSET 0 0", out p, out e);
-                _camOffActive = false;
-                _camOffStatus = ModL10n.T("已复位", "Reset");
-                Log(ModL10n.T("[完成] 镜头偏移已归零", "[Done] Camera offset reset"), true);
-            }
-            if (!string.IsNullOrEmpty(_camOffStatus))
-                GUILayout.Label(_camOffStatus, _camOffActive ? ModUiTheme.BadgeOkStyle : ModUiTheme.SubLabelStyle);
-            GUILayout.EndHorizontal();
-            GUI.enabled = true;
-            ModUiTheme.EndCard();
-
-            ModUiTheme.BeginCard(ModL10n.T("收藏元素快捷栏（与「物质与喷泉」星标同步）", "Favorite Elements Bar (Synced with World Tab)"));
-            GUILayout.BeginHorizontal();
-            int idx = 0;
-            foreach (string fav in ModStorage.FavoriteElements)
-            {
-                if (idx > 0 && idx % 6 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
-                bool sel = string.Equals(_selElemName, fav, StringComparison.OrdinalIgnoreCase);
-                if (ModUiTheme.ToggleButton("★ " + fav, sel))
-                {
-                    SelectElementByNameOrEnum(fav);
-                    _tabIndex = 2;
-                    _worldSubTab = 0;
-                }
-                idx++;
-            }
-            GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
-
             GUILayout.EndScrollView();
-        }
-
-        void SelectElementByNameOrEnum(string key)
-        {
-            EnsureElementsLoaded();
-            for (int i = 0; i < _elements.Count; i++)
-            {
-                if (string.Equals(_elements[i].Name, key, StringComparison.OrdinalIgnoreCase))
-                {
-                    _selElemHash = _elements[i].Hash;
-                    _selElemName = _elements[i].Name;
-                    _selElemState = _elements[i].State;
-                    return;
-                }
-            }
         }
 
         void DrawWorkshopResearchQueue()
         {
-            GUI.enabled = _inSave;
+            ModResearchPlan active = ModStorage.GetActiveResearchPlan();
+            ModUiTheme.BeginCard(ModL10n.T("研究计划与新存档自动启用", "Research Plans & Auto-Start on New Save"));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.F("读取科技树 ({0})", "Load Techs ({0})", _techs.Count), ModUiTheme.AccButtonStyle)) RefreshTechs();
-            if (GUILayout.Button(ModL10n.T("清空当前研究队列", "Clear Research Queue"), ModUiTheme.DangerButtonStyle))
+            bool autoOn = ModUiTheme.ToggleButton(
+                ModStorage.ResearchQueueAutoEnabled ? ModL10n.T("新档自动启用：开", "Auto-Start: ON") : ModL10n.T("新档自动启用：关", "Auto-Start: OFF"),
+                ModStorage.ResearchQueueAutoEnabled, GUILayout.Width(136f));
+            if (autoOn)
             {
-                string p, e;
-                if (ExecOk("RESETRESEARCH", out p, out e)) Log(ModL10n.T("[完成] 研究队列已重置", "[Done] Research queue cleared"), true);
-                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+                ModStorage.ResearchQueueAutoEnabled = !ModStorage.ResearchQueueAutoEnabled;
+                ModStorage.Save();
             }
-            GUILayout.FlexibleSpace();
-            _techFilter = ModUiTheme.LabeledInput(ModL10n.T("筛选科技", "Filter"), _techFilter, 56f, 160f);
-            GUILayout.EndHorizontal();
-
-            if (_inSave && _techs.Count == 0) RefreshTechs();
-            _techScroll = GUILayout.BeginScrollView(_techScroll, GUILayout.Height(400f));
-            string kw = (_techFilter ?? "").Trim();
-            for (int i = 0; i < _techs.Count; i++)
+            if (GUILayout.Button(ModL10n.T("打开互动科技树…", "Open Interactive Tech Tree..."), ModUiTheme.AccButtonStyle))
             {
-                ModTechRow t = _techs[i];
-                if (kw.Length > 0 && t.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(t.Id, ModUiTheme.BoldLabelStyle, GUILayout.Width(220f));
-                GUILayout.Label(string.IsNullOrEmpty(t.Reqs) ? ModL10n.T("前置：无", "Prereq: None") : (ModL10n.T("前置：", "Prereq: ") + t.Reqs), ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-                if (GUILayout.Button(ModL10n.T("加入队列", "Queue Tech"), ModUiTheme.ChipOnStyle, GUILayout.Width(96f)))
+                _showTechTree = true;
+                if (_inSave && _techGraph == null) RefreshTechGraph();
+            }
+            if (GUILayout.Button(ModL10n.T("立即应用到存档", "Apply Now"), ModUiTheme.ButtonStyle, GUILayout.Width(120f)))
+            {
+                if (_inSave && active != null && active.TechIds.Count > 0)
                 {
                     string p, e;
-                    if (ExecOk("QUEUETECHID " + t.Id, out p, out e)) Log(ModL10n.T("[完成] 已加入研究队列：", "[Done] Queued tech: ") + t.Id, true);
-                    else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+                    string csv = string.Join(",", active.TechIds.ToArray());
+                    if (ExecOk("HELPERCMD RESEARCHPLAN_STEP " + csv + " 1", out p, out e))
+                        Log(ModL10n.T("[研究计划] 已应用方案：", "[Research Plan] Applied: ") + active.Name + " (" + p + ")", true);
+                    else
+                        Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
                 }
-                GUILayout.EndHorizontal();
             }
-            GUILayout.EndScrollView();
-            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < ModStorage.ResearchPlans.Count; i++)
+            {
+                ModResearchPlan rp = ModStorage.ResearchPlans[i];
+                bool isSel = active != null && string.Equals(rp.Name, active.Name, StringComparison.OrdinalIgnoreCase);
+                if (ModUiTheme.ToggleButton((isSel ? "★ " : "") + rp.Name, isSel))
+                {
+                    ModStorage.ActiveResearchPlanName = rp.Name;
+                    ModStorage.Save();
+                    active = rp;
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            _ttNewPlanName = ModUiTheme.LabeledInput(ModL10n.T("新建方案", "New Plan"), _ttNewPlanName, 58f, 150f);
+            if (GUILayout.Button(ModL10n.T("创建", "Create"), ModUiTheme.ChipOnStyle, GUILayout.Width(54f)))
+            {
+                string nm = (_ttNewPlanName ?? "").Trim();
+                if (nm.Length > 0)
+                {
+                    ModResearchPlan np = new ModResearchPlan { Name = nm, DlcScope = "exp1" };
+                    ModStorage.ResearchPlans.Add(np);
+                    ModStorage.ActiveResearchPlanName = np.Name;
+                    ModStorage.Save();
+                    active = np;
+                }
+            }
+            if (GUILayout.Button(ModL10n.T("清空当前", "Clear Plan"), ModUiTheme.ButtonStyle, GUILayout.Width(74f)) && active != null)
+            {
+                active.TechIds.Clear();
+                ModStorage.Save();
+            }
+            if (GUILayout.Button(ModL10n.T("删除方案", "Delete"), ModUiTheme.DangerButtonStyle, GUILayout.Width(74f)) && active != null && ModStorage.ResearchPlans.Count > 1)
+            {
+                ModStorage.ResearchPlans.Remove(active);
+                ModStorage.ActiveResearchPlanName = ModStorage.ResearchPlans[0].Name;
+                ModStorage.Save();
+                active = ModStorage.GetActiveResearchPlan();
+            }
+            GUILayout.EndHorizontal();
+            ModUiTheme.EndCard();
+
+            ModUiTheme.BeginCard(ModL10n.F("当前计划顺序 ({0} 项)", "Planned Order ({0})", active != null ? active.TechIds.Count : 0));
+            if (active == null || active.TechIds.Count == 0)
+            {
+                GUILayout.Label(ModL10n.T("点击上方「打开互动科技树…」在可视化节点图上规划研究顺序。",
+                    "Click 'Open Interactive Tech Tree...' above to design your plan on the visual node graph."), ModUiTheme.SubLabelStyle);
+            }
+            else
+            {
+                _ttPillScroll = GUILayout.BeginScrollView(_ttPillScroll, GUILayout.Height(180f));
+                for (int i = 0; i < active.TechIds.Count; i++)
+                {
+                    string tid = active.TechIds[i];
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label((i + 1) + ". " + ModTechCatalog.TechName(tid, tid), ModUiTheme.BoldLabelStyle, GUILayout.ExpandWidth(true));
+                    if (GUILayout.Button("↑", ModUiTheme.ChipOffStyle, GUILayout.Width(28f)) && i > 0)
+                    {
+                        string tmp = active.TechIds[i - 1]; active.TechIds[i - 1] = tid; active.TechIds[i] = tmp; ModStorage.Save();
+                    }
+                    if (GUILayout.Button("↓", ModUiTheme.ChipOffStyle, GUILayout.Width(28f)) && i + 1 < active.TechIds.Count)
+                    {
+                        string tmp = active.TechIds[i + 1]; active.TechIds[i + 1] = tid; active.TechIds[i] = tmp; ModStorage.Save();
+                    }
+                    if (GUILayout.Button("×", ModUiTheme.DangerButtonStyle, GUILayout.Width(28f)))
+                    {
+                        active.TechIds.RemoveAt(i); ModStorage.Save(); break;
+                    }
+                    GUILayout.EndHorizontal();
+                }
+                GUILayout.EndScrollView();
+            }
+            ModUiTheme.EndCard();
+        }
+
+        void DrawTechTreeWindow(int id)
+        {
+            ModResearchPlan active = ModStorage.GetActiveResearchPlan();
+            if (_inSave && _techGraph == null) RefreshTechGraph();
+
+            // Compact top bar (no left search sidebar)
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < ModStorage.ResearchPlans.Count; i++)
+            {
+                ModResearchPlan rp = ModStorage.ResearchPlans[i];
+                bool isSel = active != null && string.Equals(rp.Name, active.Name, StringComparison.OrdinalIgnoreCase);
+                if (ModUiTheme.ToggleButton((isSel ? "★ " : "") + rp.Name, isSel))
+                {
+                    ModStorage.ActiveResearchPlanName = rp.Name;
+                    ModStorage.Save();
+                    active = rp;
+                }
+            }
+            GUILayout.FlexibleSpace();
+            if (ModUiTheme.ToggleButton(ModL10n.T("自动", "Auto"), _ttDlcFilter == "auto", GUILayout.Width(50f))) _ttDlcFilter = "auto";
+            if (ModUiTheme.ToggleButton(ModL10n.T("眼冒", "SO"), _ttDlcFilter == "exp1", GUILayout.Width(44f))) _ttDlcFilter = "exp1";
+            if (ModUiTheme.ToggleButton(ModL10n.T("本体", "Base"), _ttDlcFilter == "base", GUILayout.Width(48f))) _ttDlcFilter = "base";
+            if (GUILayout.Button(ModL10n.T("刷新", "Sync"), ModUiTheme.ButtonStyle, GUILayout.Width(52f)) && _inSave) RefreshTechGraph();
+            if (GUILayout.Button("−", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Max(0.38f, _ttZoom / 1.18f);
+            if (GUILayout.Button("+", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Min(1.6f, _ttZoom * 1.18f);
+            if (GUILayout.Button("×", ModUiTheme.DangerButtonStyle, GUILayout.Width(28f))) _showTechTree = false;
+            GUILayout.EndHorizontal();
+
+            Rect canvas = GUILayoutUtility.GetRect(900f, 470f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            ModUiTheme.DrawSolidRect(canvas, ModUiTheme.Hex(0x161A22));
+
+            if (_techGraph == null || _techGraph.Nodes.Count == 0)
+            {
+                GUI.Label(new Rect(canvas.x + 24f, canvas.y + 24f, canvas.width - 48f, 40f),
+                    ModL10n.T("请先进入存档并点击右上「刷新」加载实时科技树。", "Enter a colony save and click Sync to load the live tech tree."),
+                    ModUiTheme.SubLabelStyle);
+            }
+            else
+            {
+                bool flipY = false;
+                ModTechNodeRow food, power;
+                if (_techGraph.ById.TryGetValue("FarmingTech", out food) && _techGraph.ById.TryGetValue("PowerRegulation", out power))
+                    flipY = (food.Y > power.Y);
+
+                float minX = float.MaxValue, minY = float.MaxValue;
+                for (int i = 0; i < _techGraph.Nodes.Count; i++)
+                {
+                    float ny = flipY ? -_techGraph.Nodes[i].Y : _techGraph.Nodes[i].Y;
+                    if (_techGraph.Nodes[i].X < minX) minX = _techGraph.Nodes[i].X;
+                    if (ny < minY) minY = ny;
+                }
+
+                Dictionary<string, int> orderMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                if (active != null)
+                {
+                    for (int i = 0; i < active.TechIds.Count; i++)
+                        orderMap[active.TechIds[i]] = i + 1;
+                }
+
+                GUI.BeginGroup(canvas);
+                Rect localCanvas = new Rect(0f, 0f, canvas.width, canvas.height);
+                Event ev = Event.current;
+                Vector2 mPos = ev.mousePosition;
+
+                // Pan / Zoom handling
+                if (localCanvas.Contains(mPos) && ev.type == EventType.ScrollWheel)
+                {
+                    float f = ev.delta.y < 0f ? 1.15f : (1f / 1.15f);
+                    float nextZ = Math.Max(0.36f, Math.Min(1.65f, _ttZoom * f));
+                    Vector2 w = (mPos - _ttPan) / _ttZoom;
+                    _ttZoom = nextZ;
+                    _ttPan = mPos - w * _ttZoom;
+                    ev.Use();
+                }
+                else if (localCanvas.Contains(mPos) && ev.type == EventType.MouseDown && ev.button == 0)
+                {
+                    _ttDragging = true; _ttDragMoved = false; _ttDownPos = mPos; _ttLastPos = mPos;
+                }
+                else if (_ttDragging && ev.type == EventType.MouseDrag)
+                {
+                    if ((mPos - _ttDownPos).magnitude > 5f) _ttDragMoved = true;
+                    _ttPan += (mPos - _ttLastPos);
+                    _ttLastPos = mPos;
+                    ev.Use();
+                }
+
+                string hoverId = "";
+                ModTechNodeRow hoverRow = null;
+
+                // Connector lines
+                for (int i = 0; i < _techGraph.Nodes.Count; i++)
+                {
+                    ModTechNodeRow dst = _techGraph.Nodes[i];
+                    float dy = flipY ? -dst.Y : dst.Y;
+                    Rect dr = new Rect((dst.X - minX + 20f) * _ttZoom + _ttPan.x, (dy - minY + 20f) * _ttZoom + _ttPan.y,
+                        Math.Max(120f, dst.W) * _ttZoom, Math.Max(60f, dst.H) * _ttZoom);
+                    bool dIn = orderMap.ContainsKey(dst.Id);
+                    for (int k = 0; k < dst.RequiredIds.Count; k++)
+                    {
+                        ModTechNodeRow src;
+                        if (!_techGraph.ById.TryGetValue(dst.RequiredIds[k], out src)) continue;
+                        float sy = flipY ? -src.Y : src.Y;
+                        Rect sr = new Rect((src.X - minX + 20f) * _ttZoom + _ttPan.x, (sy - minY + 20f) * _ttZoom + _ttPan.y,
+                            Math.Max(120f, src.W) * _ttZoom, Math.Max(60f, src.H) * _ttZoom);
+                        Color lc = (dIn && orderMap.ContainsKey(src.Id)) ? ModUiTheme.Acc : new Color(0.35f, 0.40f, 0.49f, 0.9f);
+                        float x1 = sr.xMax, y1 = sr.y + sr.height * 0.5f;
+                        float x2 = dr.x, y2 = dr.y + dr.height * 0.5f;
+                        float mx = x1 + (x2 - x1) * 0.5f;
+                        ModUiTheme.DrawSolidRect(new Rect(Math.Min(x1, mx), y1 - 1f, Math.Abs(mx - x1), 2f), lc);
+                        ModUiTheme.DrawSolidRect(new Rect(mx - 1f, Math.Min(y1, y2), 2f, Math.Abs(y2 - y1) + 2f), lc);
+                        ModUiTheme.DrawSolidRect(new Rect(Math.Min(mx, x2), y2 - 1f, Math.Abs(x2 - mx), 2f), lc);
+                    }
+                }
+
+                // Node cards
+                for (int i = 0; i < _techGraph.Nodes.Count; i++)
+                {
+                    ModTechNodeRow n = _techGraph.Nodes[i];
+                    float ny = flipY ? -n.Y : n.Y;
+                    Rect nr = new Rect((n.X - minX + 20f) * _ttZoom + _ttPan.x, (ny - minY + 20f) * _ttZoom + _ttPan.y,
+                        Math.Max(120f, n.W) * _ttZoom, Math.Max(60f, n.H) * _ttZoom);
+                    if (nr.xMax < 0 || nr.x > localCanvas.width || nr.yMax < 0 || nr.y > localCanvas.height) continue;
+
+                    int ord;
+                    bool inPlan = orderMap.TryGetValue(n.Id, out ord);
+                    bool hov = nr.Contains(mPos);
+                    if (hov) { hoverId = n.Id; hoverRow = n; }
+
+                    Color head = n.Active ? ModUiTheme.Hex(0x8C6A1F) : (inPlan ? ModUiTheme.Hex(0x1B6B54) : (n.Complete ? ModUiTheme.Hex(0x274A3C) : ModUiTheme.Hex(0x6D3B5A)));
+                    Color bdr = n.Active ? ModUiTheme.Warn : ((hov || inPlan) ? ModUiTheme.Acc : ModUiTheme.Border);
+                    ModUiTheme.DrawSolidRect(new Rect(nr.x - 1f, nr.y - 1f, nr.width + 2f, nr.height + 2f), bdr);
+                    ModUiTheme.DrawSolidRect(nr, ModUiTheme.Hex(0x282D3A));
+                    ModUiTheme.DrawSolidRect(new Rect(nr.x, nr.y, nr.width, Math.Min(20f, nr.height * 0.34f)), head);
+                    string title = n.DisplayName();
+                    if (inPlan) title = "#" + ord + " " + title;
+                    else if (n.Complete) title = "✓ " + title;
+                    GUI.Label(new Rect(nr.x + 4f, nr.y + 1f, nr.width - 8f, 18f), title, ModUiTheme.BoldLabelStyle);
+                    if (nr.height >= 46f && n.UnlockedItems.Count > 0)
+                        GUI.Label(new Rect(nr.x + 4f, nr.y + 22f, nr.width - 8f, nr.height - 26f),
+                            string.Join(" · ", n.UnlockedItems.ToArray()), ModUiTheme.SubLabelStyle);
+                }
+
+                // Left-click toggle
+                if (_ttDragging && ev.type == EventType.MouseUp && ev.button == 0)
+                {
+                    bool moved = _ttDragMoved;
+                    _ttDragging = false;
+                    if (!moved && active != null && !string.IsNullOrEmpty(hoverId))
+                    {
+                        if (active.TechIds.Contains(hoverId)) active.TechIds.Remove(hoverId);
+                        else AddModTechWithPrereqs(active.TechIds, hoverId);
+                        ModStorage.Save();
+                        ev.Use();
+                    }
+                }
+
+                // Hover tooltip
+                if (hoverRow != null)
+                {
+                    float tw = 270f, th = 64f;
+                    float tx = Math.Min(localCanvas.width - tw - 8f, Math.Max(8f, mPos.x + 14f));
+                    float ty = Math.Min(localCanvas.height - th - 8f, Math.Max(8f, mPos.y + 16f));
+                    Rect tr = new Rect(tx, ty, tw, th);
+                    ModUiTheme.DrawSolidRect(new Rect(tr.x - 1f, tr.y - 1f, tr.width + 2f, tr.height + 2f), ModUiTheme.Acc);
+                    ModUiTheme.DrawSolidRect(tr, new Color(0.07f, 0.09f, 0.13f, 0.96f));
+                    GUI.Label(new Rect(tx + 8f, ty + 4f, tw - 16f, 18f), hoverRow.DisplayName() + " (" + hoverRow.Id + ")", ModUiTheme.BoldLabelStyle);
+                    GUI.Label(new Rect(tx + 8f, ty + 24f, tw - 16f, 34f),
+                        ModL10n.T("左键加入/移除 · 拖动平移 · 滚轮缩放", "Click to toggle · Drag pan · Wheel zoom"),
+                        ModUiTheme.SubLabelStyle);
+                }
+                GUI.EndGroup();
+            }
+
+            // Bottom ordered plan pill strip
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.F("当前计划 ({0})：", "Plan ({0}): ", active != null ? active.TechIds.Count : 0), ModUiTheme.SubLabelStyle, GUILayout.Width(86f));
+            if (active != null && active.TechIds.Count > 0)
+            {
+                int show = Math.Min(active.TechIds.Count, 8);
+                for (int i = 0; i < show; i++)
+                {
+                    string tid = active.TechIds[i];
+                    if (GUILayout.Button((i + 1) + "." + ModTechCatalog.TechName(tid, tid) + " ×", ModUiTheme.ChipOffStyle))
+                    {
+                        active.TechIds.RemoveAt(i); ModStorage.Save(); break;
+                    }
+                }
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
+        }
+
+        void AddModTechWithPrereqs(List<string> list, string techId)
+        {
+            if (list.Contains(techId)) return;
+            if (_techGraph != null)
+            {
+                ModTechNodeRow n;
+                if (_techGraph.ById.TryGetValue(techId, out n))
+                {
+                    for (int i = 0; i < n.RequiredIds.Count; i++)
+                    {
+                        ModTechNodeRow rn;
+                        if (_techGraph.ById.TryGetValue(n.RequiredIds[i], out rn) && rn.Complete) continue;
+                        AddModTechWithPrereqs(list, n.RequiredIds[i]);
+                    }
+                }
+            }
+            if (!list.Contains(techId)) list.Add(techId);
+        }
+
+        void RefreshTechGraph()
+        {
+            string p, e;
+            if (ExecOk("HELPERCMD TECHGRAPH", out p, out e) && !string.IsNullOrEmpty(p))
+            {
+                _techGraph = ModTechGraphData.Parse(p);
+                _ttPan = new Vector2(18f, 18f);
+                _ttZoom = 0.72f;
+            }
         }
 
         void DrawWorkshopLogistics()
@@ -431,20 +663,6 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
             ModUiTheme.EndCard();
             GUI.enabled = true;
-        }
-
-        void RefreshTechs()
-        {
-            _techs.Clear();
-            string p, e;
-            if (!ExecOk("TECHLIST", out p, out e)) return;
-            string[] lines = p.Replace("\r\n", "\n").Split('\n');
-            for (int i = 1; i < lines.Length; i++)
-            {
-                string[] c = lines[i].Split('\t');
-                if (c.Length >= 1 && !string.IsNullOrEmpty(c[0].Trim()))
-                    _techs.Add(new ModTechRow { Id = c[0].Trim(), Reqs = c.Length > 1 ? c[1].Trim() : "" });
-            }
         }
 
         void RefreshLogisticsBuildings()

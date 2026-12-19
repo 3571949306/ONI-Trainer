@@ -11,34 +11,26 @@ namespace ONITrainer.Features
     {
         const int BG = 0x111318, CARD = 0x1B1F28, INPUT = 0x252B36, ACC = 0x36D6A4, TXT = 0xF2F5F8, SUB = 0x99A3B2, BORDER = 0x343C4A, WARN = 0xF2C45B;
 
-        const int CAM_ROW = 26;          // 固定镜头行起始 Y（卡内坐标）
-
         readonly Func<Bridge> _getBridge;
         readonly Action<string> _log;
-        readonly Action _openFavorites;
         readonly Action<FeatureId> _openFeature;
         readonly Func<int> _getGamePid;
         readonly Dictionary<FeatureId, UiSwitch> _toggles = new Dictionary<FeatureId, UiSwitch>();
+        readonly ResearchQueueService _researchService;
         readonly GeyserTooltipService _geyserService;
-        readonly CameraPanController _cameraPan;
         readonly ImmigrantsService _immigrants;
         readonly LogisticsService _logistics;
         readonly ToolTip _tip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 300, ShowAlways = true };
 
         Panel _canvas;
         Label _lblCaps;
-        UiBadge _badgeFav;
         UiBadge _badgeReady;
+        UiBadge _badgeResearch;
         UiBadge _badgeDupeProfiles;
         UiBadge _badgeNoManual;
         UiBadge _badgeEffSupply;
         BridgeCapabilities _caps;
 
-        // 固定镜头偏移 UI
-        UiSwitch _swCamera;
-        TrackBar _trkCamX, _trkCamY;
-        Label _lblCamX, _lblCamY, _lblCamStatus;
-        UiBadge _badgeCam;
         bool _suppressFeatureEvents;
 
         GeyserTooltipForm _geyserForm;
@@ -52,6 +44,7 @@ namespace ONITrainer.Features
             FeatureId.AutomationOverlay
         };
 
+        public ResearchQueueService ResearchQueue { get { return _researchService; } }
         public ImmigrantsService Immigrants { get { return _immigrants; } }
         public LogisticsService Logistics { get { return _logistics; } }
 
@@ -59,15 +52,13 @@ namespace ONITrainer.Features
         {
             _getBridge = getBridge;
             _log = log;
-            _openFavorites = openFavorites;
             _openFeature = openFeature;
             _getGamePid = getGamePid;
+            _researchService = new ResearchQueueService(getBridge, log);
             _geyserService = new GeyserTooltipService(getBridge, log);
-            _cameraPan = new CameraPanController(getBridge, log);
             _immigrants = new ImmigrantsService(getBridge, log);
             _logistics = new LogisticsService(getBridge, log);
-            _cameraPan.Changed += OnCameraChanged;
-            FavoriteResources.Changed += OnFavoritesChanged;
+            ResearchPlanStore.Changed += OnResearchPlanChanged;
             FeatureRuntime.SaveChanged += OnSaveChanged;
             DupeProfileStore.Changed += OnDupeProfileStoreChanged;
             LogisticsStore.Changed += OnLogisticsStoreChanged;
@@ -104,7 +95,7 @@ namespace ONITrainer.Features
 
             _badgeReady = new UiBadge
             {
-                Text = "可用 0 / 12",
+                Text = "可用 0 / 10",
                 ForeColor = C(SUB),
                 BackColor = C(INPUT),
                 BorderColor = C(BORDER),
@@ -136,50 +127,48 @@ namespace ONITrainer.Features
             gCaps.Controls.Add(btnRefresh);
             canvas.Controls.Add(gCaps);
 
-            // ---------- 科研与元素 ----------
-            UiCard gResearch = Card("科研与元素", 16, 168, 800, 132);
+            // ---------- 科研与喷泉 ----------
+            UiCard gResearch = Card("科研与元素", 16, 168, 800, 96);
             AddRow(gResearch, 26, FeatureId.ResearchQueue);
             AddRow(gResearch, 58, FeatureId.GeyserTooltip);
-            AddFavRow(gResearch, 90);
             canvas.Controls.Add(gResearch);
 
             // ---------- 物流与补给 ----------
-            UiCard gLogistics = Card("物流与补给", 16, 310, 800, 100);
+            UiCard gLogistics = Card("物流与补给", 16, 276, 800, 100);
             AddRow(gLogistics, 26, FeatureId.NoManualDelivery);
             AddRow(gLogistics, 58, FeatureId.EfficientSupply);
             canvas.Controls.Add(gLogistics);
 
             // ---------- 复制人与打印舱 ----------
-            UiCard gDupe = Card("复制人与打印舱", 16, 420, 800, 100);
+            UiCard gDupe = Card("复制人与打印舱", 16, 388, 800, 100);
             AddRow(gDupe, 26, FeatureId.DupeProfiles);
             AddRow(gDupe, 58, FeatureId.ImmigrantsReroll);
             canvas.Controls.Add(gDupe);
 
-            // ---------- 镜头与覆盖层 ----------
-            UiCard gOverlay = Card("镜头与覆盖层", 16, 530, 800, 236);
-            AddCameraRow(gOverlay);
-            AddRow(gOverlay, 104, FeatureId.BetterInfoCards);
-            AddRow(gOverlay, 136, FeatureId.GasOverlay);
-            AddRow(gOverlay, 168, FeatureId.MapOverlay);
-            AddRow(gOverlay, 200, FeatureId.AutomationOverlay);
+            // ---------- 只读覆盖层 ----------
+            UiCard gOverlay = Card("只读覆盖层", 16, 500, 800, 164);
+            AddRow(gOverlay, 26, FeatureId.BetterInfoCards);
+            AddRow(gOverlay, 58, FeatureId.GasOverlay);
+            AddRow(gOverlay, 90, FeatureId.MapOverlay);
+            AddRow(gOverlay, 122, FeatureId.AutomationOverlay);
             canvas.Controls.Add(gOverlay);
 
             RefreshReadyBadge();
-            RefreshFavBadge();
-            RefreshCameraUi();
+            RefreshResearchBadge();
             ApplyFeatureStateToSwitches();
 
-            // 程序退出时释放相机轮询计时器（提示窗由 Owner 自动关闭）
+            // 程序退出时释放轮询计时器（提示窗由 Owner 自动关闭）
             Form owner = canvas.FindForm();
             if (owner != null)
             {
                 owner.FormClosing += delegate
                 {
+                    try { ResearchPlanStore.Changed -= OnResearchPlanChanged; } catch { }
                     try { DupeProfileStore.Changed -= OnDupeProfileStoreChanged; } catch { }
                     try { LogisticsStore.Changed -= OnLogisticsStoreChanged; } catch { }
                     try { StopGeyserTooltip(false); } catch { }
                     try { StopAllOverlays(false); } catch { }
-                    try { _cameraPan.Dispose(); } catch { }
+                    try { _researchService.Dispose(); } catch { }
                     try { _immigrants.Dispose(); } catch { }
                     try { _logistics.Dispose(); } catch { }
                     try { _tip.Dispose(); } catch { }
@@ -274,7 +263,12 @@ namespace ONITrainer.Features
                 Size = new Size(92, 24)
             };
             card.Controls.Add(badge);
-            if (id == FeatureId.DupeProfiles)
+            if (id == FeatureId.ResearchQueue)
+            {
+                _badgeResearch = badge;
+                RefreshResearchBadge();
+            }
+            else if (id == FeatureId.DupeProfiles)
             {
                 _badgeDupeProfiles = badge;
                 RefreshDupeProfilesBadge();
@@ -295,7 +289,7 @@ namespace ONITrainer.Features
                 RefreshOverlayBadges();
             }
 
-            if (def.Implemented && id != FeatureId.FavoriteResources)
+            if (def.Implemented)
             {
                 UiButton bOpen = Btn("打开…", 640, y, 144, 26, false);
                 bOpen.Click += (s, e) => OpenFeature(id);
@@ -303,265 +297,36 @@ namespace ONITrainer.Features
             }
         }
 
-        void AddFavRow(UiCard card, int y)
+        void OnResearchPlanChanged()
         {
-            FeatureDefinition def = FeatureRegistry.Get(FeatureId.FavoriteResources);
-            if (def == null) return;
-
-            UiSwitch sw = new UiSwitch
-            {
-                Location = new Point(16, y + 4),
-                Size = new Size(40, 20),
-                Checked = FeatureSettings.IsFeatureEnabled(def)
-            };
-            sw.CheckedChanged += (s, e) =>
-            {
-                if (_suppressFeatureEvents) return;
-                FeatureSettings.SetFeatureEnabled(def.Key, sw.Checked);
-                if (_log != null) _log("[工坊] 收藏资源" + (sw.Checked ? " 已开启" : " 已关闭"));
-            };
-            card.Controls.Add(sw);
-            _toggles[FeatureId.FavoriteResources] = sw;
-
-            card.Controls.Add(new Label
-            {
-                Text = def.Name,
-                ForeColor = C(TXT),
-                BackColor = Color.Transparent,
-                Font = new Font("Microsoft YaHei UI", 9.25F),
-                Location = new Point(66, y + 3),
-                Size = new Size(170, 22)
-            });
-            card.Controls.Add(Lbl(def.Description, 242, y + 3, 288, SUB));
-
-            _badgeFav = new UiBadge
-            {
-                Text = "已收藏 0",
-                ForeColor = C(SUB),
-                BackColor = C(INPUT),
-                BorderColor = C(BORDER),
-                Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Bold),
-                Location = new Point(534, y + 1),
-                Size = new Size(92, 24)
-            };
-            card.Controls.Add(_badgeFav);
-
-            UiButton bOpen = Btn("管理收藏…", 640, y, 144, 26, true);
-            bOpen.Click += (s, e) => { if (_openFavorites != null) _openFavorites(); };
-            card.Controls.Add(bOpen);
+            PostUi(RefreshResearchBadge);
         }
 
-        // ---------- 固定镜头偏移行（开关 + X/Y 滑块 + 归零 + 状态徽章） ----------
-
-        void AddCameraRow(UiCard card)
+        void RefreshResearchBadge()
         {
-            FeatureDefinition def = FeatureRegistry.Get(FeatureId.FixedCameraPan);
-            if (def == null) return;
-            int y = CAM_ROW;
-
-            _swCamera = new UiSwitch
-            {
-                Location = new Point(16, y + 4),
-                Size = new Size(40, 20),
-                Enabled = def.Implemented,
-                Checked = def.Implemented && FeatureSettings.IsFeatureEnabled(def)
-            };
-            _swCamera.CheckedChanged += OnCameraSwitchChanged;
-            card.Controls.Add(_swCamera);
-            _toggles[FeatureId.FixedCameraPan] = _swCamera;
-
-            card.Controls.Add(new Label
-            {
-                Text = def.Name,
-                ForeColor = C(TXT),
-                BackColor = Color.Transparent,
-                Font = new Font("Microsoft YaHei UI", 9.25F),
-                Location = new Point(66, y + 3),
-                Size = new Size(114, 22)
-            });
-            card.Controls.Add(Lbl("锁定镜头并整体平移视野（X/Y 各 ±20 格，0.5 步进）", 180, y + 3, 344, SUB));
-
-            _badgeCam = new UiBadge
-            {
-                Text = "未开启",
-                ForeColor = C(SUB),
-                BackColor = C(INPUT),
-                BorderColor = C(BORDER),
-                Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Bold),
-                Location = new Point(534, y + 1),
-                Size = new Size(150, 24)
-            };
-            card.Controls.Add(_badgeCam);
-
-            int sy = y + 32;
-            card.Controls.Add(Lbl("X", 66, sy + 2, 20, SUB));
-            _trkCamX = new TrackBar
-            {
-                Minimum = -40,
-                Maximum = 40,
-                TickStyle = TickStyle.None,
-                SmallChange = 1,
-                LargeChange = 4,
-                Location = new Point(86, sy - 6),
-                Size = new Size(206, 32),
-                Value = 0,
-                BackColor = C(INPUT)
-            };
-            _trkCamX.ValueChanged += OnCameraSliderChanged;
-            card.Controls.Add(_trkCamX);
-            _lblCamX = new Label
-            {
-                Text = "0.0",
-                ForeColor = C(SUB),
-                BackColor = Color.Transparent,
-                Location = new Point(296, sy + 2),
-                Size = new Size(44, 20)
-            };
-            card.Controls.Add(_lblCamX);
-
-            card.Controls.Add(Lbl("Y", 350, sy + 2, 20, SUB));
-            _trkCamY = new TrackBar
-            {
-                Minimum = -40,
-                Maximum = 40,
-                TickStyle = TickStyle.None,
-                SmallChange = 1,
-                LargeChange = 4,
-                Location = new Point(370, sy - 6),
-                Size = new Size(206, 32),
-                Value = 0,
-                BackColor = C(INPUT)
-            };
-            _trkCamY.ValueChanged += OnCameraSliderChanged;
-            card.Controls.Add(_trkCamY);
-            _lblCamY = new Label
-            {
-                Text = "0.0",
-                ForeColor = C(SUB),
-                BackColor = Color.Transparent,
-                Location = new Point(580, sy + 2),
-                Size = new Size(44, 20)
-            };
-            card.Controls.Add(_lblCamY);
-
-            UiButton bZero = Btn("偏移归零", 690, sy - 2, 94, 26, false);
-            bZero.Click += (s, e) => ZeroCameraOffset();
-            card.Controls.Add(bZero);
-
-            _lblCamStatus = new Label
-            {
-                Text = "未开启",
-                ForeColor = C(SUB),
-                BackColor = Color.Transparent,
-                Location = new Point(66, y + 60),
-                Size = new Size(718, 18),
-                AutoEllipsis = true
-            };
-            card.Controls.Add(_lblCamStatus);
-        }
-
-        void OnCameraSwitchChanged(object sender, EventArgs e)
-        {
-            if (_suppressFeatureEvents) return;
-            FeatureDefinition def = FeatureRegistry.Get(FeatureId.FixedCameraPan);
-            if (def == null) return;
-            bool on = _swCamera.Checked;
-            FeatureSettings.SetFeatureEnabled(def.Key, on);
-            if (on)
-            {
-                bool ok = _cameraPan.Enable();
-                if (!ok)
-                {
-                    SetFeatureSwitch(FeatureId.FixedCameraPan, false, true);
-                }
-                else if (_log != null)
-                {
-                    _log("[工坊] 固定镜头偏移 已开启（X " + Fmt(_cameraPan.OffsetX) + " / Y " + Fmt(_cameraPan.OffsetY) + "）");
-                }
-            }
-            else
-            {
-                _cameraPan.Disable(true);
-            }
-            RefreshCameraUi();
-        }
-
-        void OnCameraSliderChanged(object sender, EventArgs e)
-        {
-            if (_suppressFeatureEvents) return;
-            float dx = _trkCamX.Value * CameraPanController.OffsetStepCells;
-            float dy = _trkCamY.Value * CameraPanController.OffsetStepCells;
-            if (_lblCamX != null) _lblCamX.Text = Fmt(dx);
-            if (_lblCamY != null) _lblCamY.Text = Fmt(dy);
-            _cameraPan.SetOffset(dx, dy);
-            RefreshCameraUi();
-        }
-
-        void ZeroCameraOffset()
-        {
-            _suppressFeatureEvents = true;
-            try
-            {
-                if (_trkCamX != null) _trkCamX.Value = 0;
-                if (_trkCamY != null) _trkCamY.Value = 0;
-            }
-            catch { }
-            _suppressFeatureEvents = false;
-            if (_lblCamX != null) _lblCamX.Text = "0.0";
-            if (_lblCamY != null) _lblCamY.Text = "0.0";
-            _cameraPan.SetOffset(0f, 0f);
-            RefreshCameraUi();
-        }
-
-        void OnCameraChanged()
-        {
-            PostUi(RefreshCameraUi);
-        }
-
-        void RefreshCameraUi()
-        {
-            if (_badgeCam == null) return;
-            bool on = _cameraPan.Enabled;
-            bool unsupported = _cameraPan.Unsupported;
-            _badgeCam.Text = unsupported ? "本版本不支持" : _cameraPan.BadgeText;
-            _badgeCam.ForeColor = unsupported ? C(WARN) : (on ? C(ACC) : C(SUB));
-            _badgeCam.BackColor = on ? C(0x173B33) : C(INPUT);
-            _badgeCam.BorderColor = on ? C(0x2A6B59) : C(BORDER);
-            if (_lblCamStatus != null)
-            {
-                _lblCamStatus.Text = _cameraPan.StatusText;
-                _lblCamStatus.ForeColor = on ? C(ACC) : (unsupported ? C(WARN) : C(SUB));
-            }
-            if (_swCamera != null && _swCamera.Checked != on)
-            {
-                _suppressFeatureEvents = true;
-                try { _swCamera.Checked = on; } catch { }
-                _suppressFeatureEvents = false;
-                if (!on && _cameraPan.AutoStopped)
-                {
-                    FeatureDefinition def = FeatureRegistry.Get(FeatureId.FixedCameraPan);
-                    if (def != null) FeatureSettings.SetFeatureEnabled(def.Key, false);
-                    _cameraPan.ClearAutoStopped();
-                }
-            }
-            else if (_cameraPan.AutoStopped)
-            {
-                _cameraPan.ClearAutoStopped();
-            }
-        }
-
-        static string Fmt(float v)
-        {
-            if (v > 0.05f) return "+" + v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-            if (v < -0.05f) return v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-            return "0.0";
+            if (_badgeResearch == null) return;
+            FeatureDefinition def = FeatureRegistry.Get(FeatureId.ResearchQueue);
+            bool on = def != null && FeatureSettings.IsFeatureEnabled(def);
+            ResearchPlan p = ResearchPlanStore.GetDefaultPlan();
+            int n = p != null ? p.TechIds.Count : 0;
+            _badgeResearch.Text = on ? (n > 0 ? ("已开 · " + n + " 项") : "运行中") : "可用";
+            _badgeResearch.ForeColor = C(on ? ACC : SUB);
+            _badgeResearch.BackColor = C(on ? 0x173B33 : INPUT);
+            _badgeResearch.BorderColor = C(on ? 0x2A6B59 : BORDER);
+            if (p != null)
+                _tip.SetToolTip(_badgeResearch, "默认方案：" + p.Name + "（" + n + " 项科技，新档开启后自动推进）");
         }
 
         // ---------- 功能开关联动（启动/停止） ----------
 
         void OnFeatureToggled(FeatureId id, bool on)
         {
-            if (id == FeatureId.GeyserTooltip)
+            if (id == FeatureId.ResearchQueue)
+            {
+                _researchService.SetEnabled(on);
+                RefreshResearchBadge();
+            }
+            else if (id == FeatureId.GeyserTooltip)
             {
                 if (on) StartGeyserTooltip();
                 else StopGeyserTooltip(false);
@@ -826,8 +591,6 @@ namespace ONITrainer.Features
                 Form f;
                 return _overlayForms.TryGetValue(id, out f) && f != null && !f.IsDisposed && f.Visible;
             }
-            if (id == FeatureId.FixedCameraPan)
-                return _cameraPan.Enabled;
             FeatureDefinition def = FeatureRegistry.Get(id);
             return def != null && FeatureSettings.IsFeatureEnabled(def);
         }
@@ -947,35 +710,16 @@ namespace ONITrainer.Features
                 SetFeatureSwitch(FeatureId.GeyserTooltip, false, true);
             }
             _geyserService.Clear();
-            bool camOn = _cameraPan.Enabled;
-            _cameraPan.ResetForSaveChange(reason);
-            if (camOn) SetFeatureSwitch(FeatureId.FixedCameraPan, false, true);
-            ResetCameraSliders();
-            RefreshCameraUi();
+            _researchService.ResetForSaveChange();
             _immigrants.ResetForSaveChange(reason);
             _logistics.ResetForSaveChange(reason);
             int closedOverlays = StopAllOverlays(true);
+            RefreshResearchBadge();
             RefreshDupeProfilesBadge();
             RefreshLogisticsBadges();
             RefreshOverlayBadges();
             if (geyserOn && _log != null) _log("[工坊] 喷泉提示已关闭（" + reason + "，缓存失效）");
             if (closedOverlays > 0 && _log != null) _log("[工坊] 已关闭 " + closedOverlays + " 个只读覆盖层（" + reason + "）");
-            if (camOn && _log != null) _log("[工坊] 固定镜头偏移已清零（" + reason + "）");
-        }
-
-        // 换档后把滑块与数值标签复位到 0（不触发下发）
-        void ResetCameraSliders()
-        {
-            _suppressFeatureEvents = true;
-            try
-            {
-                if (_trkCamX != null) _trkCamX.Value = 0;
-                if (_trkCamY != null) _trkCamY.Value = 0;
-            }
-            catch { }
-            _suppressFeatureEvents = false;
-            if (_lblCamX != null) _lblCamX.Text = "0.0";
-            if (_lblCamY != null) _lblCamY.Text = "0.0";
         }
 
         void SetFeatureSwitch(FeatureId id, bool on, bool persist)
@@ -1019,27 +763,6 @@ namespace ONITrainer.Features
             catch { }
         }
 
-        void OnFavoritesChanged()
-        {
-            if (_canvas == null || _canvas.IsDisposed) return;
-            try
-            {
-                if (_canvas.InvokeRequired) _canvas.BeginInvoke((Action)RefreshFavBadge);
-                else RefreshFavBadge();
-            }
-            catch { }
-        }
-
-        void RefreshFavBadge()
-        {
-            if (_badgeFav == null) return;
-            int n = FavoriteResources.Count;
-            _badgeFav.Text = "已收藏 " + n;
-            _badgeFav.ForeColor = n > 0 ? C(ACC) : C(SUB);
-            _badgeFav.BackColor = n > 0 ? C(0x173B33) : C(INPUT);
-            _badgeFav.BorderColor = n > 0 ? C(0x2A6B59) : C(BORDER);
-        }
-
         void RefreshReadyBadge()
         {
             if (_badgeReady == null) return;
@@ -1057,19 +780,17 @@ namespace ONITrainer.Features
             PostUi(delegate
             {
                 ApplyFeatureStateToSwitches();
+                FeatureDefinition rq = FeatureRegistry.Get(FeatureId.ResearchQueue);
+                bool rqOn = rq != null && FeatureSettings.IsFeatureEnabled(rq);
+                _researchService.OnConnected(bridge, rqOn);
                 FeatureDefinition g = FeatureRegistry.Get(FeatureId.GeyserTooltip);
                 if (g != null && FeatureSettings.IsFeatureEnabled(g)) StartGeyserTooltip();
-                FeatureDefinition c = FeatureRegistry.Get(FeatureId.FixedCameraPan);
-                if (c != null && FeatureSettings.IsFeatureEnabled(c) && !_cameraPan.Enabled)
-                {
-                    _cameraPan.Enable();
-                    RefreshCameraUi();
-                }
                 foreach (FeatureId oid in OverlayFeatureIds)
                 {
                     FeatureDefinition od = FeatureRegistry.Get(oid);
                     if (od != null && FeatureSettings.IsFeatureEnabled(od)) StartOverlayFeature(oid);
                 }
+                RefreshResearchBadge();
                 RefreshDupeProfilesBadge();
                 RefreshLogisticsBadges();
                 RefreshOverlayBadges();

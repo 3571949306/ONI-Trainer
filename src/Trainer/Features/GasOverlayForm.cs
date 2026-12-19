@@ -47,6 +47,9 @@ namespace ONITrainer.Features
         readonly Dictionary<string, string> _filterOptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly List<string> _lastFilterLabels = new List<string>();
 
+        OverlayChipButton _btnHeaderAlpha, _btnHeaderClose;
+        double[] _alphaStops = { 1.0, 0.82, 0.68, 0.50 };
+        int _alphaIdx = 1;
         public event Action ClosedByUser;
 
         public GasOverlayForm(Bridge bridge, Action<string> log, Func<int> getGamePid = null)
@@ -56,15 +59,16 @@ namespace ONITrainer.Features
             _getGamePid = getGamePid;
 
             Text = "气体覆盖层 · 只读压力与温度（工坊功能）";
-            ClientSize = new Size(920, 620);
+            ClientSize = new Size(920, 648);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
             MinimizeBox = false;
             BackColor = C(BG);
             ForeColor = C(TXT);
             Font = _fontReg;
+            Opacity = 0.88;
 
             BuildUi();
             DpiHelper.ScaleLayout(this);
@@ -83,11 +87,47 @@ namespace ONITrainer.Features
 
         void BuildUi()
         {
+            // ---------- 自定义暗色半透明顶栏 ----------
+            Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(920, 28), BackColor = C(0x161A22), Cursor = Cursors.SizeAll };
+            Panel hdrLine = new Panel { Location = new Point(0, 27), Size = new Size(920, 1), BackColor = C(0x2C3442) };
+            Panel dot = new Panel { Location = new Point(12, 10), Size = new Size(8, 8), BackColor = C(ACC), Cursor = Cursors.SizeAll };
+            Label hdrTitle = new Label
+            {
+                Text = "气体覆盖层 · 压力与温度",
+                ForeColor = C(0xDCE4EE),
+                BackColor = Color.Transparent,
+                Font = _fontSmall,
+                Location = new Point(26, 4),
+                Size = new Size(520, 20),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Cursor = Cursors.SizeAll
+            };
+            _btnHeaderAlpha = new OverlayChipButton { Text = "透88%", Location = new Point(826, 4), Size = new Size(52, 20), Font = _fontSmall };
+            _btnHeaderAlpha.Click += (s, e) =>
+            {
+                _alphaIdx = (_alphaIdx + 1) % _alphaStops.Length;
+                double op = _alphaStops[_alphaIdx];
+                Opacity = op;
+                _btnHeaderAlpha.Text = "透" + ((int)Math.Round(op * 100)).ToString(CultureInfo.InvariantCulture) + "%";
+                if (_chkAlpha != null) _chkAlpha.Checked = (op < 0.99);
+            };
+            _btnHeaderClose = new OverlayChipButton { Text = "×", Location = new Point(884, 4), Size = new Size(26, 20), Font = _fontBold };
+            _btnHeaderClose.Click += (s, e) => Close();
+            hdr.Controls.Add(dot);
+            hdr.Controls.Add(hdrTitle);
+            hdr.Controls.Add(_btnHeaderAlpha);
+            hdr.Controls.Add(_btnHeaderClose);
+            hdr.Controls.Add(hdrLine);
+            OverlayWin32.AttachWindowDrag(this, hdr);
+            OverlayWin32.AttachWindowDrag(this, hdrTitle);
+            OverlayWin32.AttachWindowDrag(this, dot);
+            Controls.Add(hdr);
+
             // ---------- 顶部工具栏 ----------
             UiCard gTop = new UiCard
             {
                 Text = "",
-                Location = new Point(16, 10),
+                Location = new Point(16, 38),
                 Size = new Size(888, 90),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
@@ -161,8 +201,13 @@ namespace ONITrainer.Features
             };
             gTop.Controls.Add(_chkTopMost);
 
-            _chkAlpha = new UiCheck { Text = "半透明显示", ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(440, 51), Size = new Size(116, 22) };
-            _chkAlpha.CheckedChanged += (s, e) => Opacity = _chkAlpha.Checked ? 0.68 : 1.0;
+            _chkAlpha = new UiCheck { Text = "半透明显示", Checked = true, ForeColor = C(TXT), BackColor = C(CARD), Font = _fontReg, Location = new Point(440, 51), Size = new Size(116, 22) };
+            _chkAlpha.CheckedChanged += (s, e) =>
+            {
+                double op = _chkAlpha.Checked ? _alphaStops[_alphaIdx == 0 ? 2 : _alphaIdx] : 1.0;
+                Opacity = op;
+                if (_btnHeaderAlpha != null) _btnHeaderAlpha.Text = "透" + ((int)Math.Round(op * 100)).ToString(CultureInfo.InvariantCulture) + "%";
+            };
             gTop.Controls.Add(_chkAlpha);
 
             _chkClickThrough = new UiCheck { Text = "点击穿透", ForeColor = C(SUB), BackColor = C(CARD), Font = _fontReg, Location = new Point(564, 51), Size = new Size(104, 22) };
@@ -187,7 +232,7 @@ namespace ONITrainer.Features
             UiCard gLeft = new UiCard
             {
                 Text = "降采样实时气体分布（滚轮缩放 · 拖动平移 · 双击定位游戏镜头）",
-                Location = new Point(16, 108),
+                Location = new Point(16, 136),
                 Size = new Size(608, 474),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
@@ -210,7 +255,7 @@ namespace ONITrainer.Features
             UiCard gRight = new UiCard
             {
                 Text = "当前星球气体 / 液体总量排行",
-                Location = new Point(634, 108),
+                Location = new Point(634, 136),
                 Size = new Size(270, 474),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
@@ -248,13 +293,20 @@ namespace ONITrainer.Features
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
-                Location = new Point(16, 590),
+                Location = new Point(16, 618),
                 Size = new Size(888, 20),
                 AutoEllipsis = true
             };
             Controls.Add(_lblHint);
             FormClosing += OnFormClosing;
             UpdateLegend();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (Pen p = new Pen(C(BORDER), 1f))
+                e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         }
 
         void UpdateLegend()

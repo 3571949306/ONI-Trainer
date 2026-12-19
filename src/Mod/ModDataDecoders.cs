@@ -1002,4 +1002,164 @@ namespace ONITrainerMod
             }
         }
     }
+
+    public sealed class ModTechNodeRow
+    {
+        public string Id = "";
+        public string Name = "";
+        public string Category = "";
+        public int Tier;
+        public float X, Y, W = 172f, H = 84f;
+        public bool Complete;
+        public bool Active;
+        public bool Target;
+        public readonly List<string> RequiredIds = new List<string>();
+        public readonly List<string> UnlockedItems = new List<string>();
+        public readonly Dictionary<string, float> Costs = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+
+        public string DisplayName()
+        {
+            return ModTechCatalog.TechName(Id, Name);
+        }
+    }
+
+    public sealed class ModTechGraphData
+    {
+        public string DlcMode = "exp1";
+        public string ActiveTechId = "";
+        public string TargetTechId = "";
+        public readonly List<ModTechNodeRow> Nodes = new List<ModTechNodeRow>();
+        public readonly Dictionary<string, ModTechNodeRow> ById = new Dictionary<string, ModTechNodeRow>(StringComparer.OrdinalIgnoreCase);
+
+        public static ModTechGraphData Parse(string raw)
+        {
+            ModTechGraphData g = new ModTechGraphData();
+            if (string.IsNullOrEmpty(raw)) return g;
+            string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string[] cols = lines[i].Split('\t');
+                if (cols.Length == 0) continue;
+                if (cols[0] == "META")
+                {
+                    for (int k = 1; k < cols.Length; k++)
+                    {
+                        int eq = cols[k].IndexOf('=');
+                        if (eq <= 0) continue;
+                        string mk = cols[k].Substring(0, eq).Trim();
+                        string mv = cols[k].Substring(eq + 1).Trim();
+                        if (string.Equals(mk, "dlc", StringComparison.OrdinalIgnoreCase)) g.DlcMode = string.Equals(mv, "base", StringComparison.OrdinalIgnoreCase) ? "base" : "exp1";
+                        else if (string.Equals(mk, "active", StringComparison.OrdinalIgnoreCase)) g.ActiveTechId = mv;
+                        else if (string.Equals(mk, "target", StringComparison.OrdinalIgnoreCase)) g.TargetTechId = mv;
+                    }
+                }
+                else if (cols[0] == "TECH" && cols.Length >= 15)
+                {
+                    ModTechNodeRow n = new ModTechNodeRow
+                    {
+                        Id = cols[1],
+                        Name = cols[2],
+                        Category = cols[3],
+                        X = PF(cols[5], 0f),
+                        Y = PF(cols[6], 0f),
+                        W = PF(cols[7], 172f),
+                        H = PF(cols[8], 84f),
+                        Complete = cols[9] == "1",
+                        Active = cols[10] == "1",
+                        Target = cols[11] == "1"
+                    };
+                    int.TryParse(cols[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out n.Tier);
+                    if (!string.IsNullOrEmpty(cols[12]))
+                    {
+                        string[] reqs = cols[12].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int r = 0; r < reqs.Length; r++) n.RequiredIds.Add(reqs[r].Trim());
+                    }
+                    if (!string.IsNullOrEmpty(cols[13]))
+                    {
+                        string[] cs = cols[13].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int r = 0; r < cs.Length; r++)
+                        {
+                            int c = cs[r].IndexOf(':');
+                            if (c > 0) n.Costs[cs[r].Substring(0, c).Trim()] = PF(cs[r].Substring(c + 1), 0f);
+                        }
+                    }
+                    if (cols.Length >= 16 && !string.IsNullOrEmpty(cols[15]))
+                    {
+                        string[] its = cols[15].Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int r = 0; r < its.Length; r++) n.UnlockedItems.Add(its[r].Trim());
+                    }
+                    if (!string.IsNullOrEmpty(n.Id) && !g.ById.ContainsKey(n.Id))
+                    {
+                        g.Nodes.Add(n);
+                        g.ById[n.Id] = n;
+                    }
+                }
+            }
+            return g;
+        }
+
+        static float PF(string s, float defVal)
+        {
+            float v;
+            return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v : defVal;
+        }
+    }
+
+    public static class ModTechCatalog
+    {
+        static readonly Dictionary<string, string[]> Cats = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, string[]> Techs = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+        static ModTechCatalog()
+        {
+            C("_Food", "食物", "Food"); C("_Power", "电力", "Power");
+            C("_SolidMaterial", "固体材料", "Solid Material"); C("_Solids", "固体材料", "Solid Material");
+            C("_Radiation", "辐射", "Radiation"); C("_Gases", "气体", "Gases");
+            C("_Liquids", "液体", "Liquids"); C("_Automation", "自动化", "Automation");
+            C("_Decor", "装饰", "Decor"); C("_Medicine", "医疗", "Medicine");
+            C("_Rocketry", "火箭", "Rocketry"); C("_ColonyDevelopment", "殖民地", "Colony");
+            T("FarmingTech", "基础耕种", "Basic Farming"); T("FineDining", "食物制备", "Meal Prep");
+            T("Agriculture", "农业", "Agriculture"); T("Ranching", "养殖", "Ranching");
+            T("FoodRepurposing", "食物再利用", "Food Repurposing"); T("AnimalControl", "动物控制", "Animal Control");
+            T("FinerDining", "美食制备", "Gourmet Prep"); T("AnimalComfort", "生物舒适", "Critter Comfort");
+            T("DairyOperation", "成乳供应", "Brackene Flow"); T("Bioengineering", "生物工程", "Bioengineering");
+            T("PowerRegulation", "电力调节", "Power Regulation"); T("Combustion", "内燃机", "Internal Combustion");
+            T("ImprovedCombustion", "化石燃料", "Fossil Fuels"); T("Acoustics", "扩音器", "Sound Amps");
+            T("AdvancedPowerRegulation", "高级电力调节", "Adv Power Reg"); T("Plastics", "塑料制造", "Plastics");
+            T("PrettyGoodConductors", "低阻导体", "Conductors"); T("ValveMiniaturization", "泵小型化", "Mini Pumps");
+            T("SpacePower", "太空电力", "Space Power"); T("RenewableEnergy", "可再生能源", "Renewable");
+            T("BasicRefinement", "基础精炼", "Refinement"); T("SmartStorage", "智能存储", "Smart Storage");
+            T("RefinedObjects", "精致翻修", "Renovations"); T("SolidTransport", "固体运输", "Solid Transport");
+            T("Smelting", "熔炼", "Smelting"); T("SolidManagement", "固体控制", "Solid Control");
+            T("HighTempForging", "超热锻造", "Superheated Forge"); T("NuclearResearch", "辐射研究", "Radiation Res");
+            T("AdvancedNuclearResearch", "进阶辐射研究", "Adv Radiation"); T("AdvancedResearch", "高级研究", "Adv Research");
+            T("Jobs", "就业", "Employment"); T("SpaceProgram", "太空计划", "Space Program");
+            T("GasPiping", "气体管道", "Ventilation"); T("ImprovedGasPiping", "改良气管道", "Adv Ventilation");
+            T("PressureManagement", "气压管理", "Pressure Mgmt"); T("ImprovedOxygen", "空气系统", "Air Systems");
+            T("DirectedAirStreams", "气流引导", "Airflow"); T("Suits", "危险防护", "Suits");
+            T("LiquidPiping", "液体管道", "Plumbing"); T("ImprovedLiquidPiping", "改良液管道", "Adv Plumbing");
+            T("SanitationSciences", "卫生科学", "Sanitation"); T("LiquidFiltering", "液体过滤", "Liquid Filter");
+            T("Distillation", "蒸馏", "Distillation"); T("LiquidTemperature", "液体温度", "Liquid Tuning");
+            T("AdvancedFiltration", "净化", "Filtration"); T("LogicControl", "智能家居", "Smart Home");
+            T("GenericSensors", "通用传感器", "Sensors"); T("LogicCircuits", "逻辑电路", "Logic Circuits");
+            T("ParallelAutomation", "并行自动化", "Parallel Auto");
+        }
+
+        static void C(string id, string z, string e) { Cats[id] = new string[] { z, e }; }
+        static void T(string id, string z, string e) { Techs[id] = new string[] { z, e }; }
+
+        public static string CatName(string id)
+        {
+            string[] p;
+            if (!string.IsNullOrEmpty(id) && Cats.TryGetValue(id, out p)) return ModL10n.IsEnglish ? p[1] : p[0];
+            return (id ?? "").TrimStart('_');
+        }
+
+        public static string TechName(string id, string fallback)
+        {
+            string[] p;
+            if (!string.IsNullOrEmpty(id) && Techs.TryGetValue(id, out p)) return ModL10n.IsEnglish ? p[1] : p[0];
+            return !string.IsNullOrEmpty(fallback) ? fallback : (id ?? "");
+        }
+    }
 }

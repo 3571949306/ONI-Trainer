@@ -45,6 +45,9 @@ namespace ONITrainer.Features
         string _lastPollErr;
         readonly List<OverlayWorldSummary> _knownWorlds = new List<OverlayWorldSummary>();
 
+        OverlayChipButton _btnHeaderAlpha, _btnHeaderClose;
+        double[] _alphaStops = { 1.0, 0.85, 0.68, 0.52 };
+        int _alphaIdx = 1;
         public event Action ClosedByUser;
 
         public AutomationOverlayForm(Bridge bridge, Action<string> log, Func<int> getGamePid = null)
@@ -54,15 +57,16 @@ namespace ONITrainer.Features
             _getGamePid = getGamePid;
 
             Text = "自动化覆盖层 · 只读信号诊断（工坊功能）";
-            ClientSize = new Size(920, 620);
+            ClientSize = new Size(920, 648);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = false;
             MinimizeBox = false;
             BackColor = C(BG);
             ForeColor = C(TXT);
             Font = _fontReg;
+            Opacity = 0.88;
 
             BuildUi();
             DpiHelper.ScaleLayout(this);
@@ -81,10 +85,45 @@ namespace ONITrainer.Features
 
         void BuildUi()
         {
+            Panel hdr = new Panel { Location = new Point(0, 0), Size = new Size(920, 28), BackColor = C(0x161A22), Cursor = Cursors.SizeAll };
+            Panel hdrLine = new Panel { Location = new Point(0, 27), Size = new Size(920, 1), BackColor = C(0x2C3442) };
+            Panel dot = new Panel { Location = new Point(12, 10), Size = new Size(8, 8), BackColor = C(ACC), Cursor = Cursors.SizeAll };
+            Label hdrTitle = new Label
+            {
+                Text = "自动化覆盖层 · 信号诊断",
+                ForeColor = C(0xDCE4EE),
+                BackColor = Color.Transparent,
+                Font = _fontSmall,
+                Location = new Point(26, 4),
+                Size = new Size(520, 20),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Cursor = Cursors.SizeAll
+            };
+            _btnHeaderAlpha = new OverlayChipButton { Text = "透88%", Location = new Point(826, 4), Size = new Size(52, 20), Font = _fontSmall };
+            _btnHeaderAlpha.Click += (s, e) =>
+            {
+                _alphaIdx = (_alphaIdx + 1) % _alphaStops.Length;
+                double op = _alphaStops[_alphaIdx];
+                Opacity = op;
+                _btnHeaderAlpha.Text = "透" + ((int)Math.Round(op * 100)).ToString(CultureInfo.InvariantCulture) + "%";
+                if (_chkAlpha != null) _chkAlpha.Checked = (op < 0.99);
+            };
+            _btnHeaderClose = new OverlayChipButton { Text = "×", Location = new Point(884, 4), Size = new Size(26, 20), Font = _fontBold };
+            _btnHeaderClose.Click += (s, e) => Close();
+            hdr.Controls.Add(dot);
+            hdr.Controls.Add(hdrTitle);
+            hdr.Controls.Add(_btnHeaderAlpha);
+            hdr.Controls.Add(_btnHeaderClose);
+            hdr.Controls.Add(hdrLine);
+            OverlayWin32.AttachWindowDrag(this, hdr);
+            OverlayWin32.AttachWindowDrag(this, hdrTitle);
+            OverlayWin32.AttachWindowDrag(this, dot);
+            Controls.Add(hdr);
+
             UiCard gTop = new UiCard
             {
                 Text = "",
-                Location = new Point(16, 10),
+                Location = new Point(16, 38),
                 Size = new Size(888, 84),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
@@ -179,13 +218,19 @@ namespace ONITrainer.Features
             _chkAlpha = new UiCheck
             {
                 Text = "半透明显示",
+                Checked = true,
                 ForeColor = C(TXT),
                 BackColor = C(CARD),
                 Font = _fontReg,
                 Location = new Point(292, 49),
                 Size = new Size(116, 22)
             };
-            _chkAlpha.CheckedChanged += (s, e) => Opacity = _chkAlpha.Checked ? 0.68 : 1.0;
+            _chkAlpha.CheckedChanged += (s, e) =>
+            {
+                double op = _chkAlpha.Checked ? _alphaStops[_alphaIdx == 0 ? 2 : _alphaIdx] : 1.0;
+                Opacity = op;
+                if (_btnHeaderAlpha != null) _btnHeaderAlpha.Text = "透" + ((int)Math.Round(op * 100)).ToString(CultureInfo.InvariantCulture) + "%";
+            };
             gTop.Controls.Add(_chkAlpha);
 
             gTop.Controls.Add(new Label
@@ -204,7 +249,7 @@ namespace ONITrainer.Features
             UiCard gLeft = new UiCard
             {
                 Text = "信号网络拓扑（绿=激活 红=未激活 蓝=信号线组 琥珀=异常 · 方块=发送端 圆点=接收端）",
-                Location = new Point(16, 102),
+                Location = new Point(16, 130),
                 Size = new Size(572, 480),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
@@ -232,7 +277,7 @@ namespace ONITrainer.Features
             UiCard gRight = new UiCard
             {
                 Text = "网络与异常诊断清单（双击跳镜头）",
-                Location = new Point(598, 102),
+                Location = new Point(598, 130),
                 Size = new Size(306, 480),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
@@ -283,11 +328,18 @@ namespace ONITrainer.Features
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
-                Location = new Point(16, 590),
+                Location = new Point(16, 618),
                 Size = new Size(888, 20),
                 AutoEllipsis = true
             });
             FormClosing += OnFormClosing;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (Pen p = new Pen(C(BORDER), 1f))
+                e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         }
 
         UiButton Btn(string t, int x, int y, int w, int h)

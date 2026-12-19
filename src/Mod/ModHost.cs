@@ -19,14 +19,20 @@ namespace ONITrainerMod
         const int WIN_MAP = 26006;
         const int WIN_AUTO = 26007;
         const int WIN_GUIDE = 26008;
+        const int WIN_TECHTREE = 26009;
 
         bool _showMain;
+        bool _showTechTree;
         bool _capsuleExpanded;
         int _tabIndex;
         bool _inSave;
         float _enteredSaveAt;
         float _nextColonyPollAt;
         float _nextLangPollAt;
+        float _nextResearchStepAt;
+        bool _pendingRestoreToggles;
+        float _restoreTogglesAt;
+        bool _moraleRestoreRetry;
         float _capsuleAlpha = 0.42f;
         bool _autoBackupDoneThisSave;
         bool _selfTestDone;
@@ -65,6 +71,7 @@ namespace ONITrainerMod
         Rect _gasRect;
         Rect _mapRect;
         Rect _autoRect;
+        Rect _techTreeRect;
 
         readonly List<string> _logs = new List<string>();
         Vector2 _logScroll;
@@ -118,6 +125,7 @@ namespace ONITrainerMod
             _gasRect = new Rect(ModStorage.GasX, ModStorage.GasY, 560f, 470f);
             _mapRect = new Rect(ModStorage.MapX, ModStorage.MapY, 560f, 470f);
             _autoRect = new Rect(ModStorage.AutoX, ModStorage.AutoY, 600f, 470f);
+            _techTreeRect = new Rect(ModStorage.TechTreeX, ModStorage.TechTreeY, 960f, 600f);
             InitGuideRect(vw, vh);
         }
 
@@ -155,10 +163,21 @@ namespace ONITrainerMod
 
             if (_inSave)
             {
+                if (_pendingRestoreToggles && Time.unscaledTime >= _restoreTogglesAt)
+                {
+                    RestoreSavedTogglesMod();
+                }
+
                 if (Time.unscaledTime >= _nextColonyPollAt)
                 {
                     _nextColonyPollAt = Time.unscaledTime + 2.0f;
                     RefreshColonyHeader();
+                }
+
+                if (ModStorage.ResearchQueueAutoEnabled && Time.unscaledTime >= _nextResearchStepAt)
+                {
+                    _nextResearchStepAt = Time.unscaledTime + 2.5f;
+                    TryAutoStepResearchPlan();
                 }
 
                 if (!_selfTestDone && _guiRenderedOnce && Time.unscaledTime - _enteredSaveAt >= 0.8f)
@@ -187,6 +206,10 @@ namespace ONITrainerMod
             {
                 _enteredSaveAt = Time.unscaledTime;
                 _nextColonyPollAt = 0f;
+                _nextResearchStepAt = Time.unscaledTime + 1.4f;
+                _pendingRestoreToggles = true;
+                _restoreTogglesAt = Time.unscaledTime + 0.8f;
+                _moraleRestoreRetry = false;
                 RefreshColonyHeader();
                 RefreshAchievementHeader();
                 SyncLogisticsToGame(false);
@@ -194,6 +217,7 @@ namespace ONITrainerMod
             }
             else
             {
+                _pendingRestoreToggles = false;
                 _colonyInfoText = ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
                 Log(ModL10n.T("[状态] 已回到主菜单（地图预览与种子筛选仍可用）",
                     "[Status] Returned to main menu (Seed Explorer remains active)"), false);
@@ -206,19 +230,104 @@ namespace ONITrainerMod
             _dupesSkill.Clear();
             _dupesFull.Clear();
             _traitCatalog.Clear();
-            _techs.Clear();
             _geysers.Clear();
             _geyserCatalog.Clear();
             _logisticsBuildings.Clear();
             _diagText = "";
             _snapshots.Clear();
             _snapLoaded = false;
-            _speedActive = 1;
+            _speedActive = 1f;
             _stressCapActive = -1f;
             _moraleExpActive = -1f;
+            _moraleBoostActive = -1;
+            _workSpeedActive = 0f;
             _survivalMask = 0;
             _printPodLock = false;
-            _camOffActive = false;
+            _techGraph = null;
+        }
+
+        void RestoreSavedTogglesMod()
+        {
+            _pendingRestoreToggles = false;
+            List<string> restored = new List<string>();
+            string p, e;
+
+            if (ModStorage.SavedStressCap >= 0f && !_moraleRestoreRetry)
+            {
+                if (ExecOk("STRESS " + ModStorage.SavedStressCap.ToString(CultureInfo.InvariantCulture), out p, out e))
+                {
+                    _stressCapActive = ModStorage.SavedStressCap;
+                    restored.Add(ModL10n.T("压力≤", "Stress<=") + _stressCapActive.ToString("0.#", CultureInfo.InvariantCulture) + "%");
+                }
+            }
+            if (ModStorage.SavedMoraleBoost >= 0)
+            {
+                if (ExecOk("HELPERCMD MORALEALL " + ModStorage.SavedMoraleBoost.ToString(CultureInfo.InvariantCulture), out p, out e))
+                {
+                    _moraleBoostActive = ModStorage.SavedMoraleBoost;
+                    if (p != null && p.IndexOf("done:0", StringComparison.OrdinalIgnoreCase) >= 0 && !_moraleRestoreRetry)
+                    {
+                        _moraleRestoreRetry = true;
+                        _pendingRestoreToggles = true;
+                        _restoreTogglesAt = Time.unscaledTime + 1.8f;
+                    }
+                    else
+                    {
+                        restored.Add(ModL10n.T("士气+", "Morale+") + _moraleBoostActive);
+                    }
+                }
+            }
+            if (ModStorage.SavedMoraleExp >= 0f && !_moraleRestoreRetry)
+            {
+                if (ExecOk("MORALEEXP " + ModStorage.SavedMoraleExp.ToString(CultureInfo.InvariantCulture), out p, out e))
+                {
+                    _moraleExpActive = ModStorage.SavedMoraleExp;
+                    restored.Add(ModL10n.T("需求≤", "Need<=") + _moraleExpActive.ToString("0.#", CultureInfo.InvariantCulture));
+                }
+            }
+            if (ModStorage.SavedWorkSpeed > 0f && !_moraleRestoreRetry)
+            {
+                if (ExecOk("HELPERCMD WORKSPEED " + ModStorage.SavedWorkSpeed.ToString("0.#", CultureInfo.InvariantCulture), out p, out e))
+                {
+                    _workSpeedActive = ModStorage.SavedWorkSpeed;
+                    restored.Add(ModL10n.T("效率+", "Work+") + _workSpeedActive.ToString("0.#", CultureInfo.InvariantCulture));
+                }
+            }
+            if (ModStorage.SavedSurvivalMask != 0 && !_moraleRestoreRetry)
+            {
+                if (ExecOk("SURVIVAL " + ModStorage.SavedSurvivalMask.ToString(CultureInfo.InvariantCulture), out p, out e))
+                {
+                    _survivalMask = ModStorage.SavedSurvivalMask;
+                    restored.Add(ModL10n.T("生存锁", "VitalLocks"));
+                }
+            }
+            if (ModStorage.SavedPrintPodLock && !_moraleRestoreRetry)
+            {
+                if (ExecOk("PRINTPODLOCK 1", out p, out e))
+                {
+                    _printPodLock = true;
+                    restored.Add(ModL10n.T("无限打印舱", "PodLock"));
+                }
+            }
+
+            if (restored.Count > 0)
+            {
+                Log(ModL10n.T("[自动恢复] 已启用上次保存的功能：", "[Restored] Re-enabled saved settings: ") +
+                    string.Join(", ", restored.ToArray()), false);
+            }
+        }
+
+        void TryAutoStepResearchPlan()
+        {
+            ModResearchPlan plan = ModStorage.GetActiveResearchPlan();
+            if (plan == null || plan.TechIds.Count == 0) return;
+            string csv = string.Join(",", plan.TechIds.ToArray());
+            string p, e;
+            if (ExecOk("HELPERCMD RESEARCHPLAN_STEP " + csv + " 0", out p, out e) && p != null && p.StartsWith("SET:", StringComparison.OrdinalIgnoreCase))
+            {
+                string tid = p.Substring(4).Trim();
+                Log(ModL10n.T("[研究计划] 自动推进：", "[Research Plan] Auto-started: ") + ModTechCatalog.TechName(tid, tid), false);
+            }
         }
 
         void HandleGlobalHotkeys()
@@ -242,9 +351,9 @@ namespace ONITrainerMod
             }
             if (!_inSave) return;
 
-            if (alt && Input.GetKeyDown(KeyCode.Alpha1)) { SetGameSpeed(1); return; }
-            if (alt && Input.GetKeyDown(KeyCode.Alpha2)) { SetGameSpeed(3); return; }
-            if (alt && Input.GetKeyDown(KeyCode.Alpha3)) { SetGameSpeed(10); return; }
+            if (alt && Input.GetKeyDown(KeyCode.Alpha1)) { SetGameSpeed(1f); return; }
+            if (alt && Input.GetKeyDown(KeyCode.Alpha2)) { SetGameSpeed(3f); return; }
+            if (alt && Input.GetKeyDown(KeyCode.Alpha3)) { SetGameSpeed(7f); return; }
 
             if (Input.GetKeyDown(KeyCode.F5)) { DoResearchAll(); }
             else if (Input.GetKeyDown(KeyCode.F6)) { DoSkillAddAll(); }
@@ -264,6 +373,7 @@ namespace ONITrainerMod
             if (_capsuleRect.Contains(virtPt)) return true;
             if (_showGuide && _guideRect.Contains(virtPt)) return true;
             if (_showMain && _mainRect.Contains(virtPt)) return true;
+            if (_showTechTree && _techTreeRect.Contains(virtPt)) return true;
             if (_inSave)
             {
                 if (ModStorage.ShowInfoCard && _infoRect.Contains(virtPt)) return true;
@@ -643,6 +753,22 @@ namespace ONITrainerMod
                 }
             }
 
+            // 4b. Pop-out Interactive Tech Tree Planner
+            if (_showTechTree)
+            {
+                _techTreeRect = ClampVirtualRect(_techTreeRect, vw, vh);
+                Rect tb = _techTreeRect;
+                _techTreeRect = GUI.Window(WIN_TECHTREE, _techTreeRect, DrawTechTreeWindow,
+                    ModL10n.T("研究计划 · 互动科技树", "Research Planner · Interactive Tech Tree"),
+                    ModUiTheme.WindowStyle);
+                if (MovedByUser(tb, _techTreeRect))
+                {
+                    ModStorage.TechTreeX = _techTreeRect.x;
+                    ModStorage.TechTreeY = _techTreeRect.y;
+                    _rectsDirty = true;
+                }
+            }
+
             // 5. First-Launch Paged Guide Window (front-most)
             if (_showGuide)
             {
@@ -701,9 +827,11 @@ namespace ONITrainerMod
             GUILayout.Label(capText, ModUiTheme.CapsuleLabelStyle, GUILayout.ExpandWidth(true), GUILayout.Height(24f));
             if (_inSave)
             {
-                if (GUILayout.Button("1×", _speedActive == 1 ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(30f), GUILayout.Height(24f))) SetGameSpeed(1);
-                if (GUILayout.Button("3×", _speedActive == 3 ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(30f), GUILayout.Height(24f))) SetGameSpeed(3);
-                if (GUILayout.Button("10×", _speedActive == 10 ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(36f), GUILayout.Height(24f))) SetGameSpeed(10);
+                if (GUILayout.Button("0.5×", Math.Abs(_speedActive - 0.5f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(36f), GUILayout.Height(24f))) SetGameSpeed(0.5f);
+                if (GUILayout.Button("1×", Math.Abs(_speedActive - 1f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(1f);
+                if (GUILayout.Button("3×", Math.Abs(_speedActive - 3f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(3f);
+                if (GUILayout.Button("5×", Math.Abs(_speedActive - 5f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(5f);
+                if (GUILayout.Button("7×", Math.Abs(_speedActive - 7f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(7f);
             }
             if (GUILayout.Button(_capsuleExpanded ? "▲" : "▼", ModUiTheme.ChipOffStyle, GUILayout.Width(26f), GUILayout.Height(24f)))
                 _capsuleExpanded = !_capsuleExpanded;
@@ -802,6 +930,8 @@ namespace ONITrainerMod
             ModStorage.MapY = _mapRect.y;
             ModStorage.AutoX = _autoRect.x;
             ModStorage.AutoY = _autoRect.y;
+            ModStorage.TechTreeX = _techTreeRect.x;
+            ModStorage.TechTreeY = _techTreeRect.y;
             ModStorage.GuideX = _guideRect.x;
             ModStorage.GuideY = _guideRect.y;
             _rectsDirty = false;

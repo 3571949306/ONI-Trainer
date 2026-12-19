@@ -7,5 +7,5 @@
 	"visibility"		"2"
 	"title"		"ONI-Trainer (缺氧修改器 Mod版)"
 	"description"		"与独立修改器共享核心的游戏内全功能修改器，同时兼容原版 Mono 与 OniMoono。"
-	"changenote"		"v2.2.0: 初始 Steam 创意工坊完全体发布（原版 Mono & OniMoono 双兼容）"
+	"changenote"		"v2.4.0: 修复新存档难度页变英文问题；全新互动科技树研究计划；0.5x~7x 分档倍速滑块；屏幕中心 30% 智能喷泉提示；自动记忆并恢复复制人与持续辅助开关；精简移除冗余面板。"
 }

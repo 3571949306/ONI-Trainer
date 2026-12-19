@@ -32,7 +32,6 @@ namespace ONIPreviewHelper
         static volatile int s_moonoSurvivalMask;
         static volatile int s_moonoLogisticsMask;
         static volatile bool s_moonoPrintPodLock;
-        static volatile bool s_moonoCamOffset;
         static float s_origMoraleExpUpper;
         static bool s_moraleExpSaved;
         static readonly List<object> s_moonoMoraleApplied = new List<object>();
@@ -237,11 +236,6 @@ namespace ONIPreviewHelper
             {
                 try
                 {
-                    if (s_moonoCamOffset)
-                    {
-                        s_moonoCamOffset = false;
-                        ExecMainThread("CAMOFFSET 0 0");
-                    }
                     if (s_moonoLogisticsMask != 0)
                     {
                         s_moonoLogisticsMask = 0;
@@ -260,11 +254,6 @@ namespace ONIPreviewHelper
             if (curGame == null) return;
             try
             {
-                if (s_moonoCamOffset)
-                {
-                    TickCameraOffset();
-                    if (!s_camOffEnabled) s_moonoCamOffset = false;
-                }
                 unchecked { s_moonoFrame++; }
                 if ((s_moonoFrame & 31) == 0)
                 {
@@ -390,18 +379,6 @@ namespace ONIPreviewHelper
             }
             if (string.Equals(buf, "__CLIENT_DISCONNECTED__", StringComparison.OrdinalIgnoreCase))
             {
-                if (s_moonoCamOffset)
-                {
-                    s_moonoCamOffset = false;
-                    if (IsWorldPresent() && s_moonoHookInstalled)
-                    {
-                        RunOnMainThreadSync(() =>
-                        {
-                            InitInSaveReflection();
-                            return ExecMainThread("CAMOFFSET 0 0");
-                        }, 1000);
-                    }
-                }
                 return "OK";
             }
             if (string.Equals(buf, "PING", StringComparison.OrdinalIgnoreCase))
@@ -417,7 +394,7 @@ namespace ONIPreviewHelper
                 int hook = s_moonoHookInstalled ? 1 : 0;
                 int save = IsWorldPresent() ? 1 : 0;
                 return string.Format(CultureInfo.InvariantCulture,
-                    "OK proto:1|queue:1|hook:{0}|helper:1|save:{1}|runtime:coreclr|features:camoffset,geysertooltip,immigrantsreroll,dupeprofiles,nomanualdelivery,efficientsupply,betterinfocards,gasoverlay,mapoverlay,automationoverlay",
+                    "OK proto:1|queue:1|hook:{0}|helper:1|save:{1}|runtime:coreclr|features:geysertooltip,immigrantsreroll,dupeprofiles,nomanualdelivery,efficientsupply,betterinfocards,gasoverlay,mapoverlay,automationoverlay",
                     hook, save);
             }
             if (string.Equals(buf, "SAVESTATE", StringComparison.OrdinalIgnoreCase))
@@ -501,8 +478,8 @@ namespace ONIPreviewHelper
             if (buf.StartsWith("SPEED", StringComparison.OrdinalIgnoreCase))
             {
                 if (!IsWorldPresent()) return "ERR not-in-save";
-                int spd = 1;
-                int.TryParse(buf.Substring(5).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out spd);
+                float spd = 1f;
+                float.TryParse(buf.Substring(5).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out spd);
                 return RunOnMainThreadSync(() =>
                 {
                     int n = CoreSetSpeed(spd);
@@ -569,15 +546,6 @@ namespace ONIPreviewHelper
                 s_moonoLogisticsMask = m & (512 | 1024);
                 return "OK done:" + s_moonoLogisticsMask.ToString(CultureInfo.InvariantCulture);
             }
-            if (buf.StartsWith("CAMOFFSET ", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!IsWorldPresent()) return "ERR not-in-save";
-                string args = buf.Substring(10).Trim();
-                if (args.Length == 0) return "ERR args";
-                string resp = RunOnMainThreadSync(() => ExecMainThread("CAMOFFSET " + args), 5000);
-                s_moonoCamOffset = resp != null && resp.IndexOf("enabled:1", StringComparison.OrdinalIgnoreCase) >= 0;
-                return resp;
-            }
             if (buf.StartsWith("HELPERCMD ", StringComparison.OrdinalIgnoreCase))
             {
                 if (!IsWorldPresent()) return "ERR not-in-save";
@@ -630,8 +598,7 @@ namespace ONIPreviewHelper
                     s_moonoSurvivalMask = 0;
                     s_moonoLogisticsMask = 0;
                     s_moonoPrintPodLock = false;
-                    s_moonoCamOffset = false;
-                    if (spd != 0) CoreSetSpeed(1);
+                    if (spd != 0) CoreSetSpeed(1.0f);
                     if (str != 0) s_moonoStressCap = -1f;
                     if (mor != 0 && InitInSaveReflection()) CmdMoraleAll("-1");
                     if (mexp != 0) CoreSetMoraleExpCap(-1f);
@@ -1232,10 +1199,11 @@ namespace ONIPreviewHelper
             return spawned;
         }
 
-        static int CoreSetSpeed(int speed)
+        static int CoreSetSpeed(float speed)
         {
-            if (speed < 1) speed = 1;
-            if (speed > 100) speed = 100;
+            if (speed < 0.1f) speed = 0.1f;
+            if (speed > 100f) speed = 100f;
+            bool isPaused = false;
             try
             {
                 Type tScs = s_asmCs.GetType("SpeedControlScreen", false);
@@ -1243,23 +1211,62 @@ namespace ONIPreviewHelper
                 {
                     MethodInfo mGetInst = tScs.GetMethod("get_Instance", ALL, null, Type.EmptyTypes, null);
                     MethodInfo mSetSpd = tScs.GetMethod("SetSpeed", ALL, null, new Type[] { typeof(int) }, null);
+                    MethodInfo mOnChanged = tScs.GetMethod("OnChanged", ALL, null, Type.EmptyTypes, null);
+                    MethodInfo mIsPaused = tScs.GetMethod("get_IsPaused", ALL, null, Type.EmptyTypes, null);
                     object inst = mGetInst != null ? mGetInst.Invoke(null, null) : null;
-                    if (IsUnityAlive(inst) && mSetSpd != null)
-                        mSetSpd.Invoke(inst, new object[] { speed });
+                    if (IsUnityAlive(inst))
+                    {
+                        FieldInfo fNorm = tScs.GetField("normalSpeed", ALL);
+                        FieldInfo fFast = tScs.GetField("fastSpeed", ALL);
+                        FieldInfo fUltra = tScs.GetField("ultraSpeed", ALL);
+                        int slot;
+                        if (Math.Abs(speed - 1f) < 0.01f)
+                        {
+                            if (fNorm != null) fNorm.SetValue(inst, 1f);
+                            if (fFast != null) fFast.SetValue(inst, 2f);
+                            if (fUltra != null) fUltra.SetValue(inst, 3f);
+                            slot = 0;
+                        }
+                        else if (speed <= 1f)
+                        {
+                            if (fNorm != null) fNorm.SetValue(inst, speed);
+                            slot = 0;
+                        }
+                        else if (speed <= 3f)
+                        {
+                            if (fFast != null) fFast.SetValue(inst, speed);
+                            slot = 1;
+                        }
+                        else
+                        {
+                            if (fUltra != null) fUltra.SetValue(inst, speed);
+                            slot = 2;
+                        }
+                        if (mSetSpd != null) mSetSpd.Invoke(inst, new object[] { slot });
+                        if (mOnChanged != null) mOnChanged.Invoke(inst, null);
+                        if (mIsPaused != null)
+                        {
+                            object pv = mIsPaused.Invoke(inst, null);
+                            if (pv is bool) isPaused = (bool)pv;
+                        }
+                    }
                 }
             }
             catch { }
-            try
+            if (!isPaused)
             {
-                Type tTime = ResolveUnityType("UnityEngine.Time");
-                if (tTime != null)
+                try
                 {
-                    PropertyInfo pTs = tTime.GetProperty("timeScale", ALL);
-                    if (pTs != null) pTs.SetValue(null, (float)speed, null);
+                    Type tTime = ResolveUnityType("UnityEngine.Time");
+                    if (tTime != null)
+                    {
+                        PropertyInfo pTs = tTime.GetProperty("timeScale", ALL);
+                        if (pTs != null) pTs.SetValue(null, speed, null);
+                    }
                 }
+                catch { }
             }
-            catch { }
-            return speed;
+            return (int)Math.Round(speed * 100f);
         }
 
         static int CoreClampStressAll(float cap)

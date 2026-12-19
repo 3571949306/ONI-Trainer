@@ -13,7 +13,7 @@ namespace ONITrainer
         public Func<int> GetGamePid { get; set; }
         public Func<bool> IsReady { get; set; }
         public Func<string> GetStatusText { get; set; }
-        public Func<int> GetCurrentSpeed { get; set; }
+        public Func<float> GetCurrentSpeed { get; set; }
         public Func<string> GetCurrentElement { get; set; }
         public Func<bool> GetStressActive { get; set; }
         public Func<bool> GetMoraleActive { get; set; }
@@ -23,7 +23,7 @@ namespace ONITrainer
         public Func<bool> GetPrintPodLock { get; set; }
         public Func<FeatureId, bool> IsWorkshopFeatureOn { get; set; }
 
-        public Action<int> ApplySpeed { get; set; }
+        public Action<float> ApplySpeed { get; set; }
         public Action ToggleStress { get; set; }
         public Action ToggleMorale { get; set; }
         public Action ToggleMoraleExp { get; set; }
@@ -81,7 +81,7 @@ namespace ONITrainer
 
         // Tab 0: 常用
         readonly OverlayChipButton[] _btnSpeeds = new OverlayChipButton[5];
-        readonly int[] _speedVals = { 1, 3, 5, 10, 20 };
+        readonly float[] _speedVals = { 0.5f, 1f, 3f, 5f, 7f };
         OverlayChipButton _btnStress, _btnMorale, _btnMoraleExp, _btnWork50;
 
         // Tab 1: 复制
@@ -93,7 +93,7 @@ namespace ONITrainer
 
         // Tab 3: 工坊
         OverlayChipButton _btnInfoCard, _btnGeyserTip, _btnNoManual, _btnEffSupply;
-        OverlayChipButton _btnCamPan, _btnGasOv, _btnMapOv, _btnAutoOv;
+        OverlayChipButton _btnGasOv, _btnMapOv, _btnAutoOv;
 
         Label _lblToast;
         ContextMenuStrip _ctxMenu;
@@ -341,8 +341,8 @@ namespace ONITrainer
             // Row 1: 倍速
             for (int i = 0; i < _speedVals.Length; i++)
             {
-                int spd = _speedVals[i];
-                OverlayChipButton b = MakeChip(spd + "x", 2 + i * 52, 4, 49, 26);
+                float spd = _speedVals[i];
+                OverlayChipButton b = MakeChip(spd.ToString("0.##", CultureInfo.InvariantCulture) + "x", 2 + i * 52, 4, 49, 26);
                 b.Click += (s, e) => RunAction(() => { if (_ctx.ApplySpeed != null) _ctx.ApplySpeed(spd); });
                 _btnSpeeds[i] = b;
                 page.Controls.Add(b);
@@ -493,10 +493,9 @@ namespace ONITrainer
             _btnNoManual = MakeWorkshopToggle("禁手搬", FeatureId.NoManualDelivery, 132, 4, 62, 26, page);
             _btnEffSupply = MakeWorkshopToggle("高效补给", FeatureId.EfficientSupply, 197, 4, 61, 26, page);
 
-            _btnCamPan = MakeWorkshopToggle("固定镜头", FeatureId.FixedCameraPan, 2, 36, 62, 26, page);
-            _btnGasOv = MakeWorkshopToggle("气体图", FeatureId.GasOverlay, 67, 36, 62, 26, page);
-            _btnMapOv = MakeWorkshopToggle("实时图", FeatureId.MapOverlay, 132, 36, 62, 26, page);
-            _btnAutoOv = MakeWorkshopToggle("自动化", FeatureId.AutomationOverlay, 197, 36, 61, 26, page);
+            _btnGasOv = MakeWorkshopToggle("气体图", FeatureId.GasOverlay, 2, 36, 83, 26, page);
+            _btnMapOv = MakeWorkshopToggle("实时图", FeatureId.MapOverlay, 88, 36, 83, 26, page);
+            _btnAutoOv = MakeWorkshopToggle("自动化", FeatureId.AutomationOverlay, 174, 36, 84, 26, page);
 
             OverlayChipButton bQueue = MakeChip("研究队列…", 2, 68, 92, 26);
             bQueue.Click += (s, e) => RunAction(_ctx.OpenResearchQueue, false);
@@ -881,7 +880,8 @@ namespace ONITrainer
             {
                 bool ready = _ctx.IsReady != null && _ctx.IsReady();
                 string st = _ctx.GetStatusText != null ? _ctx.GetStatusText() : "未连接";
-                int spd = _ctx.GetCurrentSpeed != null ? _ctx.GetCurrentSpeed() : 1;
+                float spd = _ctx.GetCurrentSpeed != null ? _ctx.GetCurrentSpeed() : 1f;
+                string spdText = spd.ToString("0.##", CultureInfo.InvariantCulture);
 
                 Color dotCol = ready ? C(ACC) : (st.Contains("存档") ? C(WARN) : C(SUB));
                 if (_capsuleDot != null) { _capsuleDot.Tag = dotCol; _capsuleDot.Invalidate(); }
@@ -889,12 +889,12 @@ namespace ONITrainer
 
                 if (_lblCapsule != null)
                 {
-                    _lblCapsule.Text = ready ? ("ONI " + spd + "x") : ("ONI · " + (st.Contains("存档") ? TrainerL10n.T("待档", "Save") : TrainerL10n.T("待机", "Idle")));
+                    _lblCapsule.Text = ready ? ("ONI " + spdText + "x") : ("ONI · " + (st.Contains("存档") ? TrainerL10n.T("待档", "Save") : TrainerL10n.T("待机", "Idle")));
                     _lblCapsule.ForeColor = ready ? C(TXT) : C(SUB);
                 }
                 if (_lblExpTitle != null)
                 {
-                    _lblExpTitle.Text = ready ? ("ONI · " + spd + "x") : ("ONI · " + TrainerL10n.Translate(st));
+                    _lblExpTitle.Text = ready ? ("ONI · " + spdText + "x") : ("ONI · " + TrainerL10n.Translate(st));
                     _lblExpTitle.ForeColor = ready ? C(ACC) : C(SUB);
                 }
                 if (_btnAlpha != null)
@@ -904,7 +904,7 @@ namespace ONITrainer
                 {
                     // Tab 0
                     for (int i = 0; i < _speedVals.Length; i++)
-                        if (_btnSpeeds[i] != null) _btnSpeeds[i].Active = ready && spd == _speedVals[i];
+                        if (_btnSpeeds[i] != null) _btnSpeeds[i].Active = ready && Math.Abs(spd - _speedVals[i]) < 0.01f;
                     if (_btnStress != null) _btnStress.Active = ready && _ctx.GetStressActive != null && _ctx.GetStressActive();
                     if (_btnMorale != null) _btnMorale.Active = ready && _ctx.GetMoraleActive != null && _ctx.GetMoraleActive();
                     if (_btnMoraleExp != null) _btnMoraleExp.Active = ready && _ctx.GetMoraleExpActive != null && _ctx.GetMoraleExpActive();
@@ -929,7 +929,6 @@ namespace ONITrainer
                     RefreshWorkshopChip(_btnGeyserTip, FeatureId.GeyserTooltip);
                     RefreshWorkshopChip(_btnNoManual, FeatureId.NoManualDelivery);
                     RefreshWorkshopChip(_btnEffSupply, FeatureId.EfficientSupply);
-                    RefreshWorkshopChip(_btnCamPan, FeatureId.FixedCameraPan);
                     RefreshWorkshopChip(_btnGasOv, FeatureId.GasOverlay);
                     RefreshWorkshopChip(_btnMapOv, FeatureId.MapOverlay);
                     RefreshWorkshopChip(_btnAutoOv, FeatureId.AutomationOverlay);

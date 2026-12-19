@@ -921,30 +921,18 @@ namespace ONITrainer
             return false;
         }
 
-        // 固定镜头偏移（CAMOFFSET dx dy [force]）：dx/dy 单位=格；0,0 关闭；第三参 1 强制保持锁定
-        public string CamOffset(float dx, float dy, bool forceOn, out string err)
-        {
-            err = null;
-            // 内部 qc_run_sync 最长等 5000 ms，pipe 侧超时必须更大，避免"修改器判失败但桥接已生效"的状态脱节
-            string resp = Cmd(string.Format(CultureInfo.InvariantCulture, "CAMOFFSET {0:0.###} {1:0.###} {2}",
-                dx, dy, forceOn ? "1" : "0"), 900, 6500);
-            if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
-            if (resp.StartsWith("OK", StringComparison.Ordinal)) return resp;
-            err = resp;
-            return null;
-        }
-
-        // 固定镜头偏移状态（CAMSTATUS，经 Helper 主线程执行）
-        public string CamStatus(out string err)
-        {
-            return RunHelperCmd("CAMSTATUS", out err, 6500);
-        }
-
         // 喷泉实时追踪（GEYSERTRACK，经 Helper 主线程）：instId=0 表示取镜头中心 radius 格内最近喷泉
         public string GeyserTrack(int instId, float radiusCells, out string err)
         {
             return RunHelperCmd(string.Format(CultureInfo.InvariantCulture, "GEYSERTRACK {0} {1:0.##}",
                 instId, radiusCells), out err, 6500);
+        }
+
+        // 喷泉实时追踪（按屏幕尺寸比例半径，例如 0.30 = 距屏幕中心 30% 范围内）
+        public string GeyserTrackScreen(int instId, float screenRadiusFrac, out string err)
+        {
+            return RunHelperCmd(string.Format(CultureInfo.InvariantCulture, "GEYSERTRACK {0} SCREEN:{1:0.##}",
+                instId, screenRadiusFrac), out err, 6500);
         }
 
         public bool SetSurvivalMask(int mask, out string err)

@@ -13,13 +13,62 @@ namespace ONITrainerMod
         public static bool KInputPatched;
         public static bool VirtualInputPatched;
 
+        static Harmony s_harmony;
+        static bool s_initializedAfterLoc;
+
         public override void OnLoad(Harmony harmony)
         {
-            base.OnLoad(harmony);
+            // Do NOT call base.OnLoad(harmony) / PatchAll() before Localization.Initialize() finishes.
+            // Patching Game.OnSpawn early causes Mono JIT to run CustomGameSettingConfigs..cctor()
+            // while STRINGS.* are still English defaults, turning the new-game difficulty screen English.
+            s_harmony = harmony;
             ModPath = this.path ?? "";
             IsMoonoRuntime = DetectMoonoRuntime();
-            Debug.Log("[ONITrainerMod] Loaded v2.3.0 path=" + ModPath);
+            Debug.Log("[ONITrainerMod] Loaded v2.4.0 path=" + ModPath);
 
+            bool locReady = false;
+            try { locReady = (Localization.GetLocale() != null); }
+            catch { locReady = false; }
+
+            if (locReady)
+            {
+                InitializeAfterLocalization();
+                return;
+            }
+
+            if (harmony != null)
+            {
+                try
+                {
+                    MethodInfo mLocInit = typeof(Localization).GetMethod(
+                        "Initialize",
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                    if (mLocInit != null)
+                    {
+                        harmony.Patch(mLocInit, postfix: new HarmonyMethod(typeof(ModEntry), "OnLocalizationInitialized"));
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[ONITrainerMod] Localization hook skipped: " + ex.Message);
+                }
+            }
+
+            InitializeAfterLocalization();
+        }
+
+        static void OnLocalizationInitialized()
+        {
+            InitializeAfterLocalization();
+        }
+
+        static void InitializeAfterLocalization()
+        {
+            if (s_initializedAfterLoc) return;
+            s_initializedAfterLoc = true;
+
+            Harmony harmony = s_harmony;
             if (harmony != null)
             {
                 HarmonyMethod prefixHook = new HarmonyMethod(typeof(ModEntry), "SyncInputPrefix");
@@ -89,36 +138,6 @@ namespace ONITrainerMod
             }
             catch { }
             return Type.GetType("System.Runtime.Loader.AssemblyLoadContext") != null;
-        }
-
-        [HarmonyPatch(typeof(Global), "Awake")]
-        static class GlobalAwakePatch
-        {
-            static void Postfix()
-            {
-                ModL10n.RefreshFromGame();
-                ModHost.EnsureInstance();
-            }
-        }
-
-        [HarmonyPatch(typeof(MainMenu), "OnSpawn")]
-        static class MainMenuSpawnPatch
-        {
-            static void Postfix()
-            {
-                ModL10n.RefreshFromGame();
-                ModHost.EnsureInstance();
-            }
-        }
-
-        [HarmonyPatch(typeof(Game), "OnSpawn")]
-        static class GameOnSpawnPatch
-        {
-            static void Postfix()
-            {
-                ModL10n.RefreshFromGame();
-                ModHost.EnsureInstance();
-            }
         }
     }
 }

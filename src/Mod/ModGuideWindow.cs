@@ -134,8 +134,8 @@ namespace ONITrainerMod
                         "• No Manual Delivery: Restrict selected buildings to Auto-Sweeper delivery only, with urgent-priority override and active errand cleanup."));
                     DrawGuideLine(ModL10n.T("• 高效补给阈值：自定义再补给占比与优先度加成，合并重复小额搬运，减少复制人频繁跑零工。",
                         "• Efficient Supply: Configure refill thresholds, hysteresis, priority boosts, and merge small duplicate errands."));
-                    DrawGuideLine(ModL10n.T("• 研究队列 & 镜头自由偏置：预设多条科技自动续研队列，支持扩大视野移动边界。",
-                        "• Research Queue & Camera Offset: Queue multiple technologies cleanly and extend camera bounds."));
+                    DrawGuideLine(ModL10n.T("• 研究队列：支持互动科技树规划多套研发方案，开启后进入新存档自动按计划推进。",
+                        "• Research Queue: Design multiple plans on the interactive tech tree and auto-advance them on new saves."));
                     ModUiTheme.EndCard();
                     break;
 

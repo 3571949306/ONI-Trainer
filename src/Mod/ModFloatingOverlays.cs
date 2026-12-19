@@ -112,7 +112,7 @@ namespace ONITrainerMod
                 if (_geysers.Count == 0) RefreshGeysers();
                 string p, e;
                 int targetId = _geyserTrackBest != null ? _geyserTrackBest.InstId : 0;
-                if (ExecOk("HELPERCMD GEYSERTRACK " + targetId + " 8", out p, out e))
+                if (ExecOk("HELPERCMD GEYSERTRACK " + targetId + " SCREEN:0.30", out p, out e))
                     ParseGeyserTrack(p);
                 else
                     _geyserLive = new GeyserLiveRow { NotFound = (e ?? "").Contains("none"), Error = e ?? "" };
@@ -137,7 +137,7 @@ namespace ONITrainerMod
             else
             {
                 GUILayout.Label(_geyserLive.NotFound
-                    ? ModL10n.T("镜头附近 8 格内无间歇泉，可在下方点击跳转", "No geyser within 8 tiles of cursor; select one below to jump")
+                    ? ModL10n.T("屏幕中心 30% 范围内无间歇泉，可在下方点击跳转", "No geyser within 30% of screen center; select one below to jump")
                     : ModL10n.HumanizeErr(_geyserLive.Error), ModUiTheme.SubLabelStyle);
             }
 

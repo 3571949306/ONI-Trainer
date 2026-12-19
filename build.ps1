@@ -20,9 +20,10 @@ $srcs = @(
     "$root\src\Trainer\Features\FavoriteResources.cs",
     "$root\src\Trainer\Features\FeaturePage.cs",
     "$root\src\Trainer\Features\FeatureRuntime.cs",
+    "$root\src\Trainer\Features\ResearchPlanStore.cs",
+    "$root\src\Trainer\Features\ResearchQueueService.cs",
     "$root\src\Trainer\Features\ResearchQueueForm.cs",
     "$root\src\Trainer\Features\GeyserTooltipService.cs",
-    "$root\src\Trainer\Features\CameraPanController.cs",
     "$root\src\Trainer\Features\GeyserTooltipForm.cs",
     "$root\src\Trainer\Features\DupeProfileStore.cs",
     "$root\src\Trainer\Features\ImmigrantsService.cs",
@@ -133,6 +134,7 @@ $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /unsafe /warn:4 `
     /win32manifest:"$root\src\Trainer\app.manifest" `
+    /win32icon:"$root\src\Trainer\app.ico" `
     $resBridge `
     $resHelper `
     $resWorker `

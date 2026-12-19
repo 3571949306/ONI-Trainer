@@ -809,15 +809,12 @@ enum {
     QC_HELPER_CMD,
     QC_SURVIVAL,
     QC_PREVIEW,
-    QC_CAM_OFF,     // 修改器断连/换档：清零固定镜头偏移（主线程执行）
 };
 
 static volatile float g_stress_cap = -1.f;
     static volatile int g_printpod_lock = 0;   // -1 = disabled
 static volatile int g_survival_mask = 0;     // bitmask for TickMainThread
 static volatile int g_logistics_mask = 0;    // bitmask for M2 logistics (512 | 1024)
-static volatile int g_cam_offset = 0;        // 1 = 每帧重设固定镜头偏移（QC via CAMOFFSET）
-static volatile int g_cam_tick_exc = 0;      // TickCameraOffset 连续异常计数
 static char g_hcmd_in[2048] = {0};
 static char g_hcmd_out[65536] = {0};
 static char g_prev_in[2048] = {0};
@@ -830,7 +827,7 @@ static int clamp_stress_all(float cap);
 static int morale_resume(MonoObject* obj, float floor);
 static int swap_dict(MonoObject* obj);
 static int feature_put(int cell, int hash, float mass, float temp);
-static int feature_speed(int speed);
+static int feature_speed(float speed);
 static int queue_tech(MonoObject* tech);
 static int complete_research_queue();
 static int research_complete(MonoObject* ti, MonoObject* tech);
@@ -842,7 +839,6 @@ static int reveal_all();
 static int run_helper_exec(const char* inStr, char* outBuf, int outCap);
 static int run_helper_preview(const char* inStr, char* outBuf, int outCap);
 static void run_helper_tick(int mask);
-static void run_helper_cam_tick(void);
 static void* g_game_update_tramp = 0;
 
 #define QC_CAP 512
@@ -1233,31 +1229,70 @@ static int feature_put(int cell, int hash, float mass, float temp) {
 }
 
 // ---------------- speed ----------------
-static int feature_speed(int speed) {
-    if (speed < 1) speed = 1;
-    if (speed > 100) speed = 100;
+static int feature_speed(float speed) {
+    if (speed < 0.1f) speed = 0.1f;
+    if (speed > 100.0f) speed = 100.0f;
+    int is_paused = 0;
     MonoClass* spd = cls("", "SpeedControlScreen");
-    MonoMethod* setspd = m_class_get_method(spd, "SetSpeed", 1);
-    MonoMethod* getinst = m_class_get_method(spd, "get_Instance", 0);
-    if (setspd && getinst) {
+    MonoMethod* setspd = spd ? m_class_get_method(spd, "SetSpeed", 1) : 0;
+    MonoMethod* onchg = spd ? m_class_get_method(spd, "OnChanged", 0) : 0;
+    MonoMethod* getpaused = spd ? m_class_get_method(spd, "get_IsPaused", 0) : 0;
+    MonoMethod* getinst = spd ? m_class_get_method(spd, "get_Instance", 0) : 0;
+    if (spd && getinst) {
         MonoObject* exc = 0;
         MonoObject* inst = m_runtime_invoke(getinst, 0, 0, &exc);
         if (inst && !exc) {
-            int sv = speed;   // raw value pointer, not a boxed object
-            void* a[1] = { &sv };
-            m_runtime_invoke(setspd, inst, a, &exc);
+            MonoField* fNorm = m_class_get_field(spd, "normalSpeed");
+            MonoField* fFast = m_class_get_field(spd, "fastSpeed");
+            MonoField* fUltra = m_class_get_field(spd, "ultraSpeed");
+            int slot = 0;
+            float spd_diff = speed - 1.0f;
+            if (spd_diff < 0.0f) spd_diff = -spd_diff;
+            if (spd_diff < 0.01f) {
+                if (fNorm) *(float*)((char*)inst + m_field_get_offset(fNorm)) = 1.0f;
+                if (fFast) *(float*)((char*)inst + m_field_get_offset(fFast)) = 2.0f;
+                if (fUltra) *(float*)((char*)inst + m_field_get_offset(fUltra)) = 3.0f;
+                slot = 0;
+            } else if (speed <= 1.0f) {
+                if (fNorm) *(float*)((char*)inst + m_field_get_offset(fNorm)) = speed;
+                slot = 0;
+            } else if (speed <= 3.0f) {
+                if (fFast) *(float*)((char*)inst + m_field_get_offset(fFast)) = speed;
+                slot = 1;
+            } else {
+                if (fUltra) *(float*)((char*)inst + m_field_get_offset(fUltra)) = speed;
+                slot = 2;
+            }
+            if (setspd) {
+                int sv = slot;
+                void* a[1] = { &sv };
+                exc = 0;
+                m_runtime_invoke(setspd, inst, a, &exc);
+            }
+            if (onchg) {
+                exc = 0;
+                m_runtime_invoke(onchg, inst, 0, &exc);
+            }
+            if (getpaused) {
+                exc = 0;
+                MonoObject* pv = m_runtime_invoke(getpaused, inst, 0, &exc);
+                if (pv && !exc && m_object_unbox) {
+                    is_paused = (*(unsigned char*)m_object_unbox(pv)) ? 1 : 0;
+                }
+            }
         }
     }
-    // Directly drive Unity's Time.timeScale to bypass speed clamps.
-    MonoClass* timecls = m_class_from_name(g_image_core, "UnityEngine", "Time");
-    MonoMethod* setts = m_class_get_method(timecls, "set_timeScale", 1);
-    if (setts) {
-        float ts = (float)speed;
-        void* a[1]; a[0] = &ts;
-        MonoObject* exc = 0;
-        m_runtime_invoke(setts, 0, a, &exc);
+    if (!is_paused) {
+        MonoClass* timecls = m_class_from_name(g_image_core, "UnityEngine", "Time");
+        MonoMethod* setts = timecls ? m_class_get_method(timecls, "set_timeScale", 1) : 0;
+        if (setts) {
+            float ts = speed;
+            void* a[1]; a[0] = &ts;
+            MonoObject* exc = 0;
+            m_runtime_invoke(setts, 0, a, &exc);
+        }
     }
-    return speed;
+    return (int)(speed * 100.0f + 0.5f);
 }
 
 // ---------------- research ----------------
@@ -2266,7 +2301,7 @@ static void qc_dispatch(QcCmd* c) {
         case QC_REFRESH_PLAN: { res = refresh_plan(); logf("main refresh_plan:%d", res); break; }
         case QC_SKILL_ALL: { res = master_skill_all_main((MonoObject*)c->a); logf("main skill_all:%d", res); break; }
         case QC_SPAWN:     { res = feature_put(c->i1, c->i2, c->f1, c->f2); logf("main spawn:%d", res); break; }
-        case QC_SPEED:     { res = feature_speed(c->i1); logf("main speed:%d", res); break; }
+        case QC_SPEED:     { res = feature_speed(c->f1); logf("main speed:%d", res); break; }
         case QC_NOTIFY:    { res = notify_tech((MonoObject*)c->a, (MonoObject*)c->b); logf("main notify:%d", res); break; }
         case QC_STRESS:    { res = set_stress_cap(c->f1); logf("main stress_cap:%.1f n:%d", c->f1, res); break; }
         case QC_MORALE:    { res = set_morale_floor(c->f1); logf("main morale_floor:%.1f n:%d", c->f1, res); break; }
@@ -2275,14 +2310,6 @@ static void qc_dispatch(QcCmd* c) {
         case QC_REVEAL: { res = reveal_all(); logf("main reveal:%d", res); break; }
         case QC_HELPER_CMD: { res = run_helper_exec(g_hcmd_in, g_hcmd_out, sizeof(g_hcmd_out)); logf("main helper:%d", res); break; }
         case QC_PREVIEW: { res = run_helper_preview(g_prev_in, g_prev_out, sizeof(g_prev_out)); logf("main preview:%d", res); break; }
-        case QC_CAM_OFF: {
-            g_cam_offset = 0;
-            g_cam_tick_exc = 0;
-            run_helper_exec("CAMOFFSET 0 0", 0, 0);
-            logf("main cam_off");
-            res = 1;
-            break;
-        }
         case QC_SURVIVAL: {
             g_survival_mask = c->i1;
             if (g_survival_mask != 0) run_helper_tick(g_survival_mask);
@@ -2294,9 +2321,7 @@ static void qc_dispatch(QcCmd* c) {
             g_survival_mask = 0;
             g_logistics_mask = 0;
             g_printpod_lock = 0;
-            g_cam_offset = 0;
-            g_cam_tick_exc = 0;
-            if (c->i1) feature_speed(1);
+            if (c->i1) feature_speed(1.0f);
             if (c->i2) set_stress_cap(-1.f);
             if (c->f1 > 0.f) set_morale_floor(-1.f);
             if (c->f2 > 0.f) set_morale_exp_cap(-1.f);
@@ -2315,13 +2340,6 @@ static void qc_dispatch(QcCmd* c) {
 
 static void game_update_hook(MonoObject* self) {
     if (self && self != g_game_inst) {
-        // 新的 Game 实例 = 换档/读档：固定镜头偏移必须清零，避免把上一个存档的偏移带进来
-        if (g_game_inst && g_cam_offset) {
-            g_cam_offset = 0;
-            g_cam_tick_exc = 0;
-            run_helper_exec("CAMOFFSET 0 0", 0, 0);
-            logf("cam: reset on new game instance");
-        }
         if (g_game_inst && g_logistics_mask) {
             g_logistics_mask = 0;
             run_helper_exec("LOGISTICS_RESET", 0, 0);
@@ -2334,7 +2352,6 @@ static void game_update_hook(MonoObject* self) {
     }
     QcCmd c;
     while (qc_dequeue(&c)) qc_dispatch(&c);
-    if (g_cam_offset) run_helper_cam_tick();
     unsigned int f = (unsigned int)(++g_frame);
     if ((f & 31u) == 0u) {
         if (g_stress_cap >= 0.f) clamp_stress_all(g_stress_cap);
@@ -2496,7 +2513,6 @@ static MonoMethod* g_helper_starmap = 0;
 static MonoMethod* g_helper_exec_main = 0;
 static MonoMethod* g_helper_tick_main = 0;
 static MonoMethod* g_helper_exec_menu = 0;
-static MonoMethod* g_helper_cam_tick = 0;   // Entry.TickCameraOffset（固定镜头偏移每帧校准）
 static char g_helper_path[512] = {0};
 
 static int invoke_helper_str(MonoMethod* m, const char* inStr, char* outBuf, int outCap) {
@@ -2547,22 +2563,6 @@ static int run_helper_preview(const char* inStr, char* outBuf, int outCap) {
 
 static int run_helper_starmap(const char* inStr, char* outBuf, int outCap) {
     return invoke_helper_str(g_helper_starmap, inStr, outBuf, outCap);
-}
-
-// 固定镜头偏移：每 Unity Update 调用一次（仅在 g_cam_offset 开启时），成本 = 一次运行时反射调用
-static void run_helper_cam_tick(void) {
-    if (!g_helper_cam_tick) return;
-    MonoObject* exc = 0;
-    m_runtime_invoke(g_helper_cam_tick, 0, 0, &exc);
-    if (exc) {
-        g_cam_tick_exc = g_cam_tick_exc + 1;
-        if (g_cam_tick_exc > 240) {
-            g_cam_offset = 0;
-            logf("cam: auto-off after helper exceptions");
-        }
-    } else {
-        g_cam_tick_exc = 0;
-    }
 }
 
 static void run_helper_tick(int mask) {
@@ -2724,7 +2724,7 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         // Static capability handshake: pure bookkeeping, no Mono call, safe in menu and in save.
         if (!g_ready) { init(); }
         if (!g_ready) { snprintf(out, outsz, "ERR not-ready"); return; }
-        const char* feats = "camoffset,geysertooltip,immigrantsreroll,dupeprofiles,nomanualdelivery,efficientsupply,betterinfocards,gasoverlay,mapoverlay,automationoverlay";
+        const char* feats = "geysertooltip,immigrantsreroll,dupeprofiles,nomanualdelivery,efficientsupply,betterinfocards,gasoverlay,mapoverlay,automationoverlay";
         int hook = g_game_update_tramp ? 1 : 0;
         int helper = g_helper_exec_main ? 1 : 0;
         int save = world_instance() ? 1 : 0;
@@ -2779,13 +2779,10 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         g_helper_exec_main = m_class_get_method(ec, "ExecMainThread", 1);
         g_helper_tick_main = m_class_get_method(ec, "TickMainThread", 1);
         g_helper_exec_menu = m_class_get_method(ec, "ExecMenuThread", 1);
-        g_helper_cam_tick = m_class_get_method(ec, "TickCameraOffset", 0);   // 0 参数方法，arity=0
-        g_cam_offset = 0;
-        g_cam_tick_exc = 0;
         strncpy(g_helper_path, path, sizeof(g_helper_path) - 1);
         g_helper_path[sizeof(g_helper_path) - 1] = 0;
-        logf("LOADHELPER: ok img=%p prev=%p main=%p tick=%p menu=%p camtick=%p",
-             hi, em, g_helper_exec_main, g_helper_tick_main, g_helper_exec_menu, g_helper_cam_tick);
+        logf("LOADHELPER: ok img=%p prev=%p main=%p tick=%p menu=%p",
+             hi, em, g_helper_exec_main, g_helper_tick_main, g_helper_exec_menu);
         snprintf(out, outsz, "OK loaded");
         return;
     }
@@ -2861,33 +2858,6 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         if (st == 1) {
             strncpy(out, g_hcmd_out, outsz - 1);
             out[outsz - 1] = 0;
-        } else if (st == 0) {
-            snprintf(out, outsz, "ERR main-timeout");
-        } else if (st == -2) {
-            snprintf(out, outsz, "ERR not-in-save");
-        } else {
-            snprintf(out, outsz, "ERR queue:%d", st);
-        }
-        return;
-    }
-    if (!_strnicmp(buf, "CAMOFFSET ", 11)) {
-        // 固定镜头偏移：把参数转给 Helper 主线程执行，成功后由 game_update_hook 每帧重设
-        if (!g_game_update_tramp) { snprintf(out, outsz, "ERR no-hook"); return; }
-        if (!g_helper_exec_main) { snprintf(out, outsz, "ERR no-helper"); return; }
-        if (!g_helper_cam_tick) { snprintf(out, outsz, "ERR no-cam-tick"); return; }
-        const char* pargs = buf + 11;
-        while (*pargs == ' ') ++pargs;
-        if (!pargs[0]) { snprintf(out, outsz, "ERR args"); return; }
-        snprintf(g_hcmd_in, sizeof(g_hcmd_in), "CAMOFFSET %s", pargs);
-        g_hcmd_out[0] = 0;
-        QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_HELPER_CMD;
-        int res = 0;
-        int st = qc_run_sync(c, 5000, &res);
-        if (st == 1) {
-            strncpy(out, g_hcmd_out, outsz - 1);
-            out[outsz - 1] = 0;
-            g_cam_offset = (strstr(g_hcmd_out, "enabled:1") != 0) ? 1 : 0;
-            if (g_cam_offset) g_cam_tick_exc = 0;
         } else if (st == 0) {
             snprintf(out, outsz, "ERR main-timeout");
         } else if (st == -2) {
@@ -3128,8 +3098,8 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         snprintf(out, outsz, n < 0 ? "ERR skillall" : "OK skillall:%d", n); return;
     }
     if (!strncmp(buf, "SPEED", 5)) {
-        int s = atoi(buf + 5);
-        QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SPEED; c.i1 = s;
+        float s = (float)atof(buf + 5);
+        QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_SPEED; c.f1 = s;
         reply_sync(out, outsz, c, 2500);
         return;
     }
@@ -3445,12 +3415,6 @@ static DWORD WINAPI pipe_thread(void* p) {
                 char tmp[256];
                 coreclr_call("__CLIENT_DISCONNECTED__", tmp, sizeof(tmp));
             }
-        } else if (g_cam_offset) {
-            g_cam_offset = 0;
-            g_cam_tick_exc = 0;
-            logf("cam: client disconnected, offset reset");
-            QcCmd co; memset(&co, 0, sizeof(co)); co.type = QC_CAM_OFF;
-            qc_enqueue(co);
         }
         DisconnectNamedPipe(h);
     }

@@ -63,6 +63,88 @@ namespace ONITrainer
         [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax,
             IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
         [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        const int DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19;
+        const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        const int DWMWA_BORDER_COLOR = 34;
+        const int DWMWA_CAPTION_COLOR = 35;
+        const int DWMWA_TEXT_COLOR = 36;
+        const int DWMWCP_ROUND = 2;
+
+        static Icon s_cachedAppIcon;
+        static bool s_iconLoaded;
+
+        public static Icon GetAppIcon()
+        {
+            if (s_iconLoaded) return s_cachedAppIcon;
+            s_iconLoaded = true;
+            try { s_cachedAppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+            catch { s_cachedAppIcon = null; }
+            return s_cachedAppIcon;
+        }
+
+        public static void ApplyDarkWindowChrome(Form f)
+        {
+            if (f == null || f.IsDisposed) return;
+            try
+            {
+                if (f.FormBorderStyle != FormBorderStyle.None)
+                {
+                    Icon ico = GetAppIcon();
+                    if (ico != null && f.Icon != ico) f.Icon = ico;
+                }
+            }
+            catch { }
+
+            EventHandler apply = delegate
+            {
+                if (f.IsDisposed || !f.IsHandleCreated) return;
+                try
+                {
+                    int one = 1;
+                    if (DwmSetWindowAttribute(f.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref one, 4) != 0)
+                        DwmSetWindowAttribute(f.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ref one, 4);
+                    if (f.FormBorderStyle == FormBorderStyle.None)
+                    {
+                        int round = DWMWCP_ROUND;
+                        DwmSetWindowAttribute(f.Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, 4);
+                    }
+                    else
+                    {
+                        // COLORREF = 0x00BBGGRR -> Caption #161A22, Text #F2F5F8, Border #343C4A
+                        int cap = 0x00221A16;
+                        int txt = 0x00F8F5F2;
+                        int brd = 0x004A3C34;
+                        DwmSetWindowAttribute(f.Handle, DWMWA_CAPTION_COLOR, ref cap, 4);
+                        DwmSetWindowAttribute(f.Handle, DWMWA_TEXT_COLOR, ref txt, 4);
+                        DwmSetWindowAttribute(f.Handle, DWMWA_BORDER_COLOR, ref brd, 4);
+                    }
+                }
+                catch { }
+            };
+
+            if (f.IsHandleCreated) apply(f, EventArgs.Empty);
+            f.HandleCreated += apply;
+        }
+
+        public static void AttachWindowDrag(Form f, Control handle)
+        {
+            if (f == null || handle == null) return;
+            handle.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left || f.IsDisposed || !f.IsHandleCreated) return;
+                try
+                {
+                    ReleaseCapture();
+                    SendMessage(f.Handle, 0x00A1, new IntPtr(2), IntPtr.Zero); // WM_NCLBUTTONDOWN + HTCAPTION
+                }
+                catch { }
+            };
+        }
 
         public static IntPtr FindGameWindow(int pid)
         {
