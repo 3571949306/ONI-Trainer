@@ -1,11 +1,11 @@
 "workshopitem"
 {
 	"appid"		"457140"
-	"publishedfileid"		"0"
+	"publishedfileid"		"3858103753"
 	"contentfolder"		"c:\\Users\\ttc\\Desktop\\ONI-Trainer\\dist\\mod\\ONITrainer"
 	"previewfile"		"c:\\Users\\ttc\\Desktop\\ONI-Trainer\\dist\\mod\\ONITrainer\\preview.png"
 	"visibility"		"2"
-	"title"		"ONI-Trainer (缺氧修改器 Mod版)"
-	"description"		"与独立修改器共享核心的游戏内全功能修改器，同时兼容原版 Mono 与 OniMoono。"
-	"changenote"		"v2.4.0: 修复新存档难度页变英文问题；全新互动科技树研究计划；0.5x~7x 分档倍速滑块；屏幕中心 30% 智能喷泉提示；自动记忆并恢复复制人与持续辅助开关；精简移除冗余面板。"
+	"title"		"ONI-Trainer 缺氧修改器 (In-Game Trainer & QoL Mod)"
+	"description"		"缺氧全功能游戏内修改器与辅助工具面板（自动中英文，成就正常）。项目地址 / Project: https://github.com/3571949306/ONI-Trainer | All-in-one in-game trainer & QoL toolkit for ONI (Auto CN/EN, achievement-safe)."
+	"changenote"		"v2.4.0: 合并为统一中英双语创意工坊条目（根据游戏语言自动切换），附上项目地址 https://github.com/3571949306/ONI-Trainer。 | Unified into a single bilingual Workshop item (auto CN/EN) with GitHub repo link."
 }

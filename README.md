@@ -54,15 +54,14 @@ WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正�
 - 构建脚本同时产出两套形态：
   1. 独立单文件可执行程序：**`dist\ONI-Trainer.exe`**（同步复制到根目录 `ONI-Trainer.exe`，内置 `ONIBridge.dll`、`ONIPreviewHelper.dll`、`ONIWorldGenWorker.exe`），兼容原版 Unity Mono 与 OniMoono（CoreCLR，`Sandbox Off` 模式）。
   2. Steam 创意工坊完全体 Mod：**`dist\mod\ONITrainer\`**（仅包含 `ONITrainerMod.dll`、`mod.yaml`、`mod_info.yaml`、`preview.png`），使用游戏内原生 UI 面板，同时兼容原版游戏与 OniMoono（含 `Sandbox Standard / Strict` 沙盒模式）：
-     - 中文创意工坊：[ONI-Trainer (缺氧修改器 Mod版)](https://steamcommunity.com/sharedfiles/filedetails/?id=3858103753)
-     - English Workshop: [ONI-Trainer (In-Game Trainer & QoL Mod)](https://steamcommunity.com/sharedfiles/filedetails/?id=3858104833)
+     - Steam 创意工坊（中英双语统一版）：[ONI-Trainer 缺氧修改器 (In-Game Trainer & QoL Mod)](https://steamcommunity.com/sharedfiles/filedetails/?id=3858103753)
 - Mod 版安装、交互与快捷键：
   - 订阅创意工坊后在游戏主菜单「模组 / Mods」勾选启用并重启游戏即可；本地测试可将 `dist\mod\ONITrainer` 复制到 `Documents\Klei\OxygenNotIncluded\mods\Local\ONITrainer`。
   - **自动语言识别**：游戏语言设为简体中文或繁体中文时自动显示简体中文，其余语言自动显示英文。
   - **防误触输入隔离**：打开或悬停 Mod 窗口时会自动拦截鼠标点击、拖拽与滚轮，不会误触下方游戏建筑或缩放视角。
   - **窗口自由拖动与强杀位置记忆**：顶部状态条及全部功能浮窗均可按住顶栏拖动位置；位置变更会即时原子落盘，即使通过结束进程关闭游戏也能记住位置。
   - **首次启动 5 页功能引导**：首次进游自动弹出功能介绍与全功能总览（也可随时在主面板右上点「引导 ?」重开）。
-  - **默认快捷键**：`Alt+~` / `F11` 切换面板、`Alt+Z` 快捷存档快照、`Alt+1/2/3` 切 1×/3×/10× 速度、`F5..F10` 沿用修改器快捷功能（全部支持游戏内改键与 UI 缩放）。
+  - **默认快捷键**：`Alt+~` / `F11` 切换面板、`Alt+Z` 快捷存档快照、`Alt+1/2/3` 切 1×/3×/7× 速度、`F5..F10` 沿用修改器快捷功能（全部支持游戏内改键与 UI 缩放）。
 
 ## 文件
 
@@ -72,7 +71,7 @@ WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正�
 - `ONIBridge.dll` / `ONIPreviewHelper.dll` / `ONIWorldGenWorker.exe` — 原生桥接、托管 Helper 与 headless 世界生成宿主（已内嵌到 EXE 中，分发时无需附带）
 - `build.ps1` — 一键构建脚本（同时输出独立单文件 EXE 与 Steam 创意工坊 Mod）
 - `src/Mod/` — Mod 版全套游戏内界面、双语、引导与持久化源码（`ModL10n.cs`、`ModEntry.cs`、`ModStorage.cs`、`ModUiTheme.cs`、`ModDataDecoders.cs`、`ModGuideWindow.cs`、`ModHost.cs`、`ModTabCommonAndDupes.cs`、`ModTabWorldAndGeysers.cs`、`ModTabWorkshop.cs`、`ModFloatingOverlays.cs`、`ModTabToolsAndSeeds.cs`、`mod.yaml`、`mod_info.yaml`、`preview.png`、`workshop.vdf.example`）
-- `src/Trainer/` — C# WinForms 源码（`MainForm.cs`、`OverlayForm.cs`、`OverlayWindowHelper.cs`、`SeedFinderForm.cs`、`SeedFilterPreset.cs`、`WorldGenEngine.cs`、`MapPreviewData.cs`、`StarmapData.cs`、`StarmapForm.cs`、`MapPreviewForm.cs`、`ClusterOverviewForm.cs`、`ResourceLedger.cs`、`ResourceLedgerForm.cs`、`SeedReportPngRenderer.cs`、`SaveSnapshotManager.cs`、`SaveHeaderInspector.cs`、`DiagnosticsForm.cs`、`CommunitySeedForm.cs`、`SeedFavorites.cs`、`SeedHistoryForm.cs`、`DupeSkillForm.cs`、`DupeEditorForm.cs`、`GeyserEditorForm.cs`、`ElementPickerForm.cs`、`SettingsForm.cs`、`TrainerSettings.cs`、`AppUpdater.cs`、`Bridge.cs`、`Mem.cs`、`Program.cs`、`app.manifest`）、`Ui/`（`UiTheme.cs`、`TrainerL10n.cs`、`UiMessage.cs`、`ConfirmDialog.cs`）与 `Features/`（`FeatureRegistry.cs`、`FeatureSettings.cs`、`FeatureRuntime.cs`、`FeaturePage.cs`、`FavoriteResources.cs`、`ResearchQueueForm.cs`、`GeyserTooltipService.cs`、`GeyserTooltipForm.cs`、`CameraPanController.cs`、`DupeProfileStore.cs`、`ImmigrantsService.cs`、`ImmigrantsRerollForm.cs`、`DupeProfilesForm.cs`、`LogisticsStore.cs`、`LogisticsService.cs`、`NoManualDeliveryForm.cs`、`EfficientSupplyForm.cs`、`OverlayData.cs`、`BetterInfoCardsForm.cs`、`GasOverlayForm.cs`、`MapOverlayForm.cs`、`AutomationOverlayForm.cs`）
+- `src/Trainer/` — C# WinForms 源码（`MainForm.cs`、`OverlayForm.cs`、`OverlayWindowHelper.cs`、`SeedFinderForm.cs`、`SeedFilterPreset.cs`、`WorldGenEngine.cs`、`MapPreviewData.cs`、`StarmapData.cs`、`StarmapForm.cs`、`MapPreviewForm.cs`、`ClusterOverviewForm.cs`、`ResourceLedger.cs`、`ResourceLedgerForm.cs`、`SeedReportPngRenderer.cs`、`SaveSnapshotManager.cs`、`SaveHeaderInspector.cs`、`DiagnosticsForm.cs`、`CommunitySeedForm.cs`、`SeedFavorites.cs`、`SeedHistoryForm.cs`、`DupeSkillForm.cs`、`DupeEditorForm.cs`、`GeyserEditorForm.cs`、`ElementPickerForm.cs`、`SettingsForm.cs`、`TrainerSettings.cs`、`AppUpdater.cs`、`Bridge.cs`、`Mem.cs`、`Program.cs`、`app.manifest`）、`Ui/`（`UiTheme.cs`、`TrainerL10n.cs`、`UiMessage.cs`、`ConfirmDialog.cs`）与 `Features/`（`FeatureRegistry.cs`、`FeatureSettings.cs`、`FeatureRuntime.cs`、`FeaturePage.cs`、`FavoriteResources.cs`、`ResearchPlanStore.cs`、`ResearchQueueService.cs`、`ResearchQueueForm.cs`、`GeyserTooltipService.cs`、`GeyserTooltipForm.cs`、`DupeProfileStore.cs`、`ImmigrantsService.cs`、`ImmigrantsRerollForm.cs`、`DupeProfilesForm.cs`、`LogisticsStore.cs`、`LogisticsService.cs`、`NoManualDeliveryForm.cs`、`EfficientSupplyForm.cs`、`OverlayData.cs`、`BetterInfoCardsForm.cs`、`GasOverlayForm.cs`、`MapOverlayForm.cs`、`AutomationOverlayForm.cs`）
 - `src/PreviewHelper/ONIPreviewHelper.cs` + `CoreClrBridgeHost.cs` — 零游戏编译依赖的进程内组件（同时服务独立 EXE 注入路径与 Mod 进程内 `ModBindMainThread`/`ModExec`/`ModTickFrame` 入口，包含 `ONIP` v2 预览生成、原生六边形星图与 POI 分配、故事/混搭与间歇泉产出评级计算、`ExecMenuThread` 与存档内 `ExecMainThread`/`TickMainThread`、工坊物流/候选重抽与 `ONIG`/`ONIM`/`ONIA` 只读覆盖快照采集）
 - `src/Bridge/bridge.cpp` — 原生双运行时桥接助手 DLL 源码（自动检测 Mono `mono-2.0-bdwgc.dll` 或 OniMoono `coreclr.dll` + `hostfxr.dll`，命名管道、`Game.Update` / `PlayerLoop` 主线程同步与全部命令转发）
 - `src/Worker/worldgen_worker.cpp` — 无头世界生成工作进程源码
