@@ -59,6 +59,7 @@ namespace ONITrainer.Features
             _immigrants = new ImmigrantsService(getBridge, log);
             _logistics = new LogisticsService(getBridge, log);
             ResearchPlanStore.Changed += OnResearchPlanChanged;
+            _researchService.DiagnosticsChanged += OnResearchPlanChanged;
             FeatureRuntime.SaveChanged += OnSaveChanged;
             DupeProfileStore.Changed += OnDupeProfileStoreChanged;
             LogisticsStore.Changed += OnLogisticsStoreChanged;
@@ -164,6 +165,7 @@ namespace ONITrainer.Features
                 owner.FormClosing += delegate
                 {
                     try { ResearchPlanStore.Changed -= OnResearchPlanChanged; } catch { }
+                    try { _researchService.DiagnosticsChanged -= OnResearchPlanChanged; } catch { }
                     try { DupeProfileStore.Changed -= OnDupeProfileStoreChanged; } catch { }
                     try { LogisticsStore.Changed -= OnLogisticsStoreChanged; } catch { }
                     try { StopGeyserTooltip(false); } catch { }
@@ -307,14 +309,25 @@ namespace ONITrainer.Features
             if (_badgeResearch == null) return;
             FeatureDefinition def = FeatureRegistry.Get(FeatureId.ResearchQueue);
             bool on = def != null && FeatureSettings.IsFeatureEnabled(def);
-            ResearchPlan p = ResearchPlanStore.GetDefaultPlan();
+            SaveIdentity si = _researchService != null ? _researchService.CurrentSave : null;
+            ResearchPlan p = ResearchPlanStore.GetEffectivePlanForSave(si);
             int n = p != null ? p.TechIds.Count : 0;
-            _badgeResearch.Text = on ? (n > 0 ? ("已开 · " + n + " 项") : "运行中") : "可用";
+            bool isSaveMode = p != null && p.IsSaveMode;
+            if (on)
+                _badgeResearch.Text = n > 0 ? ((isSaveMode ? "存档·" : "预案·") + n + "项") : "运行中";
+            else
+                _badgeResearch.Text = "可用";
             _badgeResearch.ForeColor = C(on ? ACC : SUB);
             _badgeResearch.BackColor = C(on ? 0x173B33 : INPUT);
             _badgeResearch.BorderColor = C(on ? 0x2A6B59 : BORDER);
             if (p != null)
-                _tip.SetToolTip(_badgeResearch, "默认方案：" + p.Name + "（" + n + " 项科技，新档开启后自动推进）");
+            {
+                string tip = (isSaveMode ? "当前存档模式：" : "当前预案模式：") + p.Name +
+                    "（" + n + " 项科技，后台自动推进）";
+                if (_researchService != null && !string.IsNullOrEmpty(_researchService.LastError))
+                    tip += "\r\n错误：" + _researchService.LastError;
+                _tip.SetToolTip(_badgeResearch, tip);
+            }
         }
 
         // ---------- 功能开关联动（启动/停止） ----------

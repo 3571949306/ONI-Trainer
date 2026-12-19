@@ -1,0 +1,530 @@
+CAT	_ColonyDevelopment	殖民地发展	Colony Development
+CAT	_Computers	自动化	Computers
+CAT	_Decor	装饰	Decor
+CAT	_Food	食物	Food
+CAT	_Gases	气体	Gases
+CAT	_Liquids	液体	Liquids
+CAT	_Medicine	医疗	Medicine
+CAT	_Power	电力	Power
+CAT	_RadiationTech	辐射技术	Radiation Technologies
+CAT	_Rockets	火箭	Rocketry
+CAT	_Solids	固体材料	Solid Material
+CAT	_Suits	太空服	Exosuits
+TECH	Acoustics	扩音器	Sound Amplifiers
+TECH	AdvancedDistillation	乳化	Emulsification
+TECH	AdvancedFiltration	分离	Filtration
+TECH	AdvancedNuclearResearch	进阶材料科学研究	More Materials Science Research
+TECH	AdvancedPowerRegulation	高级电力调节	Advanced Power Regulation
+TECH	AdvancedResearch	高级研究	Advanced Research
+TECH	AdvancedSanitation	高级卫生	Advanced Sanitation
+TECH	AdvancedScanners	敏感微成像	Sensitive Microimaging
+TECH	Agriculture	农业	Agriculture
+TECH	AnimalComfort	生物舒适	Creature Comforts
+TECH	AnimalControl	动物控制	Animal Control
+TECH	ArtificialFriends	人工伙伴	Artificial Friends
+TECH	Artistry	艺术表达	Artistic Expression
+TECH	BasicRefinement	蛮力精炼	Brute-Force Refinement
+TECH	BasicRocketry	火箭入门	Introductory Rocketry
+TECH	BetterHydroCarbonPropulsion	改良烃类燃料推进	Improved Hydrocarbon Propulsion
+TECH	Bioengineering	生物工程	Bioengineering
+TECH	CargoI	固体货舱	Solid Cargo
+TECH	CargoII	液气货舱	Liquid and Gas Cargo
+TECH	CargoIII	特殊货舱	Unique Cargo
+TECH	Catalytics	催化剂	Catalytics
+TECH	Clothing	纺织生产	Textile Production
+TECH	Combustion	内燃机	Internal Combustion
+TECH	CrashPlan	撞击计划	Crash Plan
+TECH	CryoFuelPropulsion	低温燃料推进	Cryofuel Propulsion
+TECH	DairyOperation	咸乳供应	Brackene Flow
+TECH	DataScience	数据科学	Data Science
+TECH	DataScienceBaseGame	数据科学	Data Science
+TECH	DirectedAirStreams	除污	Decontamination
+TECH	Distillation	精馏	Distillation
+TECH	DupeTrafficControl	信息处理	Computing
+TECH	DurableLifeSupport	持久生命维持	Durable Life Support
+TECH	EnginesI	固体燃料燃烧	Solid Fuel Combustion
+TECH	EnginesII	烃类燃料燃烧	Hydrocarbon Combustion
+TECH	EnginesIII	低温燃料燃烧	Cryofuel Combustion
+TECH	EnvironmentalAppreciation	环境鉴赏	Environmental Appreciation
+TECH	FarmingTech	基础耕种	Basic Farming
+TECH	FineArt	艺术	Fine Art
+TECH	FineDining	食物制备	Meal Preparation
+TECH	FinerDining	美食制备	Gourmet Meal Preparation
+TECH	FlowRedirection	流动重导	Flow Redirection
+TECH	FoodRepurposing	食物再利用	Food Repurposing
+TECH	GasDistribution	气体分配	Gas Distribution
+TECH	GasPiping	通风	Ventilation
+TECH	GenericSensors	通用传感器	Generic Sensors
+TECH	GlassFurnishings	玻璃吹制	Glass Blowing
+TECH	HVAC	暖通空调	HVAC
+TECH	HighPressureForging	加压锻造	Pressurized Forging
+TECH	HighTempForging	超热锻造	Superheated Forging
+TECH	HighVelocityDestruction	高速破坏	High Velocity Destruction
+TECH	HighVelocityTransport	高速运输	High Velocity Transport
+TECH	HydrocarbonPropulsion	烃类燃料推进	Hydrocarbon Propulsion
+TECH	ImprovedCombustion	化石燃料	Fossil Fuels
+TECH	ImprovedGasPiping	改良通风	Improved Ventilation
+TECH	ImprovedLiquidPiping	改良水管	Improved Plumbing
+TECH	ImprovedOxygen	空气系统	Air Systems
+TECH	InteriorDecor	室内装潢	Interior Decor
+TECH	Jetpacks	个人飞行	Personal Flight
+TECH	Jobs	职业管理	Employment
+TECH	LiquidDistribution	液体分配	Liquid Distribution
+TECH	LiquidFiltering	基于液体的精炼工艺	Liquid-Based Refinement Processes
+TECH	LiquidPiping	水管	Plumbing
+TECH	LiquidTemperature	液体微调	Liquid Tuning
+TECH	LogicCircuits	高级自动化	Advanced Automation
+TECH	LogicControl	智能家居	Smart Home
+TECH	Luxury	豪华家装	Home Luxuries
+TECH	MedicineI	药物学	Pharmacology
+TECH	MedicineII	医疗设备	Medical Equipment
+TECH	MedicineIII	病原体诊断	Pathogen Diagnostics
+TECH	MedicineIV	靶向药物	Micro-Targeted Medicine
+TECH	Missiles	导弹	Missiles
+TECH	Monuments	丰碑	Monuments
+TECH	Multiplexing	多路传输	Multiplexing
+TECH	NotificationSystems	通知系统	Notification Systems
+TECH	NuclearPropulsion	辐射粒子推进	Radbolt Propulsion
+TECH	NuclearRefinement	辐射精炼	Radiation Refinement
+TECH	NuclearResearch	材料科学研究	Materials Science Research
+TECH	NuclearStorage	辐射粒子控制	Radbolt Containment
+TECH	ParallelAutomation	并行自动化	Parallel Automation
+TECH	Plastics	塑料制造	Plastic Manufacturing
+TECH	PortableGasses	便携气体	Portable Gases
+TECH	PowerRegulation	电力调节	Power Regulation
+TECH	PrecisionPlumbing	高级咖啡	Advanced Caffeination
+TECH	PressureManagement	气压管理	Pressure Management
+TECH	PrettyGoodConductors	低阻导体	Low-Resistance Conductors
+TECH	RadiationProtection	辐射防护	Radiation Protection
+TECH	Ranching	养殖	Ranching
+TECH	RefinedObjects	精致翻修	Refined Renovations
+TECH	RefractiveDecor	高雅文化	High Culture
+TECH	RenaissanceArt	复兴艺术	Renaissance Art
+TECH	RenewableEnergy	可再生能源	Renewable Energy
+TECH	RoboticTools	机器人工具	Robotic Tools
+TECH	SanitationSciences	卫生设备	Sanitation
+TECH	Screens	新媒体	New Media
+TECH	SkyDetectors	天体探测	Celestial Detection
+TECH	SmartStorage	智能存储	Smart Storage
+TECH	Smelting	熔炼	Smelting
+TECH	SolidManagement	固体管理	Solid Management
+TECH	SolidSpace	固体控制	Solid Control
+TECH	SolidTransport	固体运输	Solid Transport
+TECH	SpaceCombustion	高级内燃机	Advanced Combustion
+TECH	SpaceGas	高级气体流动	Advanced Gas Flow
+TECH	SpacePower	太空电力	Space Power
+TECH	SpaceProgram	太空计划	Space Program
+TECH	Suits	危险防护	Hazard Protection
+TECH	TemperatureModulation	温度调节	Temperature Modulation
+TECH	TravelTubes	运载管道	Transit Tubes
+TECH	ValveMiniaturization	泵小型化	Valve Miniaturization
+ITEM	AdvancedCraftingTable	焊接台	Soldering Station
+ITEM	AdvancedDoctorStation	病诊站	Disease Clinic
+ITEM	AdvancedResearchCenter	超级计算机	Super Computer
+ITEM	AirBorneCritterCondo	飞行小动物公寓	Airborne Critter Condo
+ITEM	AirConditioner	气温调节器	Thermo Regulator
+ITEM	AirFilter	空气净化器	Deodorizer
+ITEM	AlgaeDistillery	藻类蒸馏器	Algae Distiller
+ITEM	AlgaeHabitat	藻类箱	Algae Terrarium
+ITEM	Apothecary	配药桌	Apothecary
+ITEM	ArcadeMachine	游戏机台	Arcade Cabinet
+ITEM	ArtifactAnalysisStation	工艺品分析站	Artifact Analysis Station
+ITEM	ArtifactCargoBay	工艺品运输舱	Artifact Transport Module
+ITEM	AstronautTrainingCenter	太空过山车	Space Racer
+ITEM	AtmoSuit	气压服模型	Atmo Suit
+ITEM	AutoMiner	自动采矿机	Robo-Miner
+ITEM	AutomationOverlay	自动化概览	Automation Overlay
+ITEM	BatteryMedium	巨型蓄电池	Jumbo Battery
+ITEM	BatteryModule	蓄电池舱	Battery Module
+ITEM	BatterySmart	智能蓄电池	Smart Battery
+ITEM	BeachChair	沙滩椅	Beach Chair
+ITEM	BetaResearchPoint	高级研究能力	Advanced Research
+ITEM	BiodieselEngineCluster	生物柴油引擎	Biodiesel Engine
+ITEM	Booster_Mod_Swim	游泳破解增幅块	Swim Hack Booster
+ITEM	BottleEmptierConduitGas	气罐抽出器	Canister Drainer
+ITEM	BottleEmptierConduitLiquid	液桶抽出器	Bottle Drainer
+ITEM	BottleEmptierGas	气罐排倒器	Canister Emptier
+ITEM	BunkerDoor	地堡门	Bunker Door
+ITEM	BunkerTile	地堡砖	Bunker Tile
+ITEM	CO2Engine	二氧化碳引擎	Carbon Dioxide Engine
+ITEM	CO2Scrubber	碳素脱离器	Carbon Skimmer
+ITEM	Campfire	柴火炉	Wood Heater
+ITEM	Canvas	空白画布	Blank Canvas
+ITEM	CanvasTall	纵向画布	Portrait Canvas
+ITEM	CanvasWide	横向画布	Landscape Canvas
+ITEM	CargoBay	货舱	Cargo Bay
+ITEM	CargoBayCluster	大型货舱	Large Cargo Bay
+ITEM	CarpetTile	地毯砖	Carpeted Tile
+ITEM	CeilingFossilSculpture	垂吊化石雕塑块	Hanging Fossil Block
+ITEM	CeilingLight	吸顶灯	Ceiling Light
+ITEM	Checkpoint	复制人检查站	Duplicant Checkpoint
+ITEM	ChemicalRefinery	乳化器	Emulsifier
+ITEM	Chlorinator	漂白石料斗	Bleach Stone Hopper
+ITEM	ClothingAlterationStation	时装翻新器	Clothing Refashionator
+ITEM	ClothingFabricator	纺织机	Textile Loom
+ITEM	ClusterTelescope	望远镜	Telescope
+ITEM	ClusterTelescopeEnclosed	隔绝式望远镜	Enclosed Telescope
+ITEM	CometDetector	太空扫描仪	Space Scanner
+ITEM	CommandModule	指挥舱	Command Capsule
+ITEM	Compost	堆肥堆	Compost
+ITEM	ContactConductivePipeBridge	导热板	Conduction Panel
+ITEM	ConveyorOverlay	运输概览	Conveyor Overlay
+ITEM	CookingStation	电动烤炉	Electric Grill
+ITEM	CornerMoulding	边角饰件	Corner Trim
+ITEM	CraftingTable	工作台	Crafting Station
+ITEM	CreatureAirTrap	飞行小动物陷阱	Airborne Critter Trap
+ITEM	CreatureFeeder	小动物喂食器	Critter Feeder
+ITEM	CreatureGroundTrap	小动物陷阱	Critter Trap
+ITEM	CritterCondo	小动物公寓	Critter Condo
+ITEM	CritterDropOff	小动物放生点	Critter Drop-Off
+ITEM	CritterPickUp	小动物移取点	Critter Pick-Up
+ITEM	CrownMoulding	天花板饰件	Ceiling Trim
+ITEM	DLC1CosmicResearchCenter	虚拟天象仪	Virtual Planetarium
+ITEM	DataMiner	数据挖掘仪	Data Miner
+ITEM	DecontaminationShower	除污淋浴隔间	Decontamination Shower
+ITEM	Deepfryer	油炸锅	Deep Fryer
+ITEM	DeltaResearchPoint	材料科学研究能力	Applied Sciences Research
+ITEM	Desalinator	脱盐器	Desalinator
+ITEM	DiamondPress	钻石压机	Diamond Press
+ITEM	DiningTable	小餐桌	Mess Table
+ITEM	DisposableElectrobank_RawMetal	金属移动电源模型	Metal Power Bank
+ITEM	DisposableElectrobank_UraniumOre	铀矿移动电源模型	Atomic Power Bank
+ITEM	DoctorStation	医务站	Sick Bay
+ITEM	DrySuit	泳装	Swimwear
+ITEM	EggCracker	敲蛋桌	Egg Cracker
+ITEM	EggIncubator	孵化器	Incubator
+ITEM	Electrobank	复用移动电源	Eco Power Bank
+ITEM	ElectrobankCharger	移动电源充电机	Power Bank Charger
+ITEM	Electrolyzer	电解器	Electrolyzer
+ITEM	EspressoMachine	浓缩咖啡机	Espresso Machine
+ITEM	EthanolDistillery	乙醇蒸馏器	Ethanol Distiller
+ITEM	ExobaseHeadquarters	迷你舱	Mini-Pod
+ITEM	ExteriorWall	干板墙	Drywall
+ITEM	FabricatedWoodMaker	胶合板压机	Plywood Press
+ITEM	FarmStation	农业站	Farm Station
+ITEM	FarmTile	土培砖	Farm Tile
+ITEM	FertilizerMaker	肥料合成器	Fertilizer Synthesizer
+ITEM	FetchDrone	飞寻机模型	Flydo Pattern
+ITEM	FirePole	消防滑杆	Fire Pole
+ITEM	FishDeliveryPoint	鱼类放生点	Fish Release
+ITEM	FishFeeder	喂鱼器	Fish Feeder
+ITEM	FishPickUp	鱼类移取点	Fish Pick-Up
+ITEM	FloorLamp	电灯	Lamp
+ITEM	FloorSwitch	压力板	Weight Plate
+ITEM	FlowerVase	花盆	Flower Pot
+ITEM	FlowerVaseHanging	垂吊花盆	Hanging Pot
+ITEM	FlowerVaseHangingFancy	透明花盆	Aero Pot
+ITEM	FlowerVaseWall	墙壁花盆	Wall Pot
+ITEM	FlushToilet	抽水马桶	Lavatory
+ITEM	FoodDehydrator	脱水机	Dehydrator
+ITEM	FoodRehydrator	充水机	Rehydrator
+ITEM	ForgeTools	锻造工具	Forge Tools
+ITEM	FossilSculpture	化石雕塑块	Fossil Block
+ITEM	Gantry	通行支架	Gantry
+ITEM	GasBottler	气体装罐器	Canister Filler
+ITEM	GasCargoBay	气罐货舱	Gas Cargo Canister
+ITEM	GasCargoBayCluster	大型气罐货舱	Large Gas Cargo Canister
+ITEM	GasCargoBaySmall	气罐货舱	Gas Cargo Canister
+ITEM	GasConduit	气体管道	Gas Pipe
+ITEM	GasConduitBridge	气体管桥	Gas Bridge
+ITEM	GasConduitDiseaseSensor	气体管道病菌传感器	Gas Pipe Germ Sensor
+ITEM	GasConduitElementSensor	气体管道元素传感器	Gas Pipe Element Sensor
+ITEM	GasConduitRadiant	导热气体管道	Radiant Gas Pipe
+ITEM	GasConduitTemperatureSensor	气体管道温度传感器	Gas Pipe Thermo Sensor
+ITEM	GasFilter	气体筛选器	Gas Filter
+ITEM	GasLimitValve	气体计量阀	Gas Meter Valve
+ITEM	GasLogicValve	气体截断阀	Gas Shutoff
+ITEM	GasMiniPump	小型气泵	Mini Gas Pump
+ITEM	GasPermeableMembrane	透气砖	Airflow Tile
+ITEM	GasPump	气泵	Gas Pump
+ITEM	GasReservoir	储气库	Gas Reservoir
+ITEM	GasValve	气体调节阀	Gas Valve
+ITEM	GasVent	排气口	Gas Vent
+ITEM	GasVentHighPressure	高压排气口	High Pressure Gas Vent
+ITEM	Generator	煤炭发电机	Coal Generator
+ITEM	GeneticAnalysisStation	植物分析仪	Botanical Analyzer
+ITEM	GeoTuner	地质调谐仪	Geotuner
+ITEM	GlassCeilingLight	玻璃水母吸顶灯	Glass Jelly Ceiling Light
+ITEM	GlassExteriorWall	玻璃背景墙	Glass Backwall
+ITEM	GlassForge	玻璃熔炉	Glass Forge
+ITEM	GlassTile	窗户砖	Window Tile
+ITEM	GourmetCookingStation	燃气灶	Gas Range
+ITEM	GunkEmptier	粘渣油提取器	Gunk Extractor
+ITEM	HEPBattery	辐射粒子蓄存器	Radbolt Chamber
+ITEM	HEPBridgeTile	辐射粒子接合板	Radbolt Joint Plate
+ITEM	HEPEngine	辐射粒子引擎	Radbolt Engine
+ITEM	HabitatModuleMedium	太空员舱	Spacefarer Module
+ITEM	HabitatModuleSmall	单太空员前锥	Solo Spacefarer Nosecone
+ITEM	HandSanitizer	手部消毒站	Hand Sanitizer
+ITEM	HighEnergyParticleRedirector	辐射粒子变向器	Radbolt Reflector
+ITEM	HighEnergyParticleSpawner	辐射粒子发生器	Radbolt Generator
+ITEM	HighWattageWire	高负荷电线	Heavi-Watt Wire
+ITEM	HotTub	热水浴缸	Hot Tub
+ITEM	HydrogenEngine	液氢引擎	Hydrogen Engine
+ITEM	HydrogenEngineCluster	液氢引擎	Hydrogen Engine
+ITEM	HydrogenGenerator	氢气发电机	Hydrogen Generator
+ITEM	HydroponicFarm	液培砖	Hydroponic Farm
+ITEM	IceCooledFan	冰冷风扇	Ice-E Fan
+ITEM	IceKettle	融冰壶	Ice Liquefier
+ITEM	IceMachine	制冰机	Ice Maker
+ITEM	IceSculpture	冰雕塑块	Ice Block
+ITEM	InsulatedDoor	隔热门	Insulated Door
+ITEM	InsulatedGasConduit	隔热气体管道	Insulated Gas Pipe
+ITEM	InsulatedLiquidConduit	隔热液体管道	Insulated Liquid Pipe
+ITEM	InsulationTile	隔热砖	Insulated Tile
+ITEM	ItemPedestal	基座	Pedestal
+ITEM	JetSuit	喷气服模型	Jet Suit
+ITEM	JetSuitLocker	喷气服存放柜	Jet Suit Dock
+ITEM	JetSuitMarker	喷气服检查站	Jet Suit Checkpoint
+ITEM	Juicer	榨汁机	Juicer
+ITEM	KeroseneEngine	石油引擎	Petroleum Engine
+ITEM	KeroseneEngineCluster	石油引擎	Petroleum Engine
+ITEM	KeroseneEngineClusterSmall	小型石油引擎	Small Petroleum Engine
+ITEM	Kiln	窑炉	Kiln
+ITEM	KitchenTools	烹饪工具	Cooking Tools
+ITEM	LadderBed	梯床	Ladder Bed
+ITEM	LadderFast	塑料梯子	Plastic Ladder
+ITEM	LandingBeacon	定位信标	Targeting Beacon
+ITEM	LargeBackwallFarm	墙壁种植箱	Wall Planter
+ITEM	LargeElectrobankDischarger	大型放电器	Large Discharger
+ITEM	LaunchPad	火箭平台	Rocket Platform
+ITEM	LeadSuit	铅服模型	Lead Suit
+ITEM	LeadSuitLocker	铅服存放柜	Lead Suit Dock
+ITEM	LeadSuitMarker	铅服检查站	Lead Suit Checkpoint
+ITEM	LiquidBottler	液体装桶器	Bottle Filler
+ITEM	LiquidCargoBay	液缸货舱	Liquid Cargo Tank
+ITEM	LiquidCargoBayCluster	大型液缸货舱	Large Liquid Cargo Tank
+ITEM	LiquidCargoBaySmall	液缸货舱	Liquid Cargo Tank
+ITEM	LiquidConditioner	液温调节器	Thermo Aquatuner
+ITEM	LiquidConduit	液体管道	Liquid Pipe
+ITEM	LiquidConduitBridge	液体管桥	Liquid Bridge
+ITEM	LiquidConduitDiseaseSensor	液体管道病菌传感器	Liquid Pipe Germ Sensor
+ITEM	LiquidConduitElementSensor	液体管道元素传感器	Liquid Pipe Element Sensor
+ITEM	LiquidConduitRadiant	导热液体管道	Radiant Liquid Pipe
+ITEM	LiquidConduitTemperatureSensor	液体管道温度传感器	Liquid Pipe Thermo Sensor
+ITEM	LiquidFilter	液体筛选器	Liquid Filter
+ITEM	LiquidFuelTank	液缸燃料舱	Liquid Fuel Tank
+ITEM	LiquidFuelTankCluster	大型液缸燃料舱	Large Liquid Fuel Tank
+ITEM	LiquidHeater	液体加热器	Liquid Tepidizer
+ITEM	LiquidLimitValve	液体计量阀	Liquid Meter Valve
+ITEM	LiquidLogicValve	液体截断阀	Liquid Shutoff
+ITEM	LiquidMiniPump	小型液泵	Mini Liquid Pump
+ITEM	LiquidPump	液泵	Liquid Pump
+ITEM	LiquidReservoir	储液库	Liquid Reservoir
+ITEM	LiquidValve	液体调节阀	Liquid Valve
+ITEM	LiquidVent	排液口	Liquid Vent
+ITEM	LogicAlarm	自动化通知器	Automated Notifier
+ITEM	LogicClusterLocationSensor	星图位置传感器	Starmap Location Sensor
+ITEM	LogicCounter	信号计数器	Signal Counter
+ITEM	LogicCritterCountSensor	小动物传感器	Critter Sensor
+ITEM	LogicDiseaseSensor	病菌传感器	Germ Sensor
+ITEM	LogicDuplicantSensor	复制人运动传感器	Duplicant Motion Sensor
+ITEM	LogicElementSensorGas	气体元素传感器	Gas Element Sensor
+ITEM	LogicElementSensorLiquid	液体元素传感器	Liquid Element Sensor
+ITEM	LogicGateAND	与门	AND Gate
+ITEM	LogicGateBUFFER	缓冲门	BUFFER Gate
+ITEM	LogicGateDemultiplexer	信号分配器	Signal Distributor
+ITEM	LogicGateFILTER	过滤门	FILTER Gate
+ITEM	LogicGateMultiplexer	信号选择器	Signal Selector
+ITEM	LogicGateNOT	非门	NOT Gate
+ITEM	LogicGateOR	或门	OR Gate
+ITEM	LogicGateXOR	异或门	XOR Gate
+ITEM	LogicHEPSensor	辐射粒子传感器	Radbolt Sensor
+ITEM	LogicHammer	音槌	Hammer
+ITEM	LogicInterasteroidReceiver	信号接收器	Automation Receiver
+ITEM	LogicInterasteroidSender	信号播报器	Automation Broadcaster
+ITEM	LogicLightSensor	光线传感器	Light Sensor
+ITEM	LogicMemory	锁存器	Memory Toggle
+ITEM	LogicPowerRelay	电力截断器	Power Shutoff
+ITEM	LogicPressureSensorGas	气压传感器	Atmo Sensor
+ITEM	LogicPressureSensorLiquid	液压传感器	Hydro Sensor
+ITEM	LogicRadiationSensor	辐射传感器	Radiation Sensor
+ITEM	LogicRibbon	信号线组	Automation Ribbon
+ITEM	LogicRibbonBridge	信号线组桥	Automation Ribbon Bridge
+ITEM	LogicRibbonReader	线组读取器	Ribbon Reader
+ITEM	LogicRibbonWriter	线组写入器	Ribbon Writer
+ITEM	LogicSwitch	信号开关	Signal Switch
+ITEM	LogicTemperatureSensor	温度传感器	Thermo Sensor
+ITEM	LogicTimeOfDaySensor	周期传感器	Cycle Sensor
+ITEM	LogicTimerSensor	时间传感器	Timer Sensor
+ITEM	LogicWattageSensor	功率传感器	Wattage Sensor
+ITEM	LogicWire	信号线	Automation Wire
+ITEM	LogicWireBridge	信号线桥	Automation Wire Bridge
+ITEM	LubricationStick	齿轮膏	Gear Balm
+ITEM	LuxuryBed	舒适的床	Comfy Bed
+ITEM	ManualHighEnergyParticleSpawner	人力辐射粒子发生器	Manual Radbolt Generator
+ITEM	ManualPressureDoor	手动气闸	Manual Airlock
+ITEM	MarbleSculpture	大理石雕塑块	Marble Block
+ITEM	MechanicalSurfboard	机械冲浪板	Mechanical Surfboard
+ITEM	MercuryCeilingLight	汞吸顶灯	Mercury Ceiling Light
+ITEM	MeshTile	网孔砖	Mesh Tile
+ITEM	MetalRefinery	金属精炼器	Metal Refinery
+ITEM	MetalSculpture	金属雕塑块	Metal Block
+ITEM	MetalTile	金属砖	Metal Tile
+ITEM	MethaneGenerator	天然气发电机	Natural Gas Generator
+ITEM	MilkFatSeparator	提炼器	Gleaner
+ITEM	MilkFeeder	小动物直饮器	Critter Fountain
+ITEM	MilkPress	植物粉碎机	Plant Pulverizer
+ITEM	MilkingStation	挤奶站	Milking Station
+ITEM	MiniFridge	小型冰箱	Mini Fridge
+ITEM	MissileFabricator	爆破弹组装机	Blastshot Maker
+ITEM	MissileLauncher	流星爆破炮	Meteor Blaster
+ITEM	MissionControlCluster	航天指挥站	Mission Control Station
+ITEM	ModularLaunchpadPortBridge	火箭端口延伸桥	Rocket Port Extension
+ITEM	ModularLaunchpadPortGas	火箭端口气体装载器	Gas Rocket Port Loader
+ITEM	ModularLaunchpadPortGasUnloader	火箭端口气体卸载器	Gas Rocket Port Unloader
+ITEM	ModularLaunchpadPortLiquid	火箭端口液体装载器	Liquid Rocket Port Loader
+ITEM	ModularLaunchpadPortLiquidUnloader	火箭端口液体卸载器	Liquid Rocket Port Unloader
+ITEM	ModularLaunchpadPortSolid	火箭端口固体装载器	Solid Rocket Port Loader
+ITEM	ModularLaunchpadPortSolidUnloader	火箭端口固体卸载器	Solid Rocket Port Unloader
+ITEM	MonumentBottom	丰碑底基	Monument Base
+ITEM	MonumentMiddle	丰碑中段	Monument Midsection
+ITEM	MonumentTop	丰碑顶部	Monument Top
+ITEM	MultiMinionDiningTable	公用餐桌	Communal Table
+ITEM	NoseconeBasic	基础前锥	Basic Nosecone
+ITEM	NoseconeHarvest	钻头前锥	Drillcone
+ITEM	NuclearReactor	研究性反应堆	Research Reactor
+ITEM	NuclearResearchCenter	材料研究终端	Materials Study Terminal
+ITEM	ObjectDispenser	自动卸物箱	Automatic Dispenser
+ITEM	OilChanger	润滑站	Lubrication Station
+ITEM	OilRefinery	原油精炼器	Oil Refinery
+ITEM	OilWellCap	油井	Oil Well
+ITEM	OrbitalCargoModule	环轨货舱	Orbital Cargo Module
+ITEM	OrbitalResearchCenter	轨道数据收集实验仪	Orbital Data Collection Lab
+ITEM	OrbitalResearchPoint	数据分析研究能力	Data Analysis Research
+ITEM	OreScrubber	矿石洗涤器	Ore Scrubber
+ITEM	OxidizerTank	固体氧化剂舱	Solid Oxidizer Tank
+ITEM	OxidizerTankCluster	大型固体氧化剂舱	Large Solid Oxidizer Tank
+ITEM	OxidizerTankLiquid	液体氧化剂舱	Liquid Oxidizer Tank
+ITEM	OxidizerTankLiquidCluster	液体氧化剂舱	Liquid Oxidizer Tank
+ITEM	OxygenMask	氧气面罩模型	Oxygen Mask
+ITEM	OxygenMaskLocker	氧气面罩存放柜	Oxygen Mask Dock
+ITEM	OxygenMaskMarker	氧气面罩检查站	Oxygen Mask Checkpoint
+ITEM	OxyliteRefinery	氧石精炼炉	Oxylite Refinery
+ITEM	Oxysconce	氧石烛台	Oxylite Sconce
+ITEM	ParkSign	公园标识	Park Sign
+ITEM	PeatGenerator	泥炭燃烧器	Peat Burner
+ITEM	PetroleumGenerator	石油发电机	Petroleum Generator
+ITEM	Phonobox	点唱机器人	Jukebot
+ITEM	PioneerModule	先锋舱	Trailblazer Module
+ITEM	PixelPack	像素屏	Pixel Pack
+ITEM	PlanterBox	种植箱	Planter Box
+ITEM	PlasticGasket	密封圈模型	Plastic Gasket
+ITEM	PlasticTile	塑料砖	Plastic Tile
+ITEM	Polymerizer	聚合物压塑器	Polymer Press
+ITEM	PowerControlStation	电控站	Power Control Station
+ITEM	PowerTransformer	大型变压器	Large Power Transformer
+ITEM	PowerTransformerSmall	变压器	Power Transformer
+ITEM	PressureDoor	机械气闸	Mechanized Airlock
+ITEM	RadiationLight	辐射灯	Radiation Lamp
+ITEM	RailGun	星际发射器	Interplanetary Launcher
+ITEM	RailGunPayloadOpener	载货拆包器	Payload Opener
+ITEM	RanchStation	梳理站	Grooming Station
+ITEM	RationBox	口粮箱	Ration Box
+ITEM	ReefGenerator	潮汐涡轮机	Tidal Turbine
+ITEM	Refrigerator	冰箱	Refrigerator
+ITEM	RemoteWorkTerminal	远程控制器	Remote Controller
+ITEM	RemoteWorkerDock	远程作业坞	Remote Worker Dock
+ITEM	ResearchArchives	研究工具	Study Tools
+ITEM	ResearchClusterModule	研究舱	Research Module
+ITEM	ResearchModule	研究舱	Research Module
+ITEM	ResetSkillsStation	技能涤除器	Skill Scrubber
+ITEM	RoboPilotModule	机器驾驶舱	Robo-Pilot Module
+ITEM	RockCrusher	碎石机	Rock Crusher
+ITEM	RocketControlStation	火箭控制台	Rocket Control Station
+ITEM	RocketInteriorGasInput	气体输入配件	Gas Intake Fitting
+ITEM	RocketInteriorGasOutput	气体输出配件	Gas Output Fitting
+ITEM	RocketInteriorLiquidInput	液体输入配件	Liquid Intake Fitting
+ITEM	RocketInteriorLiquidOutput	液体输出配件	Liquid Output Fitting
+ITEM	RocketInteriorPowerPlug	电源插座配件	Power Outlet Fitting
+ITEM	RocketInteriorSolidInput	运输存放配件	Conveyor Receptacle Fitting
+ITEM	RocketInteriorSolidOutput	运输装载配件	Conveyor Loader Fitting
+ITEM	RubberBoots	橡胶靴	Rubber Boots
+ITEM	RubberMaker	硫化器	Vulcanizer
+ITEM	RubberTile	橡胶砖	Rubber Tile
+ITEM	RustDeoxidizer	铁锈脱氧机	Rust Deoxidizer
+ITEM	SUPER_LIQUIDS	高级化工生产	Advanced Chemical Production
+ITEM	SandboxBuilding	沙坑	Sandpit
+ITEM	Sauna	桑拿房	Sauna
+ITEM	ScannerModule	制图舱	Cartographic Module
+ITEM	ScoutModule	侦察舱	Rover's Module
+ITEM	Sculpture	大型雕塑块	Large Sculpting Block
+ITEM	SelfChargingElectrobank	原子能移动电源模型	Atomic Power Bank Pattern
+ITEM	ShearingStation	修剪站	Shearing Station
+ITEM	Shelf	陈列架	Display Shelf
+ITEM	Shower	淋浴隔间	Shower
+ITEM	SludgePress	泥浆分离器	Sludge Press
+ITEM	SmallElectrobankDischarger	袖珍放电器	Compact Discharger
+ITEM	SmallOxidizerTank	小型固体氧化剂舱	Small Solid Oxidizer Tank
+ITEM	SmallSculpture	雕塑块	Sculpting Block
+ITEM	Smoker	熏炉	Smoker
+ITEM	SodaFountain	汽水机	Soda Fountain
+ITEM	SolarPanel	太阳能板	Solar Panel
+ITEM	SolarPanelModule	太阳能舱	Solar Panel Module
+ITEM	SolidBooster	固体燃料推进器	Solid Fuel Thruster
+ITEM	SolidCargoBaySmall	货舱	Cargo Bay
+ITEM	SolidConduit	运输轨道	Conveyor Rail
+ITEM	SolidConduitBridge	运输轨桥	Conveyor Bridge
+ITEM	SolidConduitDiseaseSensor	运输轨道病菌传感器	Conveyor Rail Germ Sensor
+ITEM	SolidConduitElementSensor	运输轨道元素传感器	Conveyor Rail Element Sensor
+ITEM	SolidConduitInbox	运输装载器	Conveyor Loader
+ITEM	SolidConduitOutbox	运输存放器	Conveyor Receptacle
+ITEM	SolidConduitTemperatureSensor	运输轨道温度传感器	Conveyor Rail Thermo Sensor
+ITEM	SolidFilter	固体筛选器	Solid Filter
+ITEM	SolidLimitValve	轨道计量器	Conveyor Meter
+ITEM	SolidLogicValve	轨道截断器	Conveyor Shutoff
+ITEM	SolidTransferArm	自动清扫器	Auto-Sweeper
+ITEM	SolidVent	轨道滑槽	Conveyor Chute
+ITEM	SpaceHeater	空间加热器	Space Heater
+ITEM	SpecialCargoBay	生物货舱	Biological Cargo Bay
+ITEM	SpecialCargoBayCluster	小动物货舱	Critter Cargo Bay
+ITEM	SpiceGrinder	香料研磨器	Spice Grinder
+ITEM	SteamEngine	蒸汽引擎	Steam Engine
+ITEM	SteamEngineCluster	蒸汽引擎	Steam Engine
+ITEM	SteamTurbine2	蒸汽涡轮机	Steam Turbine
+ITEM	StorageLockerSmart	智能存储箱	Smart Storage Bin
+ITEM	StorageTile	存储砖	Storage Tile
+ITEM	SugarEngine	糖素引擎	Sugar Engine
+ITEM	SuitFabricator	太空服锻造台	Exosuit Forge
+ITEM	SuitLocker	气压服存放柜	Atmo Suit Dock
+ITEM	SuitMarker	气压服检查站	Atmo Suit Checkpoint
+ITEM	SuitsOverlay	太空服概览	Exosuit Overlay
+ITEM	SunLamp	日光灯	Sun Lamp
+ITEM	SupermaterialRefinery	分子熔炉	Molecular Forge
+ITEM	SushiBar	寿司台	Sushi Bar
+ITEM	SweepBotStation	扫扫基站	Sweepy's Dock
+ITEM	Switch	电闸	Switch
+ITEM	Telephone	共线电话	Party Line Phone
+ITEM	ThermalBlock	变温板	Tempshift Plate
+ITEM	Trampoline	蹦床	Trampoline
+ITEM	TravelTube	运载管道	Transit Tube
+ITEM	TravelTubeEntrance	运载管道入口	Transit Tube Access
+ITEM	TravelTubeWallBridge	运载管道渡口	Transit Tube Crossing
+ITEM	UnderwaterBreathingStation	呼吸站	Breathing Station
+ITEM	UnderwaterCritterCondo	水生小动物公寓	Aquatic Critter Condo
+ITEM	UnderwaterMilkFeeder	水生小动物直饮器	Aquatic Critter Fountain
+ITEM	UnderwaterMilkingStation	水生挤奶站	Aquatic Milking Station
+ITEM	UnderwaterRanchStation	水生梳理站	Aquatic Grooming Station
+ITEM	UnderwaterShearingStation	水生修剪站	Aquatic Shearing Station
+ITEM	UnderwaterVentDrill	海洋钻机	Marine Drill
+ITEM	UraniumCentrifuge	铀素离心机	Uranium Centrifuge
+ITEM	VerticalWindTunnel	垂直风洞	Vertical Wind Tunnel
+ITEM	WallToilet	墙排马桶	Wall Toilet
+ITEM	WashSink	洗手池	Sink
+ITEM	WaterCooler	饮水机	Water Cooler
+ITEM	WaterPurifier	净水器	Water Sieve
+ITEM	WaterTrap	捕鱼陷阱	Fish Trap
+ITEM	WideFarmTile	宽液培砖	Wide Hydroponic Farm
+ITEM	WireBridge	电线桥	Wire Bridge
+ITEM	WireBridgeHighWattage	高负荷电线接合板	Heavi-Watt Joint Plate
+ITEM	WireRefined	导线	Conductive Wire
+ITEM	WireRefinedBridge	导线桥	Conductive Wire Bridge
+ITEM	WireRefinedBridgeHighWattage	高负荷导线接合板	Heavi-Watt Conductive Joint Plate
+ITEM	WireRefinedHighWattage	高负荷导线	Heavi-Watt Conductive Wire
+ITEM	WireRubber	绝缘导线	Insulated Conductive Wire
+ITEM	WireRubberBridge	绝缘导线桥	Insulated Conductive Wire Bridge
+ITEM	WoodGasGenerator	木材燃烧器	Wood Burner
+ITEM	WoodSculpture	木雕塑块	Wood Block
+ITEM	WoodTile	木砖	Wood Tile
+ITEM	WoodenDoor	柳条门	Wicker Door
+ITEM	WorkshopTools	工坊工具	Workshop Tools

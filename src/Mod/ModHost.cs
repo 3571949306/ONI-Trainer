@@ -60,6 +60,12 @@ namespace ONITrainerMod
         string _colonyInfoText = "";
         string _achText = "";
         string _savePathCache = "";
+        string _saveKey = "";
+        string _saveName = "";
+        string _researchStatusText = "";
+        string _researchWarnText = "";
+        string _researchErrText = "";
+        string _researchLastLogKey = "";
         string _toastMsg = "";
         bool _toastIsErr;
         float _toastUntil;
@@ -199,6 +205,12 @@ namespace ONITrainerMod
             ModL10n.RefreshFromGame();
             _autoBackupDoneThisSave = false;
             _savePathCache = "";
+            _saveKey = "";
+            _saveName = "";
+            _researchStatusText = "";
+            _researchWarnText = "";
+            _researchErrText = "";
+            _researchLastLogKey = "";
             _achText = "";
             ClearRuntimeCaches();
 
@@ -210,6 +222,7 @@ namespace ONITrainerMod
                 _pendingRestoreToggles = true;
                 _restoreTogglesAt = Time.unscaledTime + 0.8f;
                 _moraleRestoreRetry = false;
+                RefreshSaveIdentity();
                 RefreshColonyHeader();
                 RefreshAchievementHeader();
                 SyncLogisticsToGame(false);
@@ -317,17 +330,124 @@ namespace ONITrainerMod
             }
         }
 
+        void RefreshSaveIdentity()
+        {
+            if (!_inSave) return;
+            string p, e;
+            if (ExecOk("HELPERCMD SAVEINFO", out p, out e) && !string.IsNullOrEmpty(p) && p.StartsWith("saveinfo|", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] parts = p.Split('|');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    int c = parts[i].IndexOf(':');
+                    if (c <= 0) continue;
+                    string k = parts[i].Substring(0, c);
+                    string v = parts[i].Substring(c + 1);
+                    if (k == "key") _saveKey = v.Trim();
+                    else if (k == "name") _saveName = DecodeModB64(v).Trim();
+                    else if (k == "path") { string sp = DecodeModB64(v).Trim(); if (!string.IsNullOrEmpty(sp)) _savePathCache = sp; }
+                }
+                if (!string.IsNullOrEmpty(_saveKey))
+                {
+                    ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, _savePathCache, null, false);
+                    return;
+                }
+            }
+            if (string.IsNullOrEmpty(_saveKey))
+            {
+                string sp = ResolveSavePath();
+                if (!string.IsNullOrEmpty(sp))
+                {
+                    _saveKey = "path_" + ShortModHash8(sp.ToLowerInvariant());
+                    try { _saveName = System.IO.Path.GetFileNameWithoutExtension(sp); } catch { _saveName = sp; }
+                    ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, sp, null, false);
+                }
+            }
+        }
+
+        static string DecodeModB64(string b64)
+        {
+            try { return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String((b64 ?? "").Trim())); }
+            catch { return ""; }
+        }
+
+        static string ShortModHash8(string text)
+        {
+            uint h = 2166136261u;
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(text ?? "");
+            for (int i = 0; i < data.Length; i++) { h ^= data[i]; h *= 16777619u; }
+            return h.ToString("x8", CultureInfo.InvariantCulture);
+        }
+
+        void LogResearchOnce(string key, string msg)
+        {
+            if (string.IsNullOrEmpty(msg) || string.Equals(_researchLastLogKey, key, StringComparison.Ordinal)) return;
+            _researchLastLogKey = key;
+            Log(msg, false);
+        }
+
+        void ApplyResearchStepResult(string raw, ModResearchPlan plan, string err)
+        {
+            _researchErrText = "";
+            _researchWarnText = "";
+            if (!string.IsNullOrEmpty(err))
+            {
+                _researchErrText = ModL10n.HumanizeErr(err);
+                _researchStatusText = _researchErrText;
+                LogResearchOnce("err:" + err, ModL10n.T("[研究计划] 错误：", "[Research Plan] Error: ") + _researchErrText);
+                return;
+            }
+            string[] segs = (raw ?? "").Split('|');
+            string main = segs.Length > 0 ? segs[0].Trim() : "";
+            for (int i = 1; i < segs.Length; i++)
+            {
+                if (segs[i].StartsWith("skipped:", StringComparison.OrdinalIgnoreCase))
+                    _researchWarnText = ModL10n.F("已跳过当前 DLC 不存在的科技：{0}", "Skipped unavailable DLC techs: {0}", segs[i].Substring(8));
+                else if (segs[i].StartsWith("prereq_pending:", StringComparison.OrdinalIgnoreCase))
+                {
+                    string pw = ModL10n.F("前置未完成，游戏将先研究：{0}", "Unmet prereq queued first: {0}", segs[i].Substring(15));
+                    _researchWarnText = string.IsNullOrEmpty(_researchWarnText) ? pw : (_researchWarnText + " · " + pw);
+                }
+            }
+            string modeTag = (plan != null && plan.IsSaveMode) ? ModL10n.T("存档模式", "Save Mode") : ModL10n.T("预案模式", "Preset");
+            if (main.StartsWith("SET:", StringComparison.OrdinalIgnoreCase))
+            {
+                string tid = main.Substring(4).Trim();
+                string disp = ModTechCatalog.TechName(tid, tid);
+                _researchStatusText = ModL10n.F("后台研发中：{0}", "Auto-researching: {0}", disp);
+                LogResearchOnce("set:" + (plan != null ? plan.Name : "") + ":" + tid,
+                    ModL10n.F("[研究计划·{0}] 后台自动研发：{1}", "[Research·{0}] Auto-started: {1}", modeTag, disp));
+            }
+            else if (main.StartsWith("BUSY:", StringComparison.OrdinalIgnoreCase))
+            {
+                string tid = main.Substring(5).Trim();
+                _researchStatusText = ModL10n.F("等待当前完成：{0}", "Waiting: {0}", ModTechCatalog.TechName(tid, tid));
+            }
+            else if (string.Equals(main, "ALLDONE", StringComparison.OrdinalIgnoreCase))
+            {
+                _researchStatusText = ModL10n.F("方案已全部完成：{0}", "Completed: {0}", plan != null ? plan.Name : "");
+            }
+            else if (main.StartsWith("NONE", StringComparison.OrdinalIgnoreCase))
+            {
+                _researchErrText = ModL10n.T("当前存档/DLC 中没有可匹配的方案科技。", "None of the plan's techs exist in this save/DLC.");
+                _researchStatusText = _researchErrText;
+                LogResearchOnce("none:" + main, ModL10n.T("[研究计划] 错误：", "[Research Plan] Error: ") + _researchErrText);
+            }
+        }
+
         void TryAutoStepResearchPlan()
         {
-            ModResearchPlan plan = ModStorage.GetActiveResearchPlan();
+            if (string.IsNullOrEmpty(_saveKey)) RefreshSaveIdentity();
+            ModResearchPlan plan = ModStorage.GetEffectiveResearchPlan(_saveKey);
             if (plan == null || plan.TechIds.Count == 0) return;
-            string csv = string.Join(",", plan.TechIds.ToArray());
+            List<string> ordered = new List<string>(plan.TechIds);
+            EnforceModTopologicalOrder(ordered);
+            string csv = string.Join(",", ordered.ToArray());
             string p, e;
-            if (ExecOk("HELPERCMD RESEARCHPLAN_STEP " + csv + " 0", out p, out e) && p != null && p.StartsWith("SET:", StringComparison.OrdinalIgnoreCase))
-            {
-                string tid = p.Substring(4).Trim();
-                Log(ModL10n.T("[研究计划] 自动推进：", "[Research Plan] Auto-started: ") + ModTechCatalog.TechName(tid, tid), false);
-            }
+            if (ExecOk("HELPERCMD RESEARCHPLAN_STEP " + csv + " 0", out p, out e))
+                ApplyResearchStepResult(p, plan, null);
+            else
+                ApplyResearchStepResult(null, plan, e);
         }
 
         void HandleGlobalHotkeys()

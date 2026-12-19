@@ -2,7 +2,7 @@
 
 WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正常**。
 
-针对本机 Steam 当前版本（Steam buildid `27244950` / U60-766861）：**单文件 EXE 与游戏内创意工坊 Mod 双形态共核兼容**（均支持原版游戏与 **OniMoono**），并在 **v2.4.0** 完成 **互动科技树多方案研究计划、0.5x–7x 分档倍速滑块、屏幕中心 30% 智能喷泉追踪、复制人与持续辅助开关自动记忆恢复、无白条暗色覆盖层与 O₂ 专属图标**，并修复 Mod 导致新存档难度页变英文的问题。
+针对本机 Steam 当前版本（Steam buildid `27244950` / U60-766861）：**单文件 EXE 与游戏内创意工坊 Mod 双形态共核兼容**（均支持原版游戏与 **OniMoono**），并在 **v2.5.0** 全面重构**游戏原版风格互动科技树（原生建筑图标、中英文全名自适应、多前置独立进线与「N前置」角标）**与**研究计划双模式（预案模式 + 一档一路由的存档同名记忆模式，后台自动推进研究、支持异常诊断报错与批量清理）**。
 
 ## 功能总览
 
@@ -13,7 +13,7 @@ WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正�
 | **复制人** | **复制人** | F6 / F7 / F10（可改） | 全体技能点 +1（`F6`）、全员技能学满（`F7`，普通/仿生严格互斥）、指定复制人技能点（`F10`）、极速建造/挖掘/机械/移速、5 项生存状态持续锁、12 维属性（含驾驶）与特质编辑器 |
 | **世界** | **物质与世界** | F8（可改） | 鼠标格单格刷资源（`F8`，支持气体/液体与非特殊基岩自然固体块）、单格升温/降温/抽真空、管内液/气/混合/整段连通清理与**单格/清管撤销**、间歇泉/火山产率与种类编辑器 |
 | **工具** | **工具与存档** | 顶部「浮窗」 | **持久化存档快照管理**（自动备份 + 手动多快照列表保存/恢复/删除，非 `7.39`/沙盒存档仅警告提示、**不阻塞写入**）、**卡顿诊断与同格无损合并散落物**（含星球负载与镜头跳转）、**游戏内免切窗迷你高透明悬浮胶囊**（`108×26` 待机 `35%` 透明 / 悬停 `82%` 渐显 / 滚轮调透明度 / `Alt+~` 显隐 / `Alt+Z` 展开 4 页快捷面板 / 独占全屏自动切无边框）、**设置/快捷键/自更新** |
-| **工坊** | **实用辅助** | — | **10 / 10 全部就绪**：① 科研与喷泉（**互动科技树多方案研究计划**、**屏幕中心 30% 智能喷泉提示**）；② 物流与补给（**禁止人力运送**、**高效补给**）；③ 复制人与打印舱（**打印舱方案**、**移民候选重抽**）；④ 只读覆盖层（**增强信息卡**、**气体覆盖层**、**实时地图覆盖**、**自动化覆盖层**），暗色半透明无白条顶栏、开关持久化与进档自动还原 |
+| **工坊** | **实用辅助** | — | **10 / 10 全部就绪**：① 科研与喷泉（**游戏原版图标互动科技树：预案模式 / 存档同名记忆模式 / 多前置独立分线 / 后台自动研发 / 路线清理**、**屏幕中心 30% 智能喷泉提示**）；② 物流与补给（**禁止人力运送**、**高效补给**）；③ 复制人与打印舱（**打印舱方案**、**移民候选重抽**）；④ 只读覆盖层（**增强信息卡**、**气体覆盖层**、**实时地图覆盖**、**自动化覆盖层**），暗色半透明无白条顶栏、开关持久化与进档自动还原 |
 | **体验** | **顶部状态 + 常驻底部日志 + 全局热键 + 双语引导** | `Alt+~` / `Alt+Z` | 主窗体顶部实时显示游戏/存档状态与常用功能入口，底部常驻紧凑任务日志；支持游戏内无焦点悬浮面板（`Alt+~` 显隐、`Alt+Z` 展开、`Ctrl+Alt+~` 穿透、`Alt+1/2/3` 秒切倍速）、`PopFX` 开关、首次启动 5 页功能引导、设置页实时切换「简体中文 / English」、自动检查更新与一键打开日志目录（开源仓库 `https://github.com/3571949306/ONI-Trainer`） |
 
 ## 使用
@@ -42,7 +42,7 @@ WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正�
 - **单格建造、清管与撤销**：鼠标格刷物质支持自然固体格（自动保护中子物质、建筑、复制人、生物与植物），管道清理支持仅液管/仅气管/混合及全连通管道分段清理，均带近端历史撤销。
 - **资源总账与种子战报**：按地图快照汇总全星群泉/火山/油井/POI 供水与可再生金属/发电产能，并在地图预览支持导出含中文特质筛选条件的种子战报 PNG。
 
-> 关闭修改器时会自动恢复已开启的倍速、压力上限、士气加成、士气需求上限、建造挖掘提速及生存状态持续锁，并快速退出不阻塞界面。
+> 关闭修改器时会自动恢复游戏内当前生效的倍速与临时状态并快速退出；同时压力上限、士气加成、士气需求上限、工作效率提速、生存持续锁与无限打印舱的开关会自动记住，下次重新打开游戏进入存档后自动恢复启用。
 
 ## 构建与打包
 
@@ -61,7 +61,7 @@ WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正�
   - **防误触输入隔离**：打开或悬停 Mod 窗口时会自动拦截鼠标点击、拖拽与滚轮，不会误触下方游戏建筑或缩放视角。
   - **窗口自由拖动与强杀位置记忆**：顶部状态条及全部功能浮窗均可按住顶栏拖动位置；位置变更会即时原子落盘，即使通过结束进程关闭游戏也能记住位置。
   - **首次启动 5 页功能引导**：首次进游自动弹出功能介绍与全功能总览（也可随时在主面板右上点「引导 ?」重开）。
-  - **默认快捷键**：`Alt+~` / `F11` 切换面板、`Alt+Z` 快捷存档快照、`Alt+1/2/3` 切 1×/3×/7× 速度、`F5..F10` 沿用修改器快捷功能（全部支持游戏内改键与 UI 缩放）。
+  - **默认快捷键**：`Alt+~` / `F11` 切换面板、`Alt+Z` 展开/收起顶部快捷栏、`Alt+1/2/3` 切 1×/3×/7× 速度、`F5..F10` 沿用修改器快捷功能（全部支持游戏内改键与 UI 缩放）。
 
 ## 文件
 
@@ -71,7 +71,7 @@ WeMod 风格的外部修改器：**不装 Mod、不改游戏文件、成就正�
 - `ONIBridge.dll` / `ONIPreviewHelper.dll` / `ONIWorldGenWorker.exe` — 原生桥接、托管 Helper 与 headless 世界生成宿主（已内嵌到 EXE 中，分发时无需附带）
 - `build.ps1` — 一键构建脚本（同时输出独立单文件 EXE 与 Steam 创意工坊 Mod）
 - `src/Mod/` — Mod 版全套游戏内界面、双语、引导与持久化源码（`ModL10n.cs`、`ModEntry.cs`、`ModStorage.cs`、`ModUiTheme.cs`、`ModDataDecoders.cs`、`ModGuideWindow.cs`、`ModHost.cs`、`ModTabCommonAndDupes.cs`、`ModTabWorldAndGeysers.cs`、`ModTabWorkshop.cs`、`ModFloatingOverlays.cs`、`ModTabToolsAndSeeds.cs`、`mod.yaml`、`mod_info.yaml`、`preview.png`、`workshop.vdf.example`）
-- `src/Trainer/` — C# WinForms 源码（`MainForm.cs`、`OverlayForm.cs`、`OverlayWindowHelper.cs`、`SeedFinderForm.cs`、`SeedFilterPreset.cs`、`WorldGenEngine.cs`、`MapPreviewData.cs`、`StarmapData.cs`、`StarmapForm.cs`、`MapPreviewForm.cs`、`ClusterOverviewForm.cs`、`ResourceLedger.cs`、`ResourceLedgerForm.cs`、`SeedReportPngRenderer.cs`、`SaveSnapshotManager.cs`、`SaveHeaderInspector.cs`、`DiagnosticsForm.cs`、`CommunitySeedForm.cs`、`SeedFavorites.cs`、`SeedHistoryForm.cs`、`DupeSkillForm.cs`、`DupeEditorForm.cs`、`GeyserEditorForm.cs`、`ElementPickerForm.cs`、`SettingsForm.cs`、`TrainerSettings.cs`、`AppUpdater.cs`、`Bridge.cs`、`Mem.cs`、`Program.cs`、`app.manifest`）、`Ui/`（`UiTheme.cs`、`TrainerL10n.cs`、`UiMessage.cs`、`ConfirmDialog.cs`）与 `Features/`（`FeatureRegistry.cs`、`FeatureSettings.cs`、`FeatureRuntime.cs`、`FeaturePage.cs`、`FavoriteResources.cs`、`ResearchPlanStore.cs`、`ResearchQueueService.cs`、`ResearchQueueForm.cs`、`GeyserTooltipService.cs`、`GeyserTooltipForm.cs`、`DupeProfileStore.cs`、`ImmigrantsService.cs`、`ImmigrantsRerollForm.cs`、`DupeProfilesForm.cs`、`LogisticsStore.cs`、`LogisticsService.cs`、`NoManualDeliveryForm.cs`、`EfficientSupplyForm.cs`、`OverlayData.cs`、`BetterInfoCardsForm.cs`、`GasOverlayForm.cs`、`MapOverlayForm.cs`、`AutomationOverlayForm.cs`）
+- `src/Trainer/` — C# WinForms 源码（`MainForm.cs`、`OverlayForm.cs`、`OverlayWindowHelper.cs`、`SeedFinderForm.cs`、`SeedFilterPreset.cs`、`WorldGenEngine.cs`、`MapPreviewData.cs`、`StarmapData.cs`、`StarmapForm.cs`、`MapPreviewForm.cs`、`ClusterOverviewForm.cs`、`ResourceLedger.cs`、`ResourceLedgerForm.cs`、`SeedReportPngRenderer.cs`、`SaveSnapshotManager.cs`、`SaveHeaderInspector.cs`、`DiagnosticsForm.cs`、`CommunitySeedForm.cs`、`SeedFavorites.cs`、`SeedHistoryForm.cs`、`DupeSkillForm.cs`、`DupeEditorForm.cs`、`GeyserEditorForm.cs`、`ElementPickerForm.cs`、`SettingsForm.cs`、`TrainerSettings.cs`、`AppUpdater.cs`、`Bridge.cs`、`Mem.cs`、`Program.cs`、`app.manifest`）、`Ui/`（`UiTheme.cs`、`TrainerL10n.cs`、`UiMessage.cs`、`ConfirmDialog.cs`）、`Assets/`（内置原版科技图标包与离线科技树数据）与 `Features/`（`FeatureRegistry.cs`、`FeatureSettings.cs`、`FeatureRuntime.cs`、`FeaturePage.cs`、`FavoriteResources.cs`、`ResearchPlanStore.cs`、`ResearchQueueService.cs`、`ResearchQueueForm.cs`、`GeyserTooltipService.cs`、`GeyserTooltipForm.cs`、`DupeProfileStore.cs`、`ImmigrantsService.cs`、`ImmigrantsRerollForm.cs`、`DupeProfilesForm.cs`、`LogisticsStore.cs`、`LogisticsService.cs`、`NoManualDeliveryForm.cs`、`EfficientSupplyForm.cs`、`OverlayData.cs`、`BetterInfoCardsForm.cs`、`GasOverlayForm.cs`、`MapOverlayForm.cs`、`AutomationOverlayForm.cs`）
 - `src/PreviewHelper/ONIPreviewHelper.cs` + `CoreClrBridgeHost.cs` — 零游戏编译依赖的进程内组件（同时服务独立 EXE 注入路径与 Mod 进程内 `ModBindMainThread`/`ModExec`/`ModTickFrame` 入口，包含 `ONIP` v2 预览生成、原生六边形星图与 POI 分配、故事/混搭与间歇泉产出评级计算、`ExecMenuThread` 与存档内 `ExecMainThread`/`TickMainThread`、工坊物流/候选重抽与 `ONIG`/`ONIM`/`ONIA` 只读覆盖快照采集）
 - `src/Bridge/bridge.cpp` — 原生双运行时桥接助手 DLL 源码（自动检测 Mono `mono-2.0-bdwgc.dll` 或 OniMoono `coreclr.dll` + `hostfxr.dll`，命名管道、`Game.Update` / `PlayerLoop` 主线程同步与全部命令转发）
 - `src/Worker/worldgen_worker.cpp` — 无头世界生成工作进程源码

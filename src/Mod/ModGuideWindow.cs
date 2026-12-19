@@ -81,8 +81,8 @@ namespace ONITrainerMod
             {
                 case 0:
                     ModUiTheme.BeginCard(ModL10n.T("1 / 5 · 快速上手与操作方式", "1 / 5 · Quick Start & Window Controls"));
-                    DrawGuideLine(ModL10n.T("• 顶部悬浮条：游戏启动后始终停靠在上方，可随时查看殖民地周期、人数、压力与士气，并一键切换 1× / 3× / 10× 速度。",
-                        "• Top Quick Bar: Shows colony cycle, Duplicant count, stress, morale, and lets you toggle 1x / 3x / 10x speed at any time."));
+                    DrawGuideLine(ModL10n.T("• 顶部悬浮条：游戏启动后始终停靠在上方，可随时查看殖民地周期、人数、压力与士气，并一键切换 0.5× / 1× / 3× / 5× / 7× 速度。",
+                        "• Top Quick Bar: Shows colony cycle, Duplicant count, stress, morale, and lets you toggle 0.5x / 1x / 3x / 5x / 7x speed at any time."));
                     DrawGuideLine(ModL10n.T("• 自由拖动与记忆：按住任意窗口标题栏或悬浮条左侧「⋮⋮」即可拖动位置，松手即自动保存，即使强关游戏也会记住上次位置。",
                         "• Drag & Remember Anywhere: Drag any window title bar or the left '⋮⋮' grip on the top bar. Positions save immediately and survive force-closing."));
                     DrawGuideLine(ModL10n.T("• 鼠标隔离：指针停在助手窗口上方时会自动屏蔽背后游戏点击与镜头缩放，不用担心误触建造或拆砖。",
@@ -98,10 +98,10 @@ namespace ONITrainerMod
                     ModUiTheme.BeginCard(ModL10n.T("2 / 5 · 常用调节与复制人管理", "2 / 5 · Colony Cheats & Duplicant Editor"));
                     DrawGuideLine(ModL10n.T("• 科技与探索：一键解锁全部科技、单独解锁当前选中科技及前置、一键清除全部科技，并支持揭开全图迷雾与完成全间歇泉分析。",
                         "• Research & Exploration: Unlock all tech, unlock selected tech path, reset research, reveal the whole map, and analyze all geysers."));
-                    DrawGuideLine(ModL10n.T("• 倍速与状态：支持 1×~100× 任意速度、打印舱冷却立即清零（可锁定）、全员零压力/锁定压力上限、超高士气与一键补满生命/体力/卡路里。",
-                        "• Speed & Status: Set 1x–100x speed, clear or lock Printing Pod cooldown, clear stress / cap stress, boost morale, and restore health/stamina/calories."));
-                    DrawGuideLine(ModL10n.T("• 建造挖掘提速与生存锁：自定义建造与挖掘效率倍数，支持无压力、无疾病、不窒息、不挨饿、不卡路里消耗五项持续保护。",
-                        "• Work Speed & Survival Locks: Multiplier for building/digging speed plus 5 continuous locks (stress, germs, oxygen, hunger, calories)."));
+                    DrawGuideLine(ModL10n.T("• 倍速与状态：支持 0.5×~7× 分档倍速滑块、打印舱冷却立即清零（可锁定）、全员零压力/锁定压力上限、超高士气与一键补满生命/体力/卡路里。",
+                        "• Speed & Status: Set 0.5x–7x stepped speed slider, clear or lock Printing Pod cooldown, clear stress / cap stress, boost morale, and restore health/stamina/calories."));
+                    DrawGuideLine(ModL10n.T("• 建造挖掘提速与生存锁：自定义建造与挖掘效率倍数，支持满体力、满氧气、满卡路里、满生命值、永不内急五项持续保护。",
+                        "• Work Speed & Survival Locks: Multiplier for building/digging speed plus 5 continuous locks (stamina, oxygen, calories, health, bladder)."));
                     DrawGuideLine(ModL10n.T("• 复制人编辑器：按单个复制人或全体调整技能点、自定义 12 项基础属性数值、添加/移除特质，并支持仿生复制人。",
                         "• Duplicant Editor: Adjust skill points, edit all 12 core attributes, add or remove traits per Duplicant, including Bionic Duplicants."));
                     DrawGuideLine(ModL10n.T("• 打印舱重抽与模板：在游戏内预设「全能主力 / 基建 / 仿生」模板或自定义新模板，随时刷新打印舱候选并一键套用。",
@@ -141,7 +141,7 @@ namespace ONITrainerMod
 
                 default:
                     ModUiTheme.BeginCard(ModL10n.T("5 / 5 · 存档快照、体检诊断与种子预览", "5 / 5 · Snapshots, Diagnostics & Seed Explorer"));
-                    DrawGuideLine(ModL10n.T("• 一键存档快照：点击创建命名快照或 Alt+Z 快速备份，最多保留 10 份并支持随时恢复（恢复前也会自动留存一份保障）。",
+                    DrawGuideLine(ModL10n.T("• 一键存档快照：点击创建命名快照，随时快速备份，最多保留 10 份并支持随时恢复（恢复前也会自动留存一份保障）。",
                         "• Instant Save Snapshots: Create labeled colony backups anytime and restore safely (up to 10 kept, with pre-restore safety copy)."));
                     DrawGuideLine(ModL10n.T("• 地上杂物合并 & 殖民地体检：一键合并同类散落物大幅减卡顿，快速统计温度、气压与电力安全诊断报告。",
                         "• Debris Merge & Colony Check: Stack loose ground items by planetoid to boost FPS and review temperature/pressure/colony health."));

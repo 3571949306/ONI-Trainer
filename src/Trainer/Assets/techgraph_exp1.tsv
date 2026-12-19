@@ -1,0 +1,117 @@
+META	dlc=exp1	dlcs=EXPANSION1_ID	active=	target=
+RTYPE	basic	基础研究	98AAE9
+RTYPE	advanced	高级研究	996291
+RTYPE	space	星际研究	F08D2C
+RTYPE	nuclear	应用科学研究	E7D211
+RTYPE	orbital	数据分析研究	F08D2C
+CAT	_Food	食物	-150	-6.6	250	72
+CAT	_Power	电力	-150	-762.7	250	72
+CAT	_Solids	固体材料	-150	-1843.2	250	72
+CAT	_ColonyDevelopment	殖民地发展	-150	-2657.8	250	72
+CAT	_RadiationTech	辐射技术	-150	-3414	250	72
+CAT	_Medicine	医疗	-150	-3675.4	250	72
+CAT	_Liquids	液体	-150	-3963.4	250	72
+CAT	_Gases	气体	-150	-5005.7	250	72
+CAT	_Suits	太空服	-150	-6040.6	250	72
+CAT	_Decor	装饰	-150	-6329.5	250	72
+CAT	_Computers	自动化	-150	-6867.3	250	72
+TECH	FarmingTech	基础耕种	_Food	1	200	-6.6	250	72	0	0	0		basic:15		AlgaeHabitat~藻类箱~|PlanterBox~种植箱~|RationBox~口粮箱~|Compost~堆肥堆~
+TECH	FineDining	食物制备	_Food	2	550	-6.6	250	72	0	0	0	FarmingTech	basic:20		CookingStation~电动烤炉~|EggCracker~敲蛋桌~|DiningTable~小餐桌~|FarmTile~土培砖~
+TECH	FoodRepurposing	食物再利用	_Food	4	1250	-6.6	250	72	0	0	0	Agriculture	basic:35,advanced:30		Juicer~榨汁机~|SpiceGrinder~香料研磨器~|MilkPress~植物粉碎机~|Smoker~熏炉~DLC4_ID
+TECH	Agriculture	农业	_Food	3	900	-6.6	250	72	0	0	0	FineDining	basic:30,advanced:20		FarmStation~农业站~|FertilizerMaker~肥料合成器~|Refrigerator~冰箱~|HydroponicFarm~液培砖~|ParkSign~公园标识~|RadiationLight~辐射灯~EXPANSION1_ID|LargeBackwallFarm~墙壁种植箱~DLC5_ID|WideFarmTile~宽液培砖~DLC5_ID
+TECH	Bioengineering	生物工程	_Food	5	1600	-6.6	250	72	0	0	0	FoodRepurposing	basic:40,advanced:50,nuclear:20		GeneticAnalysisStation~植物分析仪~EXPANSION1_ID
+TECH	Ranching	养殖	_Food	3	900	-258.6	250	72	0	0	0	FineDining	basic:30,advanced:20		RanchStation~梳理站~|ShearingStation~修剪站~|CreatureFeeder~小动物喂食器~|FishFeeder~喂鱼器~|FishDeliveryPoint~鱼类放生点~|FishPickUp~鱼类移取点~|CritterPickUp~小动物移取点~|CritterDropOff~小动物放生点~
+TECH	AnimalControl	动物控制	_Food	4	1250	-258.6	250	72	0	0	0	Agriculture,Ranching	basic:35,advanced:30		CreatureAirTrap~飞行小动物陷阱~|CreatureGroundTrap~小动物陷阱~|WaterTrap~捕鱼陷阱~|EggIncubator~孵化器~|LogicCritterCountSensor~小动物传感器~|UnderwaterRanchStation~水生梳理站~|UnderwaterShearingStation~水生修剪站~DLC5_ID
+TECH	AnimalComfort	生物舒适	_Food	5	1600	-258.6	250	72	0	0	0	AnimalControl	basic:40,advanced:50,nuclear:20		CritterCondo~小动物公寓~|UnderwaterCritterCondo~水生小动物公寓~|AirBorneCritterCondo~飞行小动物公寓~
+TECH	FinerDining	美食制备	_Food	5	1600	-510.6	250	72	0	0	0	AnimalControl	basic:40,advanced:50,nuclear:20		GourmetCookingStation~燃气灶~|FoodDehydrator~脱水机~|FoodRehydrator~充水机~|Deepfryer~油炸锅~DLC2_ID|SushiBar~寿司台~DLC5_ID
+TECH	DairyOperation	咸乳供应	_Food	6	1950	-762.7	250	72	0	0	0	ValveMiniaturization,FinerDining	basic:50,advanced:70,orbital:30,nuclear:40		UnderwaterMilkFeeder~水生小动物直饮器~|MilkFeeder~小动物直饮器~|MilkFatSeparator~提炼器~|MilkingStation~挤奶站~|UnderwaterMilkingStation~水生挤奶站~DLC5_ID
+TECH	SpaceCombustion	高级内燃机	_Power	3	900	-762.7	250	72	0	0	0	Combustion	basic:30,advanced:20		SugarEngine~糖素引擎~EXPANSION1_ID|SmallOxidizerTank~小型固体氧化剂舱~EXPANSION1_ID
+TECH	ImprovedCombustion	化石燃料	_Power	3	900	-1014.9	250	72	0	0	0	Combustion	basic:30,advanced:20		MethaneGenerator~天然气发电机~|OilRefinery~原油精炼器~|PetroleumGenerator~石油发电机~
+TECH	Plastics	塑料制造	_Power	4	1250	-1014.9	250	72	0	0	0	ImprovedCombustion,SpaceCombustion	basic:35,advanced:30		Polymerizer~聚合物压塑器~|OilWellCap~油井~|WorkshopTools~工坊工具~
+TECH	ValveMiniaturization	泵小型化	_Power	5	1600	-1014.9	250	72	0	0	0	Plastics	basic:40,advanced:50,nuclear:20		LiquidMiniPump~小型液泵~|GasMiniPump~小型气泵~|MiniFridge~小型冰箱~DLC5_ID
+TECH	HydrocarbonPropulsion	烃类燃料推进	_Power	6	1950	-1014.9	250	72	0	0	0	ValveMiniaturization	basic:50,advanced:70,orbital:30,nuclear:40		KeroseneEngineClusterSmall~小型石油引擎~EXPANSION1_ID|MissionControlCluster~航天指挥站~EXPANSION1_ID
+TECH	BetterHydroCarbonPropulsion	改良烃类燃料推进	_Power	7	2300	-1014.9	250	72	0	0	0	RenewableEnergy,HydrocarbonPropulsion	basic:70,advanced:100,orbital:250,nuclear:370		KeroseneEngineCluster~石油引擎~EXPANSION1_ID|BiodieselEngineCluster~生物柴油引擎~EXPANSION1_ID
+TECH	SpacePower	太空电力	_Power	5	1600	-1267	250	72	0	0	0	PrettyGoodConductors,Acoustics	basic:40,advanced:50,nuclear:20		BatteryModule~蓄电池舱~EXPANSION1_ID|SolarPanelModule~太阳能舱~EXPANSION1_ID|RocketInteriorPowerPlug~电源插座配件~EXPANSION1_ID
+TECH	Acoustics	扩音器	_Power	3	900	-1267	250	72	0	0	0	Combustion	basic:30,advanced:20		BatterySmart~智能蓄电池~|Phonobox~点唱机器人~|PowerControlStation~电控站~|ElectrobankCharger~移动电源充电机~DLC3_ID|Electrobank~复用移动电源模型~DLC3_ID
+TECH	Combustion	内燃机	_Power	2	550	-1267	250	72	0	0	0	PowerRegulation	basic:20		Generator~煤炭发电机~|WoodGasGenerator~木材燃烧器~|PeatGenerator~泥炭燃烧器~DLC4_ID|ReefGenerator~潮汐涡轮机~DLC5_ID
+TECH	PowerRegulation	电力调节	_Power	1	200	-1267	250	72	0	0	0		basic:15		BatteryMedium~巨型蓄电池~|Switch~电闸~|WireBridge~电线桥~|SmallElectrobankDischarger~袖珍放电器~DLC3_ID
+TECH	RenewableEnergy	可再生能源	_Power	5	1600	-1519.2	250	72	0	0	0	PrettyGoodConductors	basic:40,advanced:50,nuclear:20		SteamTurbine2~蒸汽涡轮机~|SolarPanel~太阳能板~|Sauna~桑拿房~|WireRubber~绝缘导线~|WireRubberBridge~绝缘导线桥~|SteamEngineCluster~蒸汽引擎~EXPANSION1_ID
+TECH	PrettyGoodConductors	低阻导体	_Power	4	1250	-1519.2	250	72	0	0	0	AdvancedPowerRegulation	basic:35,advanced:30		WireRefined~导线~|WireRefinedBridge~导线桥~|WireRefinedHighWattage~高负荷导线~|WireRefinedBridgeHighWattage~高负荷导线接合板~|PowerTransformer~大型变压器~|LargeElectrobankDischarger~大型放电器~DLC3_ID
+TECH	AdvancedPowerRegulation	高级电力调节	_Power	3	900	-1519.2	250	72	0	0	0	Combustion	basic:30,advanced:20		HighWattageWire~高负荷电线~|WireBridgeHighWattage~高负荷电线接合板~|HydrogenGenerator~氢气发电机~|LogicPowerRelay~电力截断器~|PowerTransformerSmall~变压器~|LogicWattageSensor~功率传感器~
+TECH	SolidManagement	固体管理	_Solids	6	1950	-1784.5	250	72	0	0	0	SolidSpace	basic:50,advanced:70,orbital:30,nuclear:40		SolidFilter~固体筛选器~|SolidConduitTemperatureSensor~运输轨道温度传感器~|SolidConduitElementSensor~运输轨道元素传感器~|SolidConduitDiseaseSensor~运输轨道病菌传感器~|StorageTile~存储砖~|CargoBayCluster~大型货舱~EXPANSION1_ID
+TECH	SolidSpace	固体控制	_Solids	5	1600	-2058.6	250	72	0	0	0	SolidTransport	basic:40,advanced:50,nuclear:20		SolidLogicValve~轨道截断器~|SolidConduitOutbox~运输存放器~|SolidLimitValve~轨道计量器~|ForgeTools~锻造工具~|RocketInteriorSolidInput~运输存放配件~EXPANSION1_ID|RocketInteriorSolidOutput~运输装载配件~EXPANSION1_ID
+TECH	SolidTransport	固体运输	_Solids	4	1250	-2058.6	250	72	0	0	0	AdvancedPowerRegulation,SmartStorage	basic:35,advanced:30		SolidConduitInbox~运输装载器~|SolidConduit~运输轨道~|SolidConduitBridge~运输轨桥~|SolidVent~轨道滑槽~|SolidCargoBaySmall~货舱~EXPANSION1_ID|ModularLaunchpadPortSolid~火箭端口固体装载器~EXPANSION1_ID|ModularLaunchpadPortSolidUnloader~火箭端口固体卸载器~EXPANSION1_ID|ModularLaunchpadPortBridge~火箭端口延伸桥~EXPANSION1_ID
+TECH	SmartStorage	智能存储	_Solids	3	900	-2058.6	250	72	0	0	0	BasicRefinement	basic:30,advanced:20		ConveyorOverlay~运输概览~|SolidTransferArm~自动清扫器~|StorageLockerSmart~智能存储箱~|ObjectDispenser~自动卸物箱~
+TECH	HighVelocityDestruction	高速破坏	_Solids	7	2300	-2058.6	250	72	0	0	0	HighVelocityTransport	basic:70,advanced:100,orbital:250,nuclear:370		NoseconeHarvest~钻头前锥~EXPANSION1_ID
+TECH	HighVelocityTransport	高速运输	_Solids	6	1950	-2058.6	250	72	0	0	0	SolidSpace	basic:50,advanced:70,orbital:30,nuclear:40		RailGun~星际发射器~EXPANSION1_ID|LandingBeacon~定位信标~EXPANSION1_ID
+TECH	BasicRefinement	蛮力精炼	_Solids	2	550	-2183.4	250	72	0	0	0	Jobs	basic:20		RockCrusher~碎石机~|Kiln~窑炉~
+TECH	HighPressureForging	加压锻造	_Solids	6	1950	-2347.2	250	72	0	0	0	HighTempForging	basic:50,advanced:70,orbital:30,nuclear:40		DiamondPress~钻石压机~EXPANSION1_ID
+TECH	HighTempForging	超热锻造	_Solids	5	1600	-2347.2	250	72	0	0	0	Smelting	basic:40,advanced:50,nuclear:20		GlassForge~玻璃熔炉~|BunkerTile~地堡砖~|BunkerDoor~地堡门~|GeoTuner~地质调谐仪~|Gantry~通行支架~
+TECH	Smelting	熔炼	_Solids	4	1250	-2347.2	250	72	0	0	0	RefinedObjects	basic:35,advanced:30		MetalRefinery~金属精炼器~|MetalTile~金属砖~|RubberMaker~硫化器~DLC5_ID|RubberBoots~橡胶靴模型~DLC5_ID|DrySuit~泳装模型~DLC5_ID|Trampoline~蹦床~DLC5_ID
+TECH	RefinedObjects	精致翻修	_Solids	3	900	-2347.2	250	72	0	0	0	BasicRefinement	basic:30,advanced:20		FabricatedWoodMaker~胶合板压机~|FirePole~消防滑杆~|ThermalBlock~变温板~|LadderBed~梯床~EXPANSION1_ID
+TECH	RoboticTools	机器人工具	_ColonyDevelopment	4	1250	-2657.8	250	72	0	0	0	ArtificialFriends	basic:35,advanced:30		AutoMiner~自动采矿机~|RailGunPayloadOpener~载货拆包器~EXPANSION1_ID|RoboPilotModule~机器驾驶舱~EXPANSION1_ID|UnderwaterVentDrill~海洋钻机~DLC5_ID
+TECH	ArtificialFriends	人工伙伴	_Solids	3	900	-2657.8	250	72	0	0	0	AdvancedResearch,BasicRefinement	basic:30,advanced:20		SweepBotStation~扫扫基站~|ScoutModule~侦察舱~EXPANSION1_ID|FetchDrone~飞寻机模型~DLC3_ID|Booster_Mod_Swim~游泳破解增幅块~DLC3_ID
+TECH	CryoFuelPropulsion	低温燃料推进	_Power	8	2650	-2657.8	250	72	0	0	0	NuclearPropulsion,BetterHydroCarbonPropulsion	basic:100,advanced:130,orbital:400,nuclear:435		HydrogenEngineCluster~液氢引擎~EXPANSION1_ID|OxidizerTankLiquidCluster~液体氧化剂舱~EXPANSION1_ID
+TECH	DurableLifeSupport	持久生命维持	_ColonyDevelopment	5	1600	-2919.2	250	72	0	0	0	Smelting,CrashPlan	basic:40,advanced:50,nuclear:20		NoseconeBasic~基础前锥~EXPANSION1_ID|HabitatModuleMedium~太空员舱~EXPANSION1_ID|ArtifactAnalysisStation~工艺品分析站~EXPANSION1_ID|ArtifactCargoBay~工艺品运输舱~EXPANSION1_ID|SpecialCargoBayCluster~小动物货舱~EXPANSION1_ID
+TECH	CrashPlan	撞击计划	_ColonyDevelopment	4	1250	-2919.2	250	72	0	0	0	SpaceProgram	basic:35,advanced:30		OrbitalResearchPoint~数据分析研究能力~|PioneerModule~先锋舱~EXPANSION1_ID|OrbitalResearchCenter~轨道数据收集实验仪~EXPANSION1_ID|DLC1CosmicResearchCenter~虚拟天象仪~EXPANSION1_ID
+TECH	SpaceProgram	太空计划	_ColonyDevelopment	3	900	-2919.2	250	72	0	0	0	AdvancedResearch	basic:30,advanced:20		LaunchPad~火箭平台~EXPANSION1_ID|HabitatModuleSmall~单太空员前锥~EXPANSION1_ID|OrbitalCargoModule~环轨货舱~EXPANSION1_ID|RocketControlStation~火箭控制台~EXPANSION1_ID
+TECH	Jobs	职业管理	_ColonyDevelopment	1	200	-2919.2	250	72	0	0	0		basic:15		WaterCooler~饮水机~|CraftingTable~工作台~|DisposableElectrobank_RawMetal~金属移动电源模型~DLC3_ID|Campfire~柴火炉~DLC2_ID
+TECH	AdvancedResearch	高级研究	_ColonyDevelopment	2	550	-2919.2	250	72	0	0	0	Jobs	basic:20		BetaResearchPoint~高级研究能力~|AdvancedResearchCenter~超级计算机~|ResetSkillsStation~技能涤除器~|ClusterTelescope~望远镜~EXPANSION1_ID|ExobaseHeadquarters~迷你舱~EXPANSION1_ID|AdvancedCraftingTable~焊接台~DLC3_ID
+TECH	Missiles	导弹	_ColonyDevelopment	5	1600	-3166.6	250	72	0	0	0	SkyDetectors	basic:40,advanced:50,nuclear:20		MissileFabricator~爆破弹组装机~|MissileLauncher~流星爆破炮~
+TECH	SkyDetectors	天体探测	_ColonyDevelopment	4	1250	-3166.6	250	72	0	0	0	SpaceProgram,NotificationSystems	basic:35,advanced:30		CometDetector~太空扫描仪~|AstronautTrainingCenter~太空过山车~|ResearchClusterModule~研究舱~EXPANSION1_ID|ClusterTelescopeEnclosed~隔绝式望远镜~EXPANSION1_ID
+TECH	NotificationSystems	通知系统	_ColonyDevelopment	3	900	-3166.6	250	72	0	0	0	AdvancedResearch	basic:30,advanced:20		LogicHammer~音槌~|LogicAlarm~自动化通知器~|Telephone~共线电话~EXPANSION1_ID
+TECH	NuclearRefinement	辐射精炼	_RadiationTech	6	1950	-3414	250	72	0	0	0	HighTempForging,RadiationProtection,NuclearStorage	basic:50,advanced:70,orbital:30,nuclear:40		NuclearReactor~研究性反应堆~EXPANSION1_ID|UraniumCentrifuge~铀素离心机~EXPANSION1_ID|SelfChargingElectrobank~原子能移动电源模型~EXPANSION1_ID
+TECH	NuclearStorage	辐射粒子控制	_RadiationTech	5	1600	-3414	250	72	0	0	0	AdvancedNuclearResearch	basic:40,advanced:50,nuclear:20		HEPBattery~辐射粒子蓄存器~EXPANSION1_ID
+TECH	AdvancedNuclearResearch	进阶材料科学研究	_RadiationTech	4	1250	-3414	250	72	0	0	0	NuclearResearch	basic:35,advanced:30		HighEnergyParticleSpawner~辐射粒子发生器~EXPANSION1_ID|HighEnergyParticleRedirector~辐射粒子变向器~EXPANSION1_ID|HEPBridgeTile~辐射粒子接合板~EXPANSION1_ID
+TECH	NuclearResearch	材料科学研究	_RadiationTech	3	900	-3414	250	72	0	0	0	AdvancedResearch	basic:30,advanced:20		DeltaResearchPoint~材料科学研究能力~EXPANSION1_ID|NuclearResearchCenter~材料研究终端~EXPANSION1_ID|ManualHighEnergyParticleSpawner~人力辐射粒子发生器~EXPANSION1_ID|DisposableElectrobank_UraniumOre~铀矿移动电源模型~EXPANSION1_ID
+TECH	NuclearPropulsion	辐射粒子推进	_RadiationTech	7	2300	-3414	250	72	0	0	0	Jetpacks,NuclearRefinement	basic:70,advanced:100,orbital:250,nuclear:370		HEPEngine~辐射粒子引擎~EXPANSION1_ID
+TECH	MedicineIII	病原体诊断	_ColonyDevelopment	3	900	-3675.4	250	72	0	0	0	MedicineII,AdvancedResearch	basic:30,advanced:20		GasConduitDiseaseSensor~气体管道病菌传感器~|LiquidConduitDiseaseSensor~液体管道病菌传感器~|LogicDiseaseSensor~病菌传感器~
+TECH	RadiationProtection	辐射防护	_Medicine	5	1600	-3675.4	250	72	0	0	0	MedicineIV,LiquidFiltering,AdvancedNuclearResearch	basic:40,advanced:50,nuclear:20		LeadSuit~铅服模型~EXPANSION1_ID|LeadSuitMarker~铅服检查站~EXPANSION1_ID|LeadSuitLocker~铅服存放柜~EXPANSION1_ID|LogicHEPSensor~辐射粒子传感器~EXPANSION1_ID
+TECH	MedicineIV	靶向药物	_Medicine	4	1250	-3675.4	250	72	0	0	0	MedicineIII	basic:35,advanced:30		AdvancedDoctorStation~病诊站~|HotTub~热水浴缸~|LogicRadiationSensor~辐射传感器~EXPANSION1_ID
+TECH	MedicineII	医疗设备	_Medicine	2	550	-3675.4	250	72	0	0	0	MedicineI	basic:20		DoctorStation~医务站~|HandSanitizer~手部消毒站~
+TECH	MedicineI	药物学	_Medicine	1	200	-3675.4	250	72	0	0	0		basic:15		Apothecary~配药桌~|LubricationStick~齿轮膏模型~DLC3_ID
+TECH	LiquidFiltering	基于液体的精炼工艺	_Liquids	3	1250	-3963.4	250	72	0	0	0	ImprovedOxygen	basic:30,advanced:20		OreScrubber~矿石洗涤器~|Desalinator~脱盐器~
+TECH	ImprovedOxygen	空气系统	_Liquids	2	550	-3963.4	250	72	0	0	0	LiquidPiping	basic:20		Electrolyzer~电解器~|RustDeoxidizer~铁锈脱氧机~
+TECH	AdvancedSanitation	高级卫生	_Liquids	5	1600	-4215.4	250	72	0	0	0	LiquidFiltering,LiquidDistribution	basic:40,advanced:50,nuclear:20		DecontaminationShower~除污淋浴隔间~EXPANSION1_ID
+TECH	LiquidDistribution	液体分配	_Liquids	4	1250	-4215.4	250	72	0	0	0	FlowRedirection	basic:35,advanced:30		BottleEmptierConduitLiquid~液桶抽出器~|RocketInteriorLiquidInput~液体输入配件~EXPANSION1_ID|RocketInteriorLiquidOutput~液体输出配件~EXPANSION1_ID|WallToilet~墙排马桶~EXPANSION1_ID
+TECH	SanitationSciences	卫生设备	_Liquids	2	550	-4215.4	250	72	0	0	0	LiquidPiping	basic:20		FlushToilet~抽水马桶~|WashSink~洗手池~|Shower~淋浴隔间~|MeshTile~网孔砖~|GunkEmptier~粘渣油提取器~DLC3_ID
+TECH	FlowRedirection	流动重导	_Liquids	3	900	-4215.4	250	72	0	0	0	SanitationSciences	basic:30,advanced:20		MechanicalSurfboard~机械冲浪板~|LiquidBottler~液体装桶器~|ModularLaunchpadPortLiquid~火箭端口液体装载器~EXPANSION1_ID|ModularLaunchpadPortLiquidUnloader~火箭端口液体卸载器~EXPANSION1_ID|LiquidCargoBaySmall~液缸货舱~EXPANSION1_ID
+TECH	LiquidPiping	水管	_Liquids	1	200	-4215.4	250	72	0	0	0		basic:15		LiquidConduit~液体管道~|LiquidConduitBridge~液体管桥~|LiquidPump~液泵~|LiquidVent~排液口~
+TECH	Distillation	精馏	_Liquids	3	900	-4467.4	250	72	0	0	0	AdvancedFiltration	basic:30,advanced:20		AlgaeDistillery~藻类蒸馏器~|EthanolDistillery~乙醇蒸馏器~|WaterPurifier~净水器~
+TECH	AdvancedDistillation	乳化	_Liquids	4	1250	-4467.4	250	72	0	0	0	Distillation	basic:35,advanced:30		ChemicalRefinery~乳化器~
+TECH	AdvancedFiltration	分离	_Liquids	2	550	-4467.4	250	72	0	0	0	LiquidPiping	basic:20		GasFilter~气体筛选器~|LiquidFilter~液体筛选器~|SludgePress~泥浆分离器~EXPANSION1_ID|OilChanger~润滑站~DLC3_ID
+TECH	Jetpacks	个人飞行	_Liquids	6	1950	-4719.4	250	72	0	0	0	TravelTubes,PrecisionPlumbing	basic:50,advanced:70,orbital:30,nuclear:40		JetSuit~喷气服模型~|JetSuitMarker~喷气服检查站~|JetSuitLocker~喷气服存放柜~|LiquidCargoBayCluster~大型液缸货舱~EXPANSION1_ID
+TECH	LiquidTemperature	液体微调	_Liquids	4	1250	-4719.4	250	72	0	0	0	ImprovedLiquidPiping	basic:35,advanced:30		LiquidConduitRadiant~导热液体管道~|LiquidConditioner~液温调节器~|LiquidConduitTemperatureSensor~液体管道温度传感器~|LiquidConduitElementSensor~液体管道元素传感器~|LiquidHeater~液体加热器~|LiquidLimitValve~液体计量阀~|ContactConductivePipeBridge~导热板~|RubberTile~橡胶砖~DLC5_ID
+TECH	PrecisionPlumbing	高级咖啡	_Liquids	5	1600	-4719.4	250	72	0	0	0	LiquidTemperature	basic:40,advanced:50,nuclear:20		EspressoMachine~浓缩咖啡机~|LiquidFuelTankCluster~大型液缸燃料舱~EXPANSION1_ID|MercuryCeilingLight~汞吸顶灯~DLC2_ID
+TECH	ImprovedLiquidPiping	改良水管	_Liquids	3	900	-4719.4	250	72	0	0	0	AdvancedFiltration	basic:30,advanced:20		InsulatedLiquidConduit~隔热液体管道~|LogicPressureSensorLiquid~液压传感器~|LiquidLogicValve~液体截断阀~|LiquidReservoir~储液库~|PlasticGasket~密封圈模型~
+TECH	TemperatureModulation	温度调节	_Gases	3	900	-5005.7	250	72	0	0	0	PressureManagement	basic:30,advanced:20		InsulatedDoor~隔热门~|IceCooledFan~冰冷风扇~|IceMachine~制冰机~|IceKettle~融冰壶~DLC2_ID|InsulationTile~隔热砖~|SpaceHeater~空间加热器~
+TECH	Catalytics	催化剂	_Gases	5	1600	-5005.7	250	72	0	0	0	HVAC	basic:40,advanced:50,nuclear:20		OxyliteRefinery~氧石精炼炉~|Chlorinator~漂白石料斗~|SupermaterialRefinery~分子熔炉~|SUPER_LIQUIDS~高级化工生产~|SodaFountain~汽水机~|GasCargoBayCluster~大型气罐货舱~EXPANSION1_ID
+TECH	HVAC	暖通空调	_Gases	4	1250	-5005.7	250	72	0	0	0	TemperatureModulation	basic:35,advanced:30		AirConditioner~气温调节器~|LogicTemperatureSensor~温度传感器~|GasConduitTemperatureSensor~气体管道温度传感器~|GasConduitElementSensor~气体管道元素传感器~|GasConduitRadiant~导热气体管道~|GasReservoir~储气库~|GasLimitValve~气体计量阀~
+TECH	GasPiping	通风	_Gases	1	200	-5256.1	250	72	0	0	0		basic:15		GasConduit~气体管道~|GasConduitBridge~气体管桥~|GasPump~气泵~|GasVent~排气口~
+TECH	PressureManagement	气压管理	_Gases	2	550	-5256.1	250	72	0	0	0	GasPiping	basic:20		LiquidValve~液体调节阀~|GasValve~气体调节阀~|GasPermeableMembrane~透气砖~|ManualPressureDoor~手动气闸~
+TECH	DirectedAirStreams	除污	_Gases	3	900	-5256.1	250	72	0	0	0	PressureManagement	basic:30,advanced:20		AirFilter~空气净化器~|CO2Scrubber~碳素脱离器~|PressureDoor~机械气闸~|UnderwaterBreathingStation~呼吸站~DLC5_ID
+TECH	SpaceGas	高级气体流动	_Gases	3	900	-5504.8	250	72	0	0	0	PressureManagement	basic:30,advanced:20		CO2Engine~二氧化碳引擎~EXPANSION1_ID|ModularLaunchpadPortGas~火箭端口气体装载器~EXPANSION1_ID|ModularLaunchpadPortGasUnloader~火箭端口气体卸载器~EXPANSION1_ID|GasCargoBaySmall~气罐货舱~EXPANSION1_ID
+TECH	PortableGasses	便携气体	_Gases	2	550	-5504.8	250	72	0	0	0	GasPiping	basic:20		GasBottler~气体装罐器~|BottleEmptierGas~气罐排倒器~|OxygenMask~氧气面罩模型~|OxygenMaskLocker~氧气面罩存放柜~|OxygenMaskMarker~氧气面罩检查站~|Oxysconce~氧石烛台~DLC2_ID
+TECH	GasDistribution	气体分配	_Gases	4	1250	-5753.5	250	72	0	0	0	ImprovedGasPiping,SpaceGas	basic:35,advanced:30		BottleEmptierConduitGas~气罐抽出器~|RocketInteriorGasInput~气体输入配件~EXPANSION1_ID|RocketInteriorGasOutput~气体输出配件~EXPANSION1_ID|OxidizerTankCluster~大型固体氧化剂舱~EXPANSION1_ID
+TECH	ImprovedGasPiping	改良通风	_Gases	3	900	-5753.5	250	72	0	0	0	PressureManagement	basic:30,advanced:20		InsulatedGasConduit~隔热气体管道~|LogicPressureSensorGas~气压传感器~|GasLogicValve~气体截断阀~|GasVentHighPressure~高压排气口~
+TECH	TravelTubes	运载管道	_Suits	5	1600	-6040.6	250	72	0	0	0	Suits	basic:40,advanced:50,nuclear:20		TravelTubeEntrance~运载管道入口~|TravelTube~运载管道~|TravelTubeWallBridge~运载管道渡口~|VerticalWindTunnel~垂直风洞~
+TECH	Suits	危险防护	_Gases	4	1250	-6040.6	250	72	0	0	0	Clothing,ImprovedGasPiping	basic:35,advanced:30		SuitsOverlay~太空服概览~|AtmoSuit~气压服模型~|SuitFabricator~太空服锻造台~|SuitMarker~气压服检查站~|SuitLocker~气压服存放柜~
+TECH	Clothing	纺织生产	_Decor	3	900	-6329.5	250	72	0	0	0	Artistry	basic:30,advanced:20		ClothingFabricator~纺织机~|CarpetTile~地毯砖~|ExteriorWall~干板墙~
+TECH	Luxury	豪华家装	_Decor	4	1250	-6329.5	250	72	0	0	0	Clothing	basic:35,advanced:30		LuxuryBed~舒适的床~|LadderFast~塑料梯子~|PlasticTile~塑料砖~|ClothingAlterationStation~时装翻新器~|MultiMinionDiningTable~公用餐桌~|KitchenTools~烹饪工具~|WoodTile~木砖~DLC2_ID
+TECH	GlassFurnishings	玻璃吹制	_Decor	5	1600	-6329.5	250	72	0	0	0	Luxury	basic:40,advanced:50,nuclear:20		GlassTile~窗户砖~|FlowerVaseHangingFancy~透明花盆~|SunLamp~日光灯~|GlassExteriorWall~玻璃背景墙~DLC5_ID|GlassCeilingLight~玻璃水母吸顶灯~DLC5_ID
+TECH	EnvironmentalAppreciation	环境鉴赏	_Decor	6	1950	-6329.5	250	72	0	0	0	GlassFurnishings	basic:50,advanced:70,orbital:30,nuclear:40		BeachChair~沙滩椅~
+TECH	Artistry	艺术表达	_Decor	2	550	-6455.5	250	72	0	0	0	InteriorDecor	basic:20		FlowerVaseWall~墙壁花盆~|FlowerVaseHanging~垂吊花盆~|CornerMoulding~边角饰件~|CrownMoulding~天花板饰件~|ItemPedestal~基座~|SmallSculpture~雕塑块~|IceSculpture~冰雕塑块~|WoodenDoor~柳条门~DLC2_ID
+TECH	Monuments	丰碑	_Decor	7	2650	-6455.5	250	72	0	0	0	Screens,EnvironmentalAppreciation	basic:70,advanced:100,orbital:250,nuclear:370		MonumentBottom~丰碑底基~|MonumentMiddle~丰碑中段~|MonumentTop~丰碑顶部~
+TECH	InteriorDecor	室内装潢	_Decor	1	200	-6455.5	250	72	0	0	0		basic:15		FlowerVase~花盆~|FloorLamp~电灯~|CeilingLight~吸顶灯~|SandboxBuilding~沙坑~DLC5_ID
+TECH	RenaissanceArt	复兴艺术	_Decor	5	1600	-6581.5	250	72	0	0	0	RefractiveDecor	basic:40,advanced:50,nuclear:20		CanvasTall~纵向画布~|MarbleSculpture~大理石雕塑块~|FossilSculpture~化石雕塑块~DLC4_ID|CeilingFossilSculpture~垂吊化石雕塑块~DLC4_ID
+TECH	Screens	新媒体	_Decor	6	1950	-6581.5	250	72	0	0	0	GlassFurnishings,RenaissanceArt	basic:50,advanced:70,orbital:30,nuclear:40		PixelPack~像素屏~
+TECH	RefractiveDecor	高雅文化	_Decor	4	1250	-6581.5	250	72	0	0	0	FineArt	basic:35,advanced:30		CanvasWide~横向画布~|MetalSculpture~金属雕塑块~|ResearchArchives~研究工具~|WoodSculpture~木雕塑块~DLC2_ID
+TECH	FineArt	艺术	_Decor	3	900	-6581.5	250	72	0	0	0	Artistry	basic:30,advanced:20		Canvas~空白画布~|Sculpture~大型雕塑块~|Shelf~陈列架~
+TECH	ParallelAutomation	并行自动化	_Computers	4	1250	-6867.9	250	72	0	0	0	GenericSensors	basic:35,advanced:30		LogicRibbon~信号线组~|LogicRibbonBridge~信号线组桥~|LogicRibbonWriter~线组写入器~|LogicRibbonReader~线组读取器~
+TECH	AdvancedScanners	敏感微成像	_Computers	6	1950	-6867.9	250	72	0	0	0	DupeTrafficControl	basic:50,advanced:70,orbital:30,nuclear:40		ScannerModule~制图舱~EXPANSION1_ID|LogicInterasteroidSender~信号播报器~EXPANSION1_ID|LogicInterasteroidReceiver~信号接收器~EXPANSION1_ID
+TECH	DataScience	数据科学	_Computers	7	2300	-6867.9	250	72	0	0	0	AdvancedScanners	basic:70,advanced:100,orbital:250,nuclear:370		DataMiner~数据挖掘仪~DLC3_ID|RemoteWorkerDock~远程作业坞~DLC3_ID|RemoteWorkTerminal~远程控制器~DLC3_ID
+TECH	GenericSensors	通用传感器	_Computers	3	900	-6992.7	250	72	0	0	0	LogicControl	basic:30,advanced:20		FloorSwitch~压力板~|LogicElementSensorGas~气体元素传感器~|LogicElementSensorLiquid~液体元素传感器~|LogicGateNOT~非门~|LogicTimeOfDaySensor~周期传感器~|LogicTimerSensor~时间传感器~|LogicLightSensor~光线传感器~|LogicClusterLocationSensor~星图位置传感器~EXPANSION1_ID
+TECH	LogicControl	智能家居	_Decor	2	550	-6992.7	250	72	0	0	0	InteriorDecor	basic:20		AutomationOverlay~自动化概览~|LogicSwitch~信号开关~|LogicWire~信号线~|LogicWireBridge~信号线桥~|LogicDuplicantSensor~复制人运动传感器~
+TECH	DupeTrafficControl	信息处理	_Computers	5	1600	-7118.7	250	72	0	0	0	LogicCircuits	basic:40,advanced:50,nuclear:20		LogicCounter~信号计数器~|LogicMemory~锁存器~|LogicGateXOR~异或门~|ArcadeMachine~游戏机台~|Checkpoint~复制人检查站~
+TECH	LogicCircuits	高级自动化	_Computers	4	1250	-7118.7	250	72	0	0	0	GenericSensors	basic:35,advanced:30		LogicGateAND~与门~|LogicGateOR~或门~|LogicGateBUFFER~缓冲门~|LogicGateFILTER~过滤门~
+TECH	Multiplexing	多路传输	_Computers	6	1950	-7118.7	250	72	0	0	0	DupeTrafficControl	basic:50,advanced:70,orbital:30,nuclear:40		LogicGateMultiplexer~信号选择器~|LogicGateDemultiplexer~信号分配器~

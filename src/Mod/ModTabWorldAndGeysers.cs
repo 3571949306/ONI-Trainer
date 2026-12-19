@@ -154,7 +154,7 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
             ModUiTheme.EndCard();
 
-            ModUiTheme.BeginCard(ModL10n.F("元素目录与收藏 ({0} 种 · ★ 可固定到常用收藏栏)", "Elements & Favorites ({0} · ★ Pins to Favorites Bar)", _elements.Count));
+            ModUiTheme.BeginCard(ModL10n.F("元素目录与收藏 ({0} 种 · ★ 置顶常用元素)", "Elements & Favorites ({0} · ★ Pin Frequent Elements)", _elements.Count));
             GUILayout.BeginHorizontal();
             string[] cats = new string[]
             {

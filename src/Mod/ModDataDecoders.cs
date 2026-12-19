@@ -1003,19 +1003,35 @@ namespace ONITrainerMod
         }
     }
 
+    public sealed class ModTechItemInfo
+    {
+        public string Id = "";
+        public string Name = "";
+        public string DlcTag = "";
+    }
+
+    public sealed class ModResearchTypeInfo
+    {
+        public string Id = "";
+        public string Name = "";
+        public Color Color = new Color(0.56f, 0.64f, 0.90f, 1f);
+    }
+
     public sealed class ModTechNodeRow
     {
         public string Id = "";
         public string Name = "";
         public string Category = "";
         public int Tier;
-        public float X, Y, W = 172f, H = 84f;
+        public float X, Y, W = 208f, H = 128f;
         public bool Complete;
         public bool Active;
         public bool Target;
         public readonly List<string> RequiredIds = new List<string>();
         public readonly List<string> UnlockedItems = new List<string>();
+        public readonly List<ModTechItemInfo> UnlockedItemList = new List<ModTechItemInfo>();
         public readonly Dictionary<string, float> Costs = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, float> Progress = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
 
         public string DisplayName()
         {
@@ -1023,11 +1039,21 @@ namespace ONITrainerMod
         }
     }
 
+    public sealed class ModTechCategoryRow
+    {
+        public string Id = "";
+        public string Name = "";
+        public float X, Y;
+    }
+
     public sealed class ModTechGraphData
     {
         public string DlcMode = "exp1";
         public string ActiveTechId = "";
         public string TargetTechId = "";
+        public readonly List<ModTechCategoryRow> Categories = new List<ModTechCategoryRow>();
+        public readonly List<ModResearchTypeInfo> ResearchTypes = new List<ModResearchTypeInfo>();
+        public readonly Dictionary<string, ModResearchTypeInfo> ResearchTypesById = new Dictionary<string, ModResearchTypeInfo>(StringComparer.OrdinalIgnoreCase);
         public readonly List<ModTechNodeRow> Nodes = new List<ModTechNodeRow>();
         public readonly Dictionary<string, ModTechNodeRow> ById = new Dictionary<string, ModTechNodeRow>(StringComparer.OrdinalIgnoreCase);
 
@@ -1053,6 +1079,29 @@ namespace ONITrainerMod
                         else if (string.Equals(mk, "target", StringComparison.OrdinalIgnoreCase)) g.TargetTechId = mv;
                     }
                 }
+                else if (cols[0] == "RTYPE" && cols.Length >= 4)
+                {
+                    Color col = ModUiTheme.Hex(0x8FA4E6);
+                    int rgb;
+                    if (int.TryParse(cols[3].Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb))
+                        col = ModUiTheme.Hex(rgb & 0xFFFFFF);
+                    ModResearchTypeInfo rt = new ModResearchTypeInfo { Id = cols[1].Trim(), Name = cols[2].Trim(), Color = col };
+                    if (!string.IsNullOrEmpty(rt.Id) && !g.ResearchTypesById.ContainsKey(rt.Id))
+                    {
+                        g.ResearchTypes.Add(rt);
+                        g.ResearchTypesById[rt.Id] = rt;
+                    }
+                }
+                else if (cols[0] == "CAT" && cols.Length >= 5)
+                {
+                    g.Categories.Add(new ModTechCategoryRow
+                    {
+                        Id = cols[1].Trim(),
+                        Name = cols[2].Trim(),
+                        X = PF(cols[3], 0f),
+                        Y = PF(cols[4], 0f)
+                    });
+                }
                 else if (cols[0] == "TECH" && cols.Length >= 15)
                 {
                     ModTechNodeRow n = new ModTechNodeRow
@@ -1062,8 +1111,8 @@ namespace ONITrainerMod
                         Category = cols[3],
                         X = PF(cols[5], 0f),
                         Y = PF(cols[6], 0f),
-                        W = PF(cols[7], 172f),
-                        H = PF(cols[8], 84f),
+                        W = PF(cols[7], 208f),
+                        H = PF(cols[8], 128f),
                         Complete = cols[9] == "1",
                         Active = cols[10] == "1",
                         Target = cols[11] == "1"
@@ -1083,10 +1132,43 @@ namespace ONITrainerMod
                             if (c > 0) n.Costs[cs[r].Substring(0, c).Trim()] = PF(cs[r].Substring(c + 1), 0f);
                         }
                     }
+                    if (!string.IsNullOrEmpty(cols[14]))
+                    {
+                        string[] ps = cols[14].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int r = 0; r < ps.Length; r++)
+                        {
+                            int c = ps[r].IndexOf(':');
+                            if (c > 0) n.Progress[ps[r].Substring(0, c).Trim()] = PF(ps[r].Substring(c + 1), 0f);
+                        }
+                    }
                     if (cols.Length >= 16 && !string.IsNullOrEmpty(cols[15]))
                     {
                         string[] its = cols[15].Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
-                        for (int r = 0; r < its.Length; r++) n.UnlockedItems.Add(its[r].Trim());
+                        for (int r = 0; r < its.Length; r++)
+                        {
+                            string rawItem = its[r].Trim();
+                            if (rawItem.Length == 0) continue;
+                            ModTechItemInfo mi = new ModTechItemInfo();
+                            int t1 = rawItem.IndexOf('~');
+                            if (t1 >= 0)
+                            {
+                                mi.Id = rawItem.Substring(0, t1).Trim();
+                                int t2 = rawItem.IndexOf('~', t1 + 1);
+                                if (t2 >= 0)
+                                {
+                                    mi.Name = rawItem.Substring(t1 + 1, t2 - t1 - 1).Trim();
+                                    mi.DlcTag = rawItem.Substring(t2 + 1).Trim();
+                                }
+                                else mi.Name = rawItem.Substring(t1 + 1).Trim();
+                                if (string.IsNullOrEmpty(mi.Name)) mi.Name = mi.Id;
+                            }
+                            else
+                            {
+                                mi.Name = rawItem;
+                            }
+                            n.UnlockedItemList.Add(mi);
+                            n.UnlockedItems.Add(mi.Name);
+                        }
                     }
                     if (!string.IsNullOrEmpty(n.Id) && !g.ById.ContainsKey(n.Id))
                     {

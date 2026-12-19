@@ -22,6 +22,25 @@ namespace ONITrainer.Features
         }
     }
 
+    internal sealed class TechUnlockedItem
+    {
+        public string Id = "";
+        public string Name = "";
+        public string DlcTag = "";
+
+        public string DisplayName()
+        {
+            return TechBilingualCatalog.ItemDisplayName(Id, Name);
+        }
+    }
+
+    internal sealed class TechResearchTypeInfo
+    {
+        public string Id = "";
+        public string Name = "";
+        public int ColorRgb = 0x8FA4E6;
+    }
+
     internal sealed class TechNodeInfo
     {
         public string Id = "";
@@ -30,8 +49,8 @@ namespace ONITrainer.Features
         public int Tier;
         public float X;
         public float Y;
-        public float W = 172f;
-        public float H = 86f;
+        public float W = 208f;
+        public float H = 128f;
         public bool Complete;
         public bool Active;
         public bool Target;
@@ -39,6 +58,7 @@ namespace ONITrainer.Features
         public readonly Dictionary<string, float> Costs = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         public readonly Dictionary<string, float> Progress = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> UnlockedItems = new List<string>();
+        public readonly List<TechUnlockedItem> UnlockedItemList = new List<TechUnlockedItem>();
 
         public string DisplayName()
         {
@@ -53,6 +73,8 @@ namespace ONITrainer.Features
         public string ActiveTechId = "";
         public string TargetTechId = "";
         public bool IsLive;
+        public readonly List<TechResearchTypeInfo> ResearchTypes = new List<TechResearchTypeInfo>();
+        public readonly Dictionary<string, TechResearchTypeInfo> ResearchTypesById = new Dictionary<string, TechResearchTypeInfo>(StringComparer.OrdinalIgnoreCase);
         public readonly List<TechCategoryNode> Categories = new List<TechCategoryNode>();
         public readonly List<TechNodeInfo> Nodes = new List<TechNodeInfo>();
         public readonly Dictionary<string, TechNodeInfo> ById = new Dictionary<string, TechNodeInfo>(StringComparer.OrdinalIgnoreCase);
@@ -81,6 +103,19 @@ namespace ONITrainer.Features
                         else if (string.Equals(mk, "target", StringComparison.OrdinalIgnoreCase)) g.TargetTechId = mv;
                     }
                 }
+                else if (tag == "RTYPE" && cols.Length >= 4)
+                {
+                    int rgb = 0x8FA4E6;
+                    int parsedRgb;
+                    if (int.TryParse(cols[3].Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out parsedRgb))
+                        rgb = parsedRgb & 0xFFFFFF;
+                    TechResearchTypeInfo rt = new TechResearchTypeInfo { Id = cols[1].Trim(), Name = cols[2].Trim(), ColorRgb = rgb };
+                    if (!string.IsNullOrEmpty(rt.Id) && !g.ResearchTypesById.ContainsKey(rt.Id))
+                    {
+                        g.ResearchTypes.Add(rt);
+                        g.ResearchTypesById[rt.Id] = rt;
+                    }
+                }
                 else if (tag == "CAT" && cols.Length >= 7)
                 {
                     TechCategoryNode c = new TechCategoryNode
@@ -104,8 +139,8 @@ namespace ONITrainer.Features
                         Tier = ParseI(cols[4], 0),
                         X = ParseF(cols[5], 0f),
                         Y = ParseF(cols[6], 0f),
-                        W = ParseF(cols[7], 172f),
-                        H = ParseF(cols[8], 86f),
+                        W = ParseF(cols[7], 208f),
+                        H = ParseF(cols[8], 128f),
                         Complete = cols[9] == "1",
                         Active = cols[10] == "1",
                         Target = cols[11] == "1"
@@ -126,8 +161,32 @@ namespace ONITrainer.Features
                         string[] items = cols[15].Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
                         for (int u = 0; u < items.Length; u++)
                         {
-                            string item = items[u].Trim();
-                            if (item.Length > 0) n.UnlockedItems.Add(item);
+                            string rawItem = items[u].Trim();
+                            if (rawItem.Length == 0) continue;
+                            TechUnlockedItem ui = new TechUnlockedItem();
+                            int t1 = rawItem.IndexOf('~');
+                            if (t1 >= 0)
+                            {
+                                ui.Id = rawItem.Substring(0, t1).Trim();
+                                int t2 = rawItem.IndexOf('~', t1 + 1);
+                                if (t2 >= 0)
+                                {
+                                    ui.Name = rawItem.Substring(t1 + 1, t2 - t1 - 1).Trim();
+                                    ui.DlcTag = rawItem.Substring(t2 + 1).Trim();
+                                }
+                                else
+                                {
+                                    ui.Name = rawItem.Substring(t1 + 1).Trim();
+                                }
+                                if (string.IsNullOrEmpty(ui.Name)) ui.Name = ui.Id;
+                            }
+                            else
+                            {
+                                ui.Id = "";
+                                ui.Name = rawItem;
+                            }
+                            n.UnlockedItemList.Add(ui);
+                            n.UnlockedItems.Add(ui.DisplayName());
                         }
                     }
                     if (!string.IsNullOrEmpty(n.Id) && !g.ById.ContainsKey(n.Id))
@@ -167,15 +226,65 @@ namespace ONITrainer.Features
         }
     }
 
+    internal sealed class SaveIdentity
+    {
+        public string Key = "";
+        public string Name = "";
+        public string Path = "";
+        public string Guid = "";
+
+        public bool IsValid
+        {
+            get { return !string.IsNullOrEmpty(Key); }
+        }
+
+        public string DisplayName
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(Name)) return Name;
+                if (!string.IsNullOrEmpty(Path))
+                {
+                    try { return System.IO.Path.GetFileNameWithoutExtension(Path); } catch { }
+                }
+                return Key ?? "";
+            }
+        }
+    }
+
+    internal sealed class SavePlanBinding
+    {
+        public string SaveKey = "";
+        public string Mode = "preset"; // "preset" | "save"
+        public string PresetName = "";
+    }
+
     internal sealed class ResearchPlan
     {
         public string Name = "";
         public string DlcScope = "exp1"; // "auto" | "exp1" | "base"
+        public string Mode = "preset";   // "preset" | "save"
+        public string SaveKey = "";
+        public string SavePath = "";
+        public long LastUsedUtc;
         public readonly List<string> TechIds = new List<string>();
+
+        public bool IsSaveMode
+        {
+            get { return string.Equals(Mode, "save", StringComparison.OrdinalIgnoreCase); }
+        }
 
         public ResearchPlan Clone()
         {
-            ResearchPlan c = new ResearchPlan { Name = Name, DlcScope = DlcScope };
+            ResearchPlan c = new ResearchPlan
+            {
+                Name = Name,
+                DlcScope = DlcScope,
+                Mode = Mode,
+                SaveKey = SaveKey,
+                SavePath = SavePath,
+                LastUsedUtc = LastUsedUtc
+            };
             c.TechIds.AddRange(TechIds);
             return c;
         }
@@ -184,10 +293,18 @@ namespace ONITrainer.Features
     internal static class ResearchPlanStore
     {
         static readonly object _lock = new object();
+        static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         static bool _loaded;
         static readonly List<ResearchPlan> _plans = new List<ResearchPlan>();
+        static readonly Dictionary<string, SavePlanBinding> _saveBindings = new Dictionary<string, SavePlanBinding>(StringComparer.OrdinalIgnoreCase);
         static string _defaultPlanName = "";
         static string _activePlanName = "";
+        static string _activeMode = "preset";
+
+        public static long NowUnixUtc()
+        {
+            return (long)(DateTime.UtcNow - UnixEpoch).TotalSeconds;
+        }
 
         public static event Action Changed;
 
@@ -200,6 +317,26 @@ namespace ONITrainer.Features
         {
             string tag = string.Equals(dlcMode, "base", StringComparison.OrdinalIgnoreCase) ? "base" : "exp1";
             return Path.Combine(TrainerSettings.AppDataDir, "techgraph_" + tag + ".tsv");
+        }
+
+        public static string IconCacheDir
+        {
+            get { return Path.Combine(TrainerSettings.AppDataDir, "tech_icons"); }
+        }
+
+        public static string SafeIconKey(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return "_";
+            StringBuilder sb = new StringBuilder(id.Length);
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')
+                    sb.Append(c);
+                else
+                    sb.Append('_');
+            }
+            return sb.ToString();
         }
 
         static void EnsureLoaded()
@@ -216,8 +353,10 @@ namespace ONITrainer.Features
         static void LoadLocked()
         {
             _plans.Clear();
+            _saveBindings.Clear();
             _defaultPlanName = "";
             _activePlanName = "";
+            _activeMode = "preset";
 
             string path = PlansPath;
             string loadPath = path;
@@ -244,6 +383,22 @@ namespace ONITrainer.Features
                             _defaultPlanName = FromB64(v);
                         else if (string.Equals(k, "ActivePlanName", StringComparison.OrdinalIgnoreCase))
                             _activePlanName = FromB64(v);
+                        else if (string.Equals(k, "ActiveMode", StringComparison.OrdinalIgnoreCase))
+                            _activeMode = string.Equals(v, "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset";
+                        else if (k.StartsWith("SaveBind", StringComparison.OrdinalIgnoreCase) && !string.Equals(k, "SaveBindCount", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string[] cols = v.Split('|');
+                            if (cols.Length < 2) continue;
+                            string sk = FromB64(cols[0]).Trim();
+                            if (string.IsNullOrEmpty(sk)) continue;
+                            SavePlanBinding b = new SavePlanBinding
+                            {
+                                SaveKey = sk,
+                                Mode = string.Equals(cols[1].Trim(), "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset",
+                                PresetName = cols.Length >= 3 ? FromB64(cols[2]).Trim() : ""
+                            };
+                            _saveBindings[sk] = b;
+                        }
                         else if (k.StartsWith("Plan", StringComparison.OrdinalIgnoreCase) && !string.Equals(k, "PlanCount", StringComparison.OrdinalIgnoreCase))
                         {
                             string[] cols = v.Split('|');
@@ -253,8 +408,15 @@ namespace ONITrainer.Features
                             ResearchPlan p = new ResearchPlan
                             {
                                 Name = name,
-                                DlcScope = string.IsNullOrEmpty(cols[1]) ? "auto" : cols[1].Trim().ToLowerInvariant()
+                                DlcScope = string.IsNullOrEmpty(cols[1]) ? "auto" : cols[1].Trim().ToLowerInvariant(),
+                                Mode = (cols.Length >= 4 && string.Equals(cols[3].Trim(), "save", StringComparison.OrdinalIgnoreCase)) ? "save" : "preset",
+                                SaveKey = cols.Length >= 5 ? FromB64(cols[4]).Trim() : "",
+                                SavePath = cols.Length >= 6 ? FromB64(cols[5]).Trim() : ""
                             };
+                            long ts;
+                            if (cols.Length >= 7 && long.TryParse(cols[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ts))
+                                p.LastUsedUtc = ts;
+                            if (p.IsSaveMode && string.IsNullOrEmpty(p.SaveKey)) p.Mode = "preset";
                             string[] ids = cols[2].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
                             for (int r = 0; r < ids.Length; r++)
                             {
@@ -269,7 +431,7 @@ namespace ONITrainer.Features
                 catch { }
             }
 
-            if (_plans.Count == 0)
+            if (CountPresetsLocked() == 0)
             {
                 SeedBuiltInPlansLocked();
                 // Migrate legacy single CSV queue if present
@@ -278,7 +440,7 @@ namespace ONITrainer.Features
                     IList<string> legacy = FeatureSettings.GetResearchQueue();
                     if (legacy != null && legacy.Count > 0)
                     {
-                        ResearchPlan mp = new ResearchPlan { Name = "旧队列迁移", DlcScope = "auto" };
+                        ResearchPlan mp = new ResearchPlan { Name = "旧队列迁移", DlcScope = "auto", Mode = "preset", LastUsedUtc = NowUnixUtc() };
                         for (int i = 0; i < legacy.Count; i++)
                         {
                             string tid = (legacy[i] ?? "").Trim();
@@ -297,31 +459,50 @@ namespace ONITrainer.Features
                 SaveLocked();
             }
 
-            if (string.IsNullOrEmpty(_defaultPlanName) || FindPlanLocked(_defaultPlanName) == null)
-                _defaultPlanName = _plans[0].Name;
-            if (string.IsNullOrEmpty(_activePlanName) || FindPlanLocked(_activePlanName) == null)
+            if (string.IsNullOrEmpty(_defaultPlanName) || FindPresetLocked(_defaultPlanName) == null)
+            {
+                ResearchPlan firstPreset = FirstPresetLocked();
+                _defaultPlanName = firstPreset != null ? firstPreset.Name : "";
+            }
+            if (string.IsNullOrEmpty(_activePlanName) || FindPresetLocked(_activePlanName) == null)
                 _activePlanName = _defaultPlanName;
+        }
+
+        static int CountPresetsLocked()
+        {
+            int cnt = 0;
+            for (int i = 0; i < _plans.Count; i++)
+                if (!_plans[i].IsSaveMode) cnt++;
+            return cnt;
+        }
+
+        static ResearchPlan FirstPresetLocked()
+        {
+            for (int i = 0; i < _plans.Count; i++)
+                if (!_plans[i].IsSaveMode) return _plans[i];
+            return null;
         }
 
         static void SeedBuiltInPlansLocked()
         {
-            ResearchPlan exp1 = new ResearchPlan { Name = "眼冒金星 · 推荐开局", DlcScope = "exp1" };
+            long now = NowUnixUtc();
+            ResearchPlan exp1 = new ResearchPlan { Name = "眼冒金星 · 推荐开局", DlcScope = "exp1", Mode = "preset", LastUsedUtc = now };
             exp1.TechIds.AddRange(new string[]
             {
                 "FarmingTech", "PowerRegulation", "LiquidPiping", "SanitationSciences",
                 "GasPiping", "ImprovedOxygen", "AdvancedResearch", "PressureManagement",
                 "SmartStorage", "FineDining", "Combustion", "BasicRefinement",
-                "LogicControl", "SolidTransport", "Smelting", "NuclearResearch"
+                "InteriorDecor", "LogicControl", "SolidTransport", "Smelting", "NuclearResearch"
             });
             _plans.Add(exp1);
 
-            ResearchPlan basePlan = new ResearchPlan { Name = "本体 · 经典开局", DlcScope = "base" };
+            ResearchPlan basePlan = new ResearchPlan { Name = "本体 · 经典开局", DlcScope = "base", Mode = "preset", LastUsedUtc = now };
             basePlan.TechIds.AddRange(new string[]
             {
                 "FarmingTech", "PowerRegulation", "LiquidPiping", "SanitationSciences",
                 "GasPiping", "ImprovedOxygen", "AdvancedResearch", "PressureManagement",
                 "SmartStorage", "FineDining", "Combustion", "BasicRefinement",
-                "LogicControl", "SolidTransport", "Smelting"
+                "InteriorDecor", "LogicControl", "SolidTransport", "Smelting"
             });
             _plans.Add(basePlan);
 
@@ -329,10 +510,19 @@ namespace ONITrainer.Features
             _activePlanName = exp1.Name;
         }
 
-        static ResearchPlan FindPlanLocked(string name)
+        static ResearchPlan FindPresetLocked(string name)
         {
             for (int i = 0; i < _plans.Count; i++)
-                if (string.Equals(_plans[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                if (!_plans[i].IsSaveMode && string.Equals(_plans[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                    return _plans[i];
+            return null;
+        }
+
+        static ResearchPlan FindSavePlanLocked(string saveKey)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return null;
+            for (int i = 0; i < _plans.Count; i++)
+                if (_plans[i].IsSaveMode && string.Equals(_plans[i].SaveKey, saveKey, StringComparison.OrdinalIgnoreCase))
                     return _plans[i];
             return null;
         }
@@ -356,6 +546,31 @@ namespace ONITrainer.Features
             }
         }
 
+        public static List<ResearchPlan> GetPresets()
+        {
+            EnsureLoaded();
+            lock (_lock)
+            {
+                List<ResearchPlan> copy = new List<ResearchPlan>();
+                for (int i = 0; i < _plans.Count; i++)
+                    if (!_plans[i].IsSaveMode) copy.Add(_plans[i].Clone());
+                return copy;
+            }
+        }
+
+        public static List<ResearchPlan> GetSavePlans()
+        {
+            EnsureLoaded();
+            lock (_lock)
+            {
+                List<ResearchPlan> copy = new List<ResearchPlan>();
+                for (int i = 0; i < _plans.Count; i++)
+                    if (_plans[i].IsSaveMode) copy.Add(_plans[i].Clone());
+                copy.Sort((a, b) => b.LastUsedUtc.CompareTo(a.LastUsedUtc));
+                return copy;
+            }
+        }
+
         public static string DefaultPlanName
         {
             get { EnsureLoaded(); lock (_lock) { return _defaultPlanName; } }
@@ -366,13 +581,37 @@ namespace ONITrainer.Features
             get { EnsureLoaded(); lock (_lock) { return _activePlanName; } }
         }
 
+        public static string ActiveMode
+        {
+            get { EnsureLoaded(); lock (_lock) { return _activeMode; } }
+        }
+
+        public static void SetActiveMode(string mode)
+        {
+            EnsureLoaded();
+            string m = string.Equals(mode, "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset";
+            bool changed = false;
+            lock (_lock)
+            {
+                if (!string.Equals(_activeMode, m, StringComparison.OrdinalIgnoreCase))
+                {
+                    _activeMode = m;
+                    SaveLocked();
+                    changed = true;
+                }
+            }
+            if (changed) RaiseChanged();
+        }
+
         public static ResearchPlan GetDefaultPlan()
         {
             EnsureLoaded();
             lock (_lock)
             {
-                ResearchPlan p = FindPlanLocked(_defaultPlanName);
-                return p != null ? p.Clone() : (_plans.Count > 0 ? _plans[0].Clone() : null);
+                ResearchPlan p = FindPresetLocked(_defaultPlanName);
+                if (p != null) return p.Clone();
+                ResearchPlan f = FirstPresetLocked();
+                return f != null ? f.Clone() : null;
             }
         }
 
@@ -381,8 +620,129 @@ namespace ONITrainer.Features
             EnsureLoaded();
             lock (_lock)
             {
-                ResearchPlan p = FindPlanLocked(_activePlanName);
-                return p != null ? p.Clone() : GetDefaultPlan();
+                ResearchPlan p = FindPresetLocked(_activePlanName);
+                if (p != null) return p.Clone();
+                return FindPresetLocked(_defaultPlanName) != null ? FindPresetLocked(_defaultPlanName).Clone() : (FirstPresetLocked() != null ? FirstPresetLocked().Clone() : null);
+            }
+        }
+
+        public static ResearchPlan FindSavePlan(string saveKey)
+        {
+            EnsureLoaded();
+            lock (_lock)
+            {
+                ResearchPlan p = FindSavePlanLocked(saveKey);
+                return p != null ? p.Clone() : null;
+            }
+        }
+
+        public static ResearchPlan GetOrCreateSavePlan(SaveIdentity save, string dlcScope, bool createIfMissing)
+        {
+            if (save == null || !save.IsValid) return null;
+            EnsureLoaded();
+            bool changed = false;
+            ResearchPlan result = null;
+            lock (_lock)
+            {
+                ResearchPlan p = FindSavePlanLocked(save.Key);
+                string dispName = save.DisplayName;
+                if (p != null)
+                {
+                    if (!string.IsNullOrEmpty(dispName) && !string.Equals(p.Name, dispName, StringComparison.Ordinal))
+                    {
+                        p.Name = dispName;
+                        changed = true;
+                    }
+                    if (!string.IsNullOrEmpty(save.Path) && !string.Equals(p.SavePath, save.Path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        p.SavePath = save.Path;
+                        changed = true;
+                    }
+                    long now = NowUnixUtc();
+                    if (now - p.LastUsedUtc > 60)
+                    {
+                        p.LastUsedUtc = now;
+                        changed = true;
+                    }
+                    result = p.Clone();
+                }
+                else if (createIfMissing)
+                {
+                    ResearchPlan np = new ResearchPlan
+                    {
+                        Name = string.IsNullOrEmpty(dispName) ? save.Key : dispName,
+                        DlcScope = string.IsNullOrEmpty(dlcScope) ? "exp1" : dlcScope,
+                        Mode = "save",
+                        SaveKey = save.Key,
+                        SavePath = save.Path ?? "",
+                        LastUsedUtc = NowUnixUtc()
+                    };
+                    _plans.Add(np);
+                    changed = true;
+                    result = np.Clone();
+                }
+                if (changed) SaveLocked();
+            }
+            if (changed) RaiseChanged();
+            return result;
+        }
+
+        public static string GetSavePreferredMode(string saveKey)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return "preset";
+            EnsureLoaded();
+            lock (_lock)
+            {
+                SavePlanBinding b;
+                if (_saveBindings.TryGetValue(saveKey, out b) && b != null)
+                    return string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset";
+                return "preset";
+            }
+        }
+
+        public static void SetSavePreferredMode(SaveIdentity save, bool useSaveMode, string presetName)
+        {
+            if (save == null || !save.IsValid) return;
+            EnsureLoaded();
+            lock (_lock)
+            {
+                SavePlanBinding b;
+                if (!_saveBindings.TryGetValue(save.Key, out b) || b == null)
+                {
+                    b = new SavePlanBinding { SaveKey = save.Key };
+                    _saveBindings[save.Key] = b;
+                }
+                b.Mode = useSaveMode ? "save" : "preset";
+                if (!string.IsNullOrEmpty(presetName)) b.PresetName = presetName;
+                _activeMode = b.Mode;
+                SaveLocked();
+            }
+            RaiseChanged();
+        }
+
+        public static ResearchPlan GetEffectivePlanForSave(SaveIdentity save)
+        {
+            EnsureLoaded();
+            lock (_lock)
+            {
+                if (save != null && save.IsValid)
+                {
+                    SavePlanBinding b;
+                    if (_saveBindings.TryGetValue(save.Key, out b) && b != null && string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ResearchPlan sp = FindSavePlanLocked(save.Key);
+                        if (sp != null) return sp.Clone();
+                    }
+                    if (b != null && !string.IsNullOrEmpty(b.PresetName))
+                    {
+                        ResearchPlan pp = FindPresetLocked(b.PresetName);
+                        if (pp != null) return pp.Clone();
+                    }
+                }
+                ResearchPlan def = FindPresetLocked(_defaultPlanName);
+                if (def != null) return def.Clone();
+                ResearchPlan first = FirstPresetLocked();
+                return first != null ? first.Clone() : null;
             }
         }
 
@@ -392,7 +752,7 @@ namespace ONITrainer.Features
             bool changed = false;
             lock (_lock)
             {
-                ResearchPlan p = FindPlanLocked(name);
+                ResearchPlan p = FindPresetLocked(name);
                 if (p != null && !string.Equals(_activePlanName, p.Name, StringComparison.OrdinalIgnoreCase))
                 {
                     _activePlanName = p.Name;
@@ -409,7 +769,7 @@ namespace ONITrainer.Features
             bool changed = false;
             lock (_lock)
             {
-                ResearchPlan p = FindPlanLocked(name);
+                ResearchPlan p = FindPresetLocked(name);
                 if (p != null && !string.Equals(_defaultPlanName, p.Name, StringComparison.OrdinalIgnoreCase))
                 {
                     _defaultPlanName = p.Name;
@@ -426,19 +786,46 @@ namespace ONITrainer.Features
             EnsureLoaded();
             lock (_lock)
             {
-                ResearchPlan existing = FindPlanLocked(plan.Name);
-                if (existing != null)
+                plan.LastUsedUtc = NowUnixUtc();
+                if (plan.IsSaveMode)
                 {
-                    existing.DlcScope = string.IsNullOrEmpty(plan.DlcScope) ? "auto" : plan.DlcScope;
-                    existing.TechIds.Clear();
-                    existing.TechIds.AddRange(plan.TechIds);
+                    if (string.IsNullOrEmpty(plan.SaveKey)) return;
+                    ResearchPlan existingSave = FindSavePlanLocked(plan.SaveKey);
+                    if (existingSave != null)
+                    {
+                        existingSave.Name = plan.Name;
+                        existingSave.DlcScope = string.IsNullOrEmpty(plan.DlcScope) ? "exp1" : plan.DlcScope;
+                        if (!string.IsNullOrEmpty(plan.SavePath)) existingSave.SavePath = plan.SavePath;
+                        existingSave.LastUsedUtc = plan.LastUsedUtc;
+                        existingSave.TechIds.Clear();
+                        existingSave.TechIds.AddRange(plan.TechIds);
+                    }
+                    else
+                    {
+                        _plans.Add(plan.Clone());
+                    }
                 }
                 else
                 {
-                    _plans.Add(plan.Clone());
+                    ResearchPlan existing = FindPresetLocked(plan.Name);
+                    if (existing != null)
+                    {
+                        existing.DlcScope = string.IsNullOrEmpty(plan.DlcScope) ? "auto" : plan.DlcScope;
+                        existing.LastUsedUtc = plan.LastUsedUtc;
+                        existing.TechIds.Clear();
+                        existing.TechIds.AddRange(plan.TechIds);
+                    }
+                    else
+                    {
+                        ResearchPlan np = plan.Clone();
+                        np.Mode = "preset";
+                        np.SaveKey = "";
+                        np.SavePath = "";
+                        _plans.Add(np);
+                    }
+                    _activePlanName = plan.Name;
+                    if (string.IsNullOrEmpty(_defaultPlanName)) _defaultPlanName = plan.Name;
                 }
-                _activePlanName = plan.Name;
-                if (string.IsNullOrEmpty(_defaultPlanName)) _defaultPlanName = plan.Name;
                 SaveLocked();
             }
             RaiseChanged();
@@ -451,13 +838,18 @@ namespace ONITrainer.Features
             EnsureLoaded();
             lock (_lock)
             {
-                if (!string.Equals(oldName, cleanNew, StringComparison.OrdinalIgnoreCase) && FindPlanLocked(cleanNew) != null)
+                if (!string.Equals(oldName, cleanNew, StringComparison.OrdinalIgnoreCase) && FindPresetLocked(cleanNew) != null)
                     return false;
-                ResearchPlan p = FindPlanLocked(oldName);
+                ResearchPlan p = FindPresetLocked(oldName);
                 if (p == null) return false;
                 p.Name = cleanNew;
                 if (string.Equals(_defaultPlanName, oldName, StringComparison.OrdinalIgnoreCase)) _defaultPlanName = cleanNew;
                 if (string.Equals(_activePlanName, oldName, StringComparison.OrdinalIgnoreCase)) _activePlanName = cleanNew;
+                foreach (KeyValuePair<string, SavePlanBinding> kv in _saveBindings)
+                {
+                    if (string.Equals(kv.Value.PresetName, oldName, StringComparison.OrdinalIgnoreCase))
+                        kv.Value.PresetName = cleanNew;
+                }
                 SaveLocked();
             }
             RaiseChanged();
@@ -469,14 +861,145 @@ namespace ONITrainer.Features
             EnsureLoaded();
             lock (_lock)
             {
-                if (_plans.Count <= 1) return false;
+                if (CountPresetsLocked() <= 1) return false;
                 int idx = -1;
                 for (int i = 0; i < _plans.Count; i++)
-                    if (string.Equals(_plans[i].Name, name, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+                    if (!_plans[i].IsSaveMode && string.Equals(_plans[i].Name, name, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
                 if (idx < 0) return false;
                 _plans.RemoveAt(idx);
-                if (string.Equals(_defaultPlanName, name, StringComparison.OrdinalIgnoreCase)) _defaultPlanName = _plans[0].Name;
+                ResearchPlan first = FirstPresetLocked();
+                string fallback = first != null ? first.Name : "";
+                if (string.Equals(_defaultPlanName, name, StringComparison.OrdinalIgnoreCase)) _defaultPlanName = fallback;
                 if (string.Equals(_activePlanName, name, StringComparison.OrdinalIgnoreCase)) _activePlanName = _defaultPlanName;
+                foreach (KeyValuePair<string, SavePlanBinding> kv in _saveBindings)
+                {
+                    if (string.Equals(kv.Value.PresetName, name, StringComparison.OrdinalIgnoreCase))
+                        kv.Value.PresetName = "";
+                }
+                SaveLocked();
+            }
+            RaiseChanged();
+            return true;
+        }
+
+        public static bool DeleteSavePlan(string saveKey)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return false;
+            EnsureLoaded();
+            bool removed = false;
+            lock (_lock)
+            {
+                for (int i = _plans.Count - 1; i >= 0; i--)
+                {
+                    if (_plans[i].IsSaveMode && string.Equals(_plans[i].SaveKey, saveKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _plans.RemoveAt(i);
+                        removed = true;
+                    }
+                }
+                SavePlanBinding b;
+                if (_saveBindings.TryGetValue(saveKey, out b) && b != null && string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase))
+                {
+                    b.Mode = "preset";
+                    removed = true;
+                }
+                if (removed) SaveLocked();
+            }
+            if (removed) RaiseChanged();
+            return removed;
+        }
+
+        public static int BatchDeletePlans(IList<ResearchPlan> targets, out int deletedPresets, out int deletedSaves, out string warning)
+        {
+            deletedPresets = 0;
+            deletedSaves = 0;
+            warning = "";
+            if (targets == null || targets.Count == 0) return 0;
+            EnsureLoaded();
+            lock (_lock)
+            {
+                for (int t = 0; t < targets.Count; t++)
+                {
+                    ResearchPlan item = targets[t];
+                    if (item == null) continue;
+                    if (item.IsSaveMode)
+                    {
+                        for (int i = _plans.Count - 1; i >= 0; i--)
+                        {
+                            if (_plans[i].IsSaveMode && string.Equals(_plans[i].SaveKey, item.SaveKey, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _plans.RemoveAt(i);
+                                deletedSaves++;
+                            }
+                        }
+                        SavePlanBinding b;
+                        if (_saveBindings.TryGetValue(item.SaveKey, out b) && b != null && string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase))
+                            b.Mode = "preset";
+                    }
+                    else
+                    {
+                        if (CountPresetsLocked() <= 1)
+                        {
+                            warning = TrainerL10n.T("至少保留了 1 个预案方案未删除。", "Kept 1 preset plan (at least one preset is required).");
+                            continue;
+                        }
+                        for (int i = _plans.Count - 1; i >= 0; i--)
+                        {
+                            if (!_plans[i].IsSaveMode && string.Equals(_plans[i].Name, item.Name, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _plans.RemoveAt(i);
+                                deletedPresets++;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                ResearchPlan first = FirstPresetLocked();
+                string fallback = first != null ? first.Name : "";
+                if (FindPresetLocked(_defaultPlanName) == null) _defaultPlanName = fallback;
+                if (FindPresetLocked(_activePlanName) == null) _activePlanName = _defaultPlanName;
+                if (deletedPresets > 0 || deletedSaves > 0) SaveLocked();
+            }
+            if (deletedPresets > 0 || deletedSaves > 0) RaiseChanged();
+            return deletedPresets + deletedSaves;
+        }
+
+        public static bool IsSaveFileMissing(ResearchPlan p)
+        {
+            if (p == null || !p.IsSaveMode || string.IsNullOrEmpty(p.SavePath)) return false;
+            try { return !File.Exists(p.SavePath); }
+            catch { return false; }
+        }
+
+        public static bool SaveAsPreset(string name, string dlcScope, IList<string> techIds, out string err)
+        {
+            err = null;
+            string clean = (name ?? "").Trim();
+            if (string.IsNullOrEmpty(clean)) { err = TrainerL10n.T("方案名称不能为空", "Plan name cannot be empty"); return false; }
+            EnsureLoaded();
+            lock (_lock)
+            {
+                if (FindPresetLocked(clean) != null)
+                {
+                    err = TrainerL10n.T("已存在同名预案方案", "A preset with that name already exists");
+                    return false;
+                }
+                ResearchPlan np = new ResearchPlan
+                {
+                    Name = clean,
+                    DlcScope = string.IsNullOrEmpty(dlcScope) ? "exp1" : dlcScope,
+                    Mode = "preset",
+                    LastUsedUtc = NowUnixUtc()
+                };
+                if (techIds != null)
+                {
+                    for (int i = 0; i < techIds.Count; i++)
+                        if (!string.IsNullOrEmpty(techIds[i]) && !ContainsIgnoreCase(np.TechIds, techIds[i]))
+                            np.TechIds.Add(techIds[i]);
+                }
+                _plans.Add(np);
+                _activePlanName = np.Name;
                 SaveLocked();
             }
             RaiseChanged();
@@ -504,7 +1027,22 @@ namespace ONITrainer.Features
                 if (File.Exists(path))
                 {
                     string raw = File.ReadAllText(path, Encoding.UTF8);
-                    TechGraphData parsed = TechGraphData.Parse(raw, false);
+                    // Only trust disk cache if it uses the new schema with RTYPE and item IDs (~)
+                    if (raw.IndexOf("RTYPE\t", StringComparison.Ordinal) >= 0 && raw.IndexOf('~') >= 0)
+                    {
+                        TechGraphData parsed = TechGraphData.Parse(raw, false);
+                        if (parsed.Nodes.Count > 5) return parsed;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string resName = mode == "base" ? "techgraph_base.tsv" : "techgraph_exp1.tsv";
+                string embedded = ReadEmbeddedText(resName);
+                if (!string.IsNullOrEmpty(embedded))
+                {
+                    TechGraphData parsed = TechGraphData.Parse(embedded, false);
                     if (parsed.Nodes.Count > 5) return parsed;
                 }
             }
@@ -512,12 +1050,177 @@ namespace ONITrainer.Features
             return TechBilingualCatalog.BuildFallbackGraph(mode);
         }
 
+        internal static string ReadEmbeddedText(string resourceName)
+        {
+            try
+            {
+                using (Stream st = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName))
+                {
+                    if (st == null) return null;
+                    using (StreamReader sr = new StreamReader(st, Encoding.UTF8))
+                        return sr.ReadToEnd();
+                }
+            }
+            catch { return null; }
+        }
+
         public static void AddTechWithPrereqs(TechGraphData graph, List<string> planList, string techId)
         {
             if (planList == null || string.IsNullOrEmpty(techId)) return;
-            if (ContainsIgnoreCase(planList, techId)) return;
             HashSet<string> visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             InsertWithPrereqsDfs(graph, planList, techId, visiting);
+            EnforceTopologicalOrder(graph, planList);
+        }
+
+        // Kahn's stable topological sort: guarantees every prerequisite precedes its dependents while preserving user order where allowed
+        public static void EnforceTopologicalOrder(TechGraphData graph, List<string> planList)
+        {
+            if (graph == null || planList == null || planList.Count <= 1) return;
+            Dictionary<string, int> origIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<string> unique = new List<string>();
+            for (int i = 0; i < planList.Count; i++)
+            {
+                string id = planList[i];
+                if (string.IsNullOrEmpty(id) || origIdx.ContainsKey(id)) continue;
+                origIdx[id] = unique.Count;
+                unique.Add(id);
+            }
+            int n = unique.Count;
+            if (n <= 1) return;
+
+            Dictionary<string, int> inDeg = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<string>> adj = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < n; i++)
+            {
+                inDeg[unique[i]] = 0;
+                adj[unique[i]] = new List<string>();
+            }
+            for (int i = 0; i < n; i++)
+            {
+                string id = unique[i];
+                TechNodeInfo node;
+                if (!graph.ById.TryGetValue(id, out node) || node == null) continue;
+                for (int r = 0; r < node.RequiredIds.Count; r++)
+                {
+                    string req = node.RequiredIds[r];
+                    if (origIdx.ContainsKey(req) && !string.Equals(req, id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        List<string> nexts = adj[req];
+                        bool dup = false;
+                        for (int k = 0; k < nexts.Count; k++)
+                            if (string.Equals(nexts[k], id, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
+                        if (!dup)
+                        {
+                            nexts.Add(id);
+                            inDeg[id] = inDeg[id] + 1;
+                        }
+                    }
+                }
+            }
+
+            List<string> result = new List<string>(n);
+            HashSet<string> emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int step = 0; step < n; step++)
+            {
+                string best = null;
+                int bestOrig = int.MaxValue;
+                for (int i = 0; i < n; i++)
+                {
+                    string cand = unique[i];
+                    if (emitted.Contains(cand)) continue;
+                    if (inDeg[cand] == 0 && origIdx[cand] < bestOrig)
+                    {
+                        best = cand;
+                        bestOrig = origIdx[cand];
+                    }
+                }
+                if (best == null)
+                {
+                    // Cycle safety fallback: append remaining in original order
+                    for (int i = 0; i < n; i++)
+                        if (!emitted.Contains(unique[i])) result.Add(unique[i]);
+                    break;
+                }
+                emitted.Add(best);
+                result.Add(best);
+                List<string> nexts = adj[best];
+                for (int k = 0; k < nexts.Count; k++)
+                    inDeg[nexts[k]] = inDeg[nexts[k]] - 1;
+            }
+            planList.Clear();
+            planList.AddRange(result);
+        }
+
+        public static bool CanSwapOrder(TechGraphData graph, List<string> planList, int idxA, int idxB, out string blockerName)
+        {
+            blockerName = null;
+            if (graph == null || planList == null) return true;
+            if (idxA < 0 || idxB < 0 || idxA >= planList.Count || idxB >= planList.Count) return false;
+            int earlier = Math.Min(idxA, idxB);
+            int later = Math.Max(idxA, idxB);
+            string idEarly = planList[earlier];
+            string idLate = planList[later];
+            // Moving idLate before idEarly is forbidden if idLate depends on idEarly (directly or transitively)
+            if (DependsOn(graph, idLate, idEarly))
+            {
+                blockerName = TechBilingualCatalog.TechName(idEarly, idEarly);
+                return false;
+            }
+            return true;
+        }
+
+        static bool DependsOn(TechGraphData graph, string techId, string maybePrereq)
+        {
+            if (graph == null || string.IsNullOrEmpty(techId) || string.IsNullOrEmpty(maybePrereq)) return false;
+            Stack<string> st = new Stack<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            st.Push(techId);
+            while (st.Count > 0)
+            {
+                string cur = st.Pop();
+                if (!seen.Add(cur)) continue;
+                TechNodeInfo n;
+                if (!graph.ById.TryGetValue(cur, out n) || n == null) continue;
+                for (int i = 0; i < n.RequiredIds.Count; i++)
+                {
+                    string req = n.RequiredIds[i];
+                    if (string.Equals(req, maybePrereq, StringComparison.OrdinalIgnoreCase)) return true;
+                    st.Push(req);
+                }
+            }
+            return false;
+        }
+
+        public static void MoveTechWithPrereqsToFront(TechGraphData graph, List<string> planList, string techId)
+        {
+            if (planList == null || string.IsNullOrEmpty(techId)) return;
+            HashSet<string> chain = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (graph != null)
+            {
+                Stack<string> st = new Stack<string>();
+                st.Push(techId);
+                while (st.Count > 0)
+                {
+                    string cur = st.Pop();
+                    if (!chain.Add(cur)) continue;
+                    TechNodeInfo n;
+                    if (!graph.ById.TryGetValue(cur, out n) || n == null) continue;
+                    for (int i = 0; i < n.RequiredIds.Count; i++) st.Push(n.RequiredIds[i]);
+                }
+            }
+            else chain.Add(techId);
+
+            List<string> front = new List<string>();
+            List<string> rest = new List<string>();
+            for (int i = 0; i < planList.Count; i++)
+            {
+                if (chain.Contains(planList[i])) front.Add(planList[i]);
+                else rest.Add(planList[i]);
+            }
+            planList.Clear();
+            planList.AddRange(front);
+            planList.AddRange(rest);
+            EnforceTopologicalOrder(graph, planList);
         }
 
         static void InsertWithPrereqsDfs(TechGraphData graph, List<string> planList, string techId, HashSet<string> visiting)
@@ -594,12 +1297,29 @@ namespace ONITrainer.Features
                 sb.AppendLine("# ONI-Trainer research plans");
                 sb.AppendLine("DefaultPlanName=" + ToB64(_defaultPlanName));
                 sb.AppendLine("ActivePlanName=" + ToB64(_activePlanName));
+                sb.AppendLine("ActiveMode=" + (_activeMode ?? "preset"));
                 sb.AppendLine("PlanCount=" + _plans.Count.ToString(CultureInfo.InvariantCulture));
                 for (int i = 0; i < _plans.Count; i++)
                 {
                     ResearchPlan p = _plans[i];
                     sb.AppendLine("Plan" + i.ToString(CultureInfo.InvariantCulture) + "=" +
-                        ToB64(p.Name) + "|" + (p.DlcScope ?? "auto") + "|" + string.Join(",", p.TechIds.ToArray()));
+                        ToB64(p.Name) + "|" +
+                        (p.DlcScope ?? "auto") + "|" +
+                        string.Join(",", p.TechIds.ToArray()) + "|" +
+                        (p.IsSaveMode ? "save" : "preset") + "|" +
+                        ToB64(p.SaveKey ?? "") + "|" +
+                        ToB64(p.SavePath ?? "") + "|" +
+                        p.LastUsedUtc.ToString(CultureInfo.InvariantCulture));
+                }
+                sb.AppendLine("SaveBindCount=" + _saveBindings.Count.ToString(CultureInfo.InvariantCulture));
+                int bi = 0;
+                foreach (KeyValuePair<string, SavePlanBinding> kv in _saveBindings)
+                {
+                    SavePlanBinding b = kv.Value;
+                    if (b == null || string.IsNullOrEmpty(b.SaveKey)) continue;
+                    sb.AppendLine("SaveBind" + bi.ToString(CultureInfo.InvariantCulture) + "=" +
+                        ToB64(b.SaveKey) + "|" + (b.Mode ?? "preset") + "|" + ToB64(b.PresetName ?? ""));
+                    bi++;
                 }
                 byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
                 string tmp = path + ".tmp";
@@ -648,6 +1368,7 @@ namespace ONITrainer.Features
     {
         static readonly Dictionary<string, string[]> CatNames = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<string, string[]> TechNames = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, string[]> ItemNames = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
 
         static TechBilingualCatalog()
         {
@@ -803,6 +1524,30 @@ namespace ONITrainer.Features
             T("EnginesII", "发动机 II", "Petroleum Engines");
             T("EnginesIII", "发动机 III", "Hydrogen Engines");
             T("ResearchArchives", "研究档案", "Research Archives");
+
+            LoadEmbeddedOfficialStrings();
+        }
+
+        static void LoadEmbeddedOfficialStrings()
+        {
+            string raw = ResearchPlanStore.ReadEmbeddedText("tech_strings_bilingual.tsv");
+            if (string.IsNullOrEmpty(raw)) return;
+            string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string[] cols = lines[i].Split('\t');
+                if (cols.Length < 4) continue;
+                string kind = cols[0];
+                string id = cols[1].Trim();
+                string zh = cols[2].Trim();
+                string en = cols[3].Trim();
+                if (string.IsNullOrEmpty(id)) continue;
+                if (string.IsNullOrEmpty(zh)) zh = en;
+                if (string.IsNullOrEmpty(en)) en = zh;
+                if (kind == "CAT") CatNames[id] = new string[] { zh, en };
+                else if (kind == "TECH") TechNames[id] = new string[] { zh, en };
+                else if (kind == "ITEM") ItemNames[id] = new string[] { zh, en };
+            }
         }
 
         static void C(string id, string zh, string en) { CatNames[id] = new string[] { zh, en }; }
@@ -826,7 +1571,42 @@ namespace ONITrainer.Features
             return id ?? "";
         }
 
-        // Complete offline fallback graph matching ONI's top-to-bottom layout (Food -> Power -> Solids -> Gases -> Liquids -> Automation -> Decor -> Medicine -> Rocketry)
+        public static string ItemDisplayName(string id, string fallbackName)
+        {
+            string[] pair;
+            if (!string.IsNullOrEmpty(id) && ItemNames.TryGetValue(id, out pair))
+                return TrainerL10n.IsEnglish ? pair[1] : pair[0];
+            if (TrainerL10n.IsEnglish && !string.IsNullOrEmpty(id))
+            {
+                if (!string.IsNullOrEmpty(fallbackName) && IsAscii(fallbackName))
+                    return fallbackName;
+                return SplitCamelCase(id);
+            }
+            if (!string.IsNullOrEmpty(fallbackName)) return fallbackName;
+            return id ?? "";
+        }
+
+        static bool IsAscii(string s)
+        {
+            for (int i = 0; i < s.Length; i++) if (s[i] > 127) return false;
+            return true;
+        }
+
+        static string SplitCamelCase(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return "";
+            StringBuilder sb = new StringBuilder(id.Length + 6);
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if (i > 0 && char.IsUpper(c) && (char.IsLower(id[i - 1]) || (i + 1 < id.Length && char.IsLower(id[i + 1]))))
+                    sb.Append(' ');
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        // Complete offline fallback graph matching ONI's native layout (Food -> Power -> Solids -> Radiation -> Gases -> Liquids -> Automation -> Decor -> Medicine)
         public static TechGraphData BuildFallbackGraph(string dlcMode)
         {
             bool exp1 = !string.Equals(dlcMode, "base", StringComparison.OrdinalIgnoreCase);
@@ -837,123 +1617,218 @@ namespace ONITrainer.Features
                 IsLive = false
             };
 
-            const float cw = 172f, ch = 84f;
-            float col0 = 160f, colDx = 216f;
+            AddRType(g, "basic", "基础研究", "Novice", 0x8FA4E6);
+            AddRType(g, "advanced", "高级研究", "Advanced", 0xB87BC8);
+            AddRType(g, "nuclear", "材料科学", "Applied", 0xE8C547);
+            AddRType(g, "orbital", "轨道研究", "Data", 0xE88B3A);
 
-            // Band 0: Food (y=20..220)
-            AddCat(g, "_Food", 0f, 10f, 1300f, 210f);
-            AddNode(g, "FarmingTech", "_Food", 0, col0 + colDx * 0, 58f, cw, ch, "", "basic:15", "藻类箱|种植箱|口粮箱|堆肥堆");
-            AddNode(g, "FineDining", "_Food", 1, col0 + colDx * 1, 58f, cw, ch, "FarmingTech", "basic:20", "电动烤炉|敲蛋桌|小餐桌|土培砖");
-            AddNode(g, "Agriculture", "_Food", 2, col0 + colDx * 2, 16f, cw, ch, "FineDining", "basic:30,research:20", "农业站|肥料合成器|冰箱|液培砖");
-            AddNode(g, "Ranching", "_Food", 2, col0 + colDx * 2, 114f, cw, ch, "FineDining", "basic:30,research:20", "梳理站|修剪站|小动物喂食器|喂鱼器");
-            AddNode(g, "FoodRepurposing", "_Food", 3, col0 + colDx * 3, 16f, cw, ch, "Agriculture", "basic:35,research:30", "榨汁机|香料研磨器|压榨机");
-            AddNode(g, "AnimalControl", "_Food", 3, col0 + colDx * 3, 114f, cw, ch, "Ranching", "basic:35,research:30", "动物诱捕器|孵化器|水生捕兽夹");
-            AddNode(g, "FinerDining", "_Food", 4, col0 + colDx * 4, 16f, cw, ch, "FoodRepurposing", "basic:40,research:50,orbital:20", "燃气灶|食品脱水机|油炸锅");
-            AddNode(g, "AnimalComfort", "_Food", 4, col0 + colDx * 4, 114f, cw, ch, "AnimalControl", "basic:40,research:50,orbital:20", "小动物公寓|水生公寓");
+            const float cw = 208f, ch = 126f;
+            float col0 = 180f, colDx = 276f;
+
+            // Band 0: Food
+            AddCat(g, "_Food", 0f, 10f, 1860f, 320f);
+            AddNode(g, "FarmingTech", "_Food", 0, col0 + colDx * 0, 96f, cw, ch, "", "basic:15",
+                "AlgaeHabitat~藻类箱~|PlanterBox~种植箱~|RationBox~口粮箱~|Compost~堆肥堆~");
+            AddNode(g, "FineDining", "_Food", 1, col0 + colDx * 1, 96f, cw, ch, "FarmingTech", "basic:20",
+                "MicrobeMusher~电动烤炉~|EggCracker~敲蛋桌~|DiningTable~小餐桌~|FarmTile~土培砖~");
+            AddNode(g, "Agriculture", "_Food", 2, col0 + colDx * 2, 20f, cw, ch, "FineDining", "basic:30,advanced:20",
+                "FarmStation~农业站~|FertilizerMaker~肥料合成器~|Refrigerator~冰箱~|HydroponicFarm~液培砖~");
+            AddNode(g, "Ranching", "_Food", 2, col0 + colDx * 2, 168f, cw, ch, "FineDining", "basic:30,advanced:20",
+                "RanchStation~梳理站~|ShearingStation~修剪站~|CreatureFeeder~小动物喂食器~|FishFeeder~喂鱼器~");
+            AddNode(g, "FoodRepurposing", "_Food", 3, col0 + colDx * 3, 20f, cw, ch, "Agriculture", "basic:35,advanced:30",
+                "Juicer~榨汁机~|SpiceGrinder~香料研磨器~|MilkPress~压榨机~");
+            AddNode(g, "AnimalControl", "_Food", 3, col0 + colDx * 3, 168f, cw, ch, "Ranching", "basic:35,advanced:30",
+                "CreatureGroundTrap~动物诱捕器~|EggIncubator~孵化器~|CreatureAirTrap~飞行诱捕器~");
+            AddNode(g, "FinerDining", "_Food", 4, col0 + colDx * 4, 20f, cw, ch, "FoodRepurposing", "basic:40,advanced:50,orbital:20",
+                "GourmetCookingStation~燃气灶~|FoodDehydrator~食品脱水机~|Deepfryer~油炸锅~");
+            AddNode(g, "AnimalComfort", "_Food", 4, col0 + colDx * 4, 168f, cw, ch, "AnimalControl", "basic:40,advanced:50,orbital:20",
+                "CritterCondo~小动物公寓~|UnderwaterCritterCondo~水生公寓~");
             if (exp1)
-                AddNode(g, "Bioengineering", "_Food", 4, col0 + colDx * 5, 16f, cw, ch, "FinerDining", "basic:40,research:50,orbital:20", "植物分析站|基因变异");
-            AddNode(g, "DairyOperation", "_Food", 5, col0 + colDx * 5, 114f, cw, ch, "AnimalComfort", "basic:50,research:70,orbital:40,nuclear:30", "咸乳分离机|挤奶站");
+                AddNode(g, "Bioengineering", "_Food", 5, col0 + colDx * 5, 20f, cw, ch, "FinerDining", "basic:40,advanced:50,orbital:20",
+                    "GeneticAnalysisStation~植物分析站~EXPANSION1_ID");
+            AddNode(g, "DairyOperation", "_Food", 5, col0 + colDx * 5, 168f, cw, ch, "AnimalComfort", "basic:50,advanced:70,orbital:40,nuclear:30",
+                "MilkSeparator~咸乳分离机~|MilkingStation~挤奶站~");
 
-            // Band 1: Power (y=240..540)
-            AddCat(g, "_Power", 0f, 232f, 1300f, 300f);
-            AddNode(g, "PowerRegulation", "_Power", 0, col0 + colDx * 0, 340f, cw, ch, "", "basic:15", "大电池|电线桥");
-            AddNode(g, "Combustion", "_Power", 1, col0 + colDx * 1, 340f, cw, ch, "PowerRegulation", "basic:20", "煤炭发电机|木材发电机");
-            AddNode(g, "ImprovedCombustion", "_Power", 2, col0 + colDx * 2, 246f, cw, ch, "Combustion", "basic:30,research:20", "天然气发电机|石油精炼器");
-            AddNode(g, "Acoustics", "_Power", 2, col0 + colDx * 2, 342f, cw, ch, "Combustion", "basic:30,research:20", "智能电池|发电控制站|唱机");
-            AddNode(g, "AdvancedPowerRegulation", "_Power", 2, col0 + colDx * 2, 438f, cw, ch, "Combustion", "basic:30,research:20", "高负荷电线|氢气发电机|小变压器");
-            AddNode(g, "Plastics", "_Power", 3, col0 + colDx * 3, 246f, cw, ch, "ImprovedCombustion", "basic:35,research:30", "聚合物压塑机|油井");
-            AddNode(g, "PrettyGoodConductors", "_Power", 3, col0 + colDx * 3, 438f, cw, ch, "AdvancedPowerRegulation", "basic:35,research:30", "导线|高负荷导线|大变压器");
-            AddNode(g, "ValveMiniaturization", "_Power", 4, col0 + colDx * 4, 246f, cw, ch, "Plastics", "basic:40,research:50,orbital:20", "微型液体泵|微型气体泵|迷你冰箱");
-            AddNode(g, "SpacePower", "_Power", 4, col0 + colDx * 4, 342f, cw, ch, "Acoustics", "basic:40,research:50,orbital:20", "电池模块|太阳能板模块");
-            AddNode(g, "RenewableEnergy", "_Power", 4, col0 + colDx * 4, 438f, cw, ch, "PrettyGoodConductors", "basic:40,research:50,orbital:20", "蒸汽涡轮机|太阳能板|桑拿房");
+            // Band 1: Power
+            AddCat(g, "_Power", 0f, 344f, 1860f, 470f);
+            AddNode(g, "PowerRegulation", "_Power", 0, col0 + colDx * 0, 512f, cw, ch, "", "basic:15",
+                "BatteryMedium~大电池~|WireBridge~电线桥~");
+            AddNode(g, "Combustion", "_Power", 1, col0 + colDx * 1, 512f, cw, ch, "PowerRegulation", "basic:20",
+                "Generator~煤炭发电机~|WoodGasGenerator~木材发电机~");
+            AddNode(g, "ImprovedCombustion", "_Power", 2, col0 + colDx * 2, 360f, cw, ch, "Combustion", "basic:30,advanced:20",
+                "MethaneGenerator~天然气发电机~|OilRefinery~石油精炼器~");
+            AddNode(g, "Acoustics", "_Power", 2, col0 + colDx * 2, 512f, cw, ch, "Combustion", "basic:30,advanced:20",
+                "BatterySmart~智能电池~|PowerControlStation~发电控制站~|Phonobox~唱机~");
+            AddNode(g, "AdvancedPowerRegulation", "_Power", 2, col0 + colDx * 2, 664f, cw, ch, "Combustion", "basic:30,advanced:20",
+                "HighWattageWire~高负荷电线~|HydrogenGenerator~氢气发电机~|PowerTransformerSmall~小变压器~");
+            AddNode(g, "Plastics", "_Power", 3, col0 + colDx * 3, 360f, cw, ch, "ImprovedCombustion", "basic:35,advanced:30",
+                "Polymerizer~聚合物压塑机~|OilWellCap~油井~");
+            AddNode(g, "PrettyGoodConductors", "_Power", 3, col0 + colDx * 3, 664f, cw, ch, "AdvancedPowerRegulation", "basic:35,advanced:30",
+                "WireRefined~导线~|WireRefinedHighWattage~高负荷导线~|PowerTransformer~大变压器~");
+            AddNode(g, "ValveMiniaturization", "_Power", 4, col0 + colDx * 4, 360f, cw, ch, "Plastics", "basic:40,advanced:50,orbital:20",
+                "LiquidMiniPump~微型液体泵~|GasMiniPump~微型气体泵~|MiniRefrigerator~迷你冰箱~");
+            AddNode(g, "SpacePower", "_Power", 4, col0 + colDx * 4, 512f, cw, ch, "Acoustics", "basic:40,advanced:50,orbital:20",
+                "BatteryModule~电池模块~EXPANSION1_ID|SolarPanelModule~太阳能板模块~EXPANSION1_ID");
+            AddNode(g, "RenewableEnergy", "_Power", 4, col0 + colDx * 4, 664f, cw, ch, "PrettyGoodConductors", "basic:40,advanced:50,orbital:20",
+                "SteamTurbine2~蒸汽涡轮机~|SolarPanel~太阳能板~|Sauna~桑拿房~");
             if (exp1)
             {
-                AddNode(g, "HydrocarbonPropulsion", "_Power", 5, col0 + colDx * 5, 290f, cw, ch, "ValveMiniaturization", "basic:50,research:70,orbital:40,nuclear:30", "小型石油引擎|任务控制台");
-                AddNode(g, "BetterHydroCarbonPropulsion", "_Power", 5, col0 + colDx * 5, 392f, cw, ch, "RenewableEnergy", "basic:50,research:70,orbital:40,nuclear:30", "石油引擎|生物柴油引擎");
+                AddNode(g, "HydrocarbonPropulsion", "_Power", 5, col0 + colDx * 5, 434f, cw, ch, "ValveMiniaturization", "basic:50,advanced:70,orbital:40,nuclear:30",
+                    "SmallOxidizerTank~小型氧化剂舱~EXPANSION1_ID|KeroseneEngineClusterSmall~小型石油引擎~EXPANSION1_ID");
+                AddNode(g, "BetterHydroCarbonPropulsion", "_Power", 5, col0 + colDx * 5, 594f, cw, ch, "RenewableEnergy", "basic:50,advanced:70,orbital:40,nuclear:30",
+                    "KeroseneEngineCluster~石油引擎~EXPANSION1_ID|MissionControlCluster~任务控制台~EXPANSION1_ID");
             }
 
-            // Band 2: Solid Material & Refinement (y=556..860)
-            AddCat(g, "_SolidMaterial", 0f, 546f, 1300f, 300f);
-            AddNode(g, "BasicRefinement", "_SolidMaterial", 0, col0 + colDx * 0, 654f, cw, ch, "", "basic:15", "碎石机|窑炉");
-            AddNode(g, "SmartStorage", "_SolidMaterial", 1, col0 + colDx * 1, 560f, cw, ch, "BasicRefinement", "basic:30,research:20", "自动清扫器|智能存储箱|分配器");
-            AddNode(g, "RefinedObjects", "_SolidMaterial", 1, col0 + colDx * 1, 656f, cw, ch, "BasicRefinement", "basic:30,research:20", "滑杆|导热板");
-            AddNode(g, "ArtificialFriends", "_SolidMaterial", 1, col0 + colDx * 1, 752f, cw, ch, "BasicRefinement", "basic:30,research:20", "扫扫基站|侦察模块");
-            AddNode(g, "SolidTransport", "_SolidMaterial", 2, col0 + colDx * 2, 560f, cw, ch, "SmartStorage", "basic:35,research:30", "装载器|运输轨道|卸载器");
-            AddNode(g, "Smelting", "_SolidMaterial", 2, col0 + colDx * 2, 656f, cw, ch, "RefinedObjects", "basic:35,research:30", "金属精炼器|金属砖");
-            AddNode(g, "RoboticTools", "_SolidMaterial", 2, col0 + colDx * 2, 752f, cw, ch, "ArtificialFriends", "basic:35,research:30", "自动采矿机|货舱开启器");
-            AddNode(g, "SolidManagement", "_SolidMaterial", 3, col0 + colDx * 3, 560f, cw, ch, "SolidTransport", "basic:40,research:50,orbital:20", "固体筛选器|固体计量阀");
-            AddNode(g, "HighTempForging", "_SolidMaterial", 3, col0 + colDx * 3, 656f, cw, ch, "Smelting", "basic:40,research:50,orbital:20", "玻璃熔炉|地堡砖|地堡门|泉眼调谐仪");
-            AddNode(g, "SolidSpace", "_SolidMaterial", 4, col0 + colDx * 4, 560f, cw, ch, "SolidManagement", "basic:50,research:70,orbital:40,nuclear:30", "轨道传感器|轨道截断阀");
-            AddNode(g, "HighPressureForging", "_SolidMaterial", 4, col0 + colDx * 4, 656f, cw, ch, "HighTempForging", "basic:50,research:70,orbital:40,nuclear:30", "钻石压机");
+            // Band 2: Solid Material & Refinement
+            AddCat(g, "_SolidMaterial", 0f, 830f, 1860f, 470f);
+            AddNode(g, "BasicRefinement", "_SolidMaterial", 0, col0 + colDx * 0, 998f, cw, ch, "", "basic:15",
+                "RockCrusher~碎石机~|Kiln~窑炉~");
+            AddNode(g, "SmartStorage", "_SolidMaterial", 1, col0 + colDx * 1, 846f, cw, ch, "BasicRefinement", "basic:30,advanced:20",
+                "SolidTransferArm~自动清扫器~|StorageLockerSmart~智能存储箱~|ObjectDispenser~分配器~");
+            AddNode(g, "RefinedObjects", "_SolidMaterial", 1, col0 + colDx * 1, 998f, cw, ch, "BasicRefinement", "basic:30,advanced:20",
+                "FirePole~滑杆~|ThermalBlock~导热板~");
+            AddNode(g, "ArtificialFriends", "_SolidMaterial", 1, col0 + colDx * 1, 1150f, cw, ch, "BasicRefinement", "basic:30,advanced:20",
+                "SweepBotStation~扫扫基站~|ScoutModule~侦察模块~EXPANSION1_ID");
+            AddNode(g, "SolidTransport", "_SolidMaterial", 2, col0 + colDx * 2, 846f, cw, ch, "SmartStorage", "basic:35,advanced:30",
+                "SolidConduitInbox~装载器~|SolidConduit~运输轨道~|SolidConduitOutbox~卸载器~");
+            AddNode(g, "Smelting", "_SolidMaterial", 2, col0 + colDx * 2, 998f, cw, ch, "RefinedObjects", "basic:35,advanced:30",
+                "MetalRefinery~金属精炼器~|MetalTile~金属砖~");
+            AddNode(g, "RoboticTools", "_SolidMaterial", 2, col0 + colDx * 2, 1150f, cw, ch, "ArtificialFriends", "basic:35,advanced:30",
+                "AutoMiner~自动采矿机~|ModularLaunchpadPortSolidUnloader~货舱开启器~EXPANSION1_ID");
+            AddNode(g, "SolidManagement", "_SolidMaterial", 3, col0 + colDx * 3, 846f, cw, ch, "SolidTransport", "basic:40,advanced:50,orbital:20",
+                "SolidFilter~固体筛选器~|SolidLogicValve~固体计量阀~");
+            AddNode(g, "HighTempForging", "_SolidMaterial", 3, col0 + colDx * 3, 998f, cw, ch, "Smelting", "basic:40,advanced:50,orbital:20",
+                "GlassForge~玻璃熔炉~|BunkerTile~地堡砖~|BunkerDoor~地堡门~|GeoTuner~泉眼调谐仪~");
+            AddNode(g, "SolidSpace", "_SolidMaterial", 4, col0 + colDx * 4, 846f, cw, ch, "SolidManagement", "basic:50,advanced:70,orbital:40,nuclear:30",
+                "SolidConduitElementSensor~轨道传感器~|SolidConduitOverflow~轨道截断阀~");
+            AddNode(g, "HighPressureForging", "_SolidMaterial", 4, col0 + colDx * 4, 998f, cw, ch, "HighTempForging", "basic:50,advanced:70,orbital:40,nuclear:30",
+                "DiamondPress~钻石压机~EXPANSION1_ID");
             if (exp1)
-                AddNode(g, "HighVelocityTransport", "_SolidMaterial", 5, col0 + colDx * 5, 560f, cw, ch, "SolidSpace", "basic:70,research:100,orbital:370,nuclear:250", "星际发射器|着陆信标");
+                AddNode(g, "HighVelocityTransport", "_SolidMaterial", 5, col0 + colDx * 5, 846f, cw, ch, "SolidSpace", "basic:70,advanced:100,orbital:370,nuclear:250",
+                    "RailGun~星际发射器~EXPANSION1_ID|LandingBeacon~着陆信标~EXPANSION1_ID");
 
-            // Band 3: Research & Radiation (y=860..1080)
-            AddCat(g, "_Radiation", 0f, 860f, 1300f, 210f);
-            AddNode(g, "Jobs", "_Radiation", 0, col0 + colDx * 0, 916f, cw, ch, "", "basic:15", "饮水机|工艺台");
-            AddNode(g, "AdvancedResearch", "_Radiation", 1, col0 + colDx * 1, 916f, cw, ch, "Jobs", "basic:20", "超级计算机|技能洗点器|望远镜");
+            // Band 3: Research & Radiation
+            AddCat(g, "_Radiation", 0f, 1316f, 1860f, 326f);
+            AddNode(g, "Jobs", "_Radiation", 0, col0 + colDx * 0, 1408f, cw, ch, "", "basic:15",
+                "WaterCooler~饮水机~|CraftingTable~工艺台~");
+            AddNode(g, "AdvancedResearch", "_Radiation", 1, col0 + colDx * 1, 1408f, cw, ch, "Jobs", "basic:20",
+                "AdvancedResearchCenter~超级计算机~|ResetSkillsStation~技能洗点器~|ClusterTelescope~望远镜~");
             if (exp1)
             {
-                AddNode(g, "SpaceProgram", "_Radiation", 2, col0 + colDx * 2, 872f, cw, ch, "AdvancedResearch", "basic:30,research:20", "火箭平台|单人指挥舱");
-                AddNode(g, "NuclearResearch", "_Radiation", 2, col0 + colDx * 2, 968f, cw, ch, "AdvancedResearch", "basic:30,research:20", "辐射研究站|人力辐射发生器");
-                AddNode(g, "CrashPlan", "_Radiation", 3, col0 + colDx * 3, 872f, cw, ch, "SpaceProgram", "basic:35,research:30", "先锋模块|轨道研究站");
-                AddNode(g, "AdvancedNuclearResearch", "_Radiation", 3, col0 + colDx * 3, 968f, cw, ch, "NuclearResearch", "basic:35,research:30", "辐射粒子发生器|转向器");
-                AddNode(g, "DurableLifeSupport", "_Radiation", 4, col0 + colDx * 4, 872f, cw, ch, "CrashPlan", "basic:40,research:50,orbital:20", "太空港生活舱|文物分析站");
-                AddNode(g, "NuclearStorage", "_Radiation", 4, col0 + colDx * 4, 968f, cw, ch, "AdvancedNuclearResearch", "basic:40,research:50,orbital:20", "辐射粒子蓄电池");
-                AddNode(g, "NuclearRefinement", "_Radiation", 5, col0 + colDx * 5, 968f, cw, ch, "NuclearStorage", "basic:50,research:70,orbital:40,nuclear:30", "研究性反应堆|铀离心机");
+                AddNode(g, "SpaceProgram", "_Radiation", 2, col0 + colDx * 2, 1330f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
+                    "LaunchPad~火箭平台~EXPANSION1_ID|HabitatModuleSmall~单人指挥舱~EXPANSION1_ID");
+                AddNode(g, "NuclearResearch", "_Radiation", 2, col0 + colDx * 2, 1482f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
+                    "NuclearResearchCenter~辐射研究站~EXPANSION1_ID|ManualHighEnergyParticleSpawner~人力辐射发生器~EXPANSION1_ID");
+                AddNode(g, "CrashPlan", "_Radiation", 3, col0 + colDx * 3, 1330f, cw, ch, "SpaceProgram", "basic:35,advanced:30",
+                    "PioneerModule~先锋模块~EXPANSION1_ID|OrbitalResearchCenter~轨道研究站~EXPANSION1_ID");
+                AddNode(g, "AdvancedNuclearResearch", "_Radiation", 3, col0 + colDx * 3, 1482f, cw, ch, "NuclearResearch", "basic:35,advanced:30",
+                    "HighEnergyParticleSpawner~辐射粒子发生器~EXPANSION1_ID|HighEnergyParticleRedirector~转向器~EXPANSION1_ID");
+                AddNode(g, "DurableLifeSupport", "_Radiation", 4, col0 + colDx * 4, 1330f, cw, ch, "CrashPlan", "basic:40,advanced:50,orbital:20",
+                    "HabitatModuleMedium~太空生活舱~EXPANSION1_ID|ArtifactAnalysisStation~文物分析站~EXPANSION1_ID");
+                AddNode(g, "NuclearStorage", "_Radiation", 4, col0 + colDx * 4, 1482f, cw, ch, "AdvancedNuclearResearch", "basic:40,advanced:50,orbital:20",
+                    "HEPBattery~辐射粒子蓄电池~EXPANSION1_ID");
+                AddNode(g, "NuclearRefinement", "_Radiation", 5, col0 + colDx * 5, 1482f, cw, ch, "NuclearStorage", "basic:50,advanced:70,orbital:40,nuclear:30",
+                    "NuclearReactor~研究性反应堆~EXPANSION1_ID|UraniumCentrifuge~铀离心机~EXPANSION1_ID");
             }
             else
             {
-                AddNode(g, "DataScienceBaseGame", "_Radiation", 2, col0 + colDx * 2, 872f, cw, ch, "AdvancedResearch", "basic:30,research:20", "数据挖掘机|太空研究");
-                AddNode(g, "BasicRocketry", "_Radiation", 2, col0 + colDx * 2, 968f, cw, ch, "AdvancedResearch", "basic:30,research:20", "指挥舱|蒸汽引擎");
-                AddNode(g, "EnginesI", "_Radiation", 3, col0 + colDx * 3, 968f, cw, ch, "BasicRocketry", "basic:35,research:30", "固体助推器|任务控制");
-                AddNode(g, "EnginesII", "_Radiation", 4, col0 + colDx * 4, 968f, cw, ch, "EnginesI", "basic:40,research:50,orbital:20", "石油引擎|液态燃料箱");
-                AddNode(g, "EnginesIII", "_Radiation", 5, col0 + colDx * 5, 968f, cw, ch, "EnginesII", "basic:70,research:100,orbital:370", "液氢引擎|液氧箱");
+                AddNode(g, "DataScienceBaseGame", "_Radiation", 2, col0 + colDx * 2, 1330f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
+                    "DataMiner~数据挖掘机~|ResearchModule~太空研究~");
+                AddNode(g, "BasicRocketry", "_Radiation", 2, col0 + colDx * 2, 1482f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
+                    "CommandModule~指挥舱~|SteamEngine~蒸汽引擎~");
+                AddNode(g, "EnginesI", "_Radiation", 3, col0 + colDx * 3, 1482f, cw, ch, "BasicRocketry", "basic:35,advanced:30",
+                    "SolidBooster~固体助推器~|MissionControl~任务控制~");
+                AddNode(g, "EnginesII", "_Radiation", 4, col0 + colDx * 4, 1482f, cw, ch, "EnginesI", "basic:40,advanced:50,orbital:20",
+                    "KeroseneEngine~石油引擎~|LiquidFuelTank~液态燃料箱~");
+                AddNode(g, "EnginesIII", "_Radiation", 5, col0 + colDx * 5, 1482f, cw, ch, "EnginesII", "basic:70,advanced:100,orbital:370",
+                    "HydrogenEngine~液氢引擎~|OxidizerTankLiquid~液氧箱~");
             }
 
-            // Band 4: Gases (y=1084..1300)
-            AddCat(g, "_Gases", 0f, 1084f, 1300f, 210f);
-            AddNode(g, "GasPiping", "_Gases", 0, col0 + colDx * 0, 1140f, cw, ch, "", "basic:15", "气体管道|气泵|排气口");
-            AddNode(g, "ImprovedGasPiping", "_Gases", 1, col0 + colDx * 1, 1096f, cw, ch, "GasPiping", "basic:20", "隔热气体管道|高压排气口");
-            AddNode(g, "PressureManagement", "_Gases", 1, col0 + colDx * 1, 1192f, cw, ch, "GasPiping", "basic:20", "透气砖|手动气闸|气体阀");
-            AddNode(g, "ImprovedOxygen", "_Gases", 2, col0 + colDx * 2, 1096f, cw, ch, "ImprovedGasPiping", "basic:30,research:20", "电解器|铁锈脱氧机");
-            AddNode(g, "DirectedAirStreams", "_Gases", 2, col0 + colDx * 2, 1192f, cw, ch, "PressureManagement", "basic:30,research:20", "空气净化器|碳素脱离器|电动气闸");
-            AddNode(g, "TemperatureModulation", "_Gases", 3, col0 + colDx * 3, 1096f, cw, ch, "ImprovedOxygen", "basic:35,research:30", "隔热砖|隔热层门|空间加热器");
-            AddNode(g, "Suits", "_Gases", 3, col0 + colDx * 3, 1192f, cw, ch, "DirectedAirStreams", "basic:35,research:30", "气压服|气压服存放柜");
-            AddNode(g, "HVAC", "_Gases", 4, col0 + colDx * 4, 1096f, cw, ch, "TemperatureModulation", "basic:40,research:50,orbital:20", "气体调节器|导热气体管道|储气库");
-            AddNode(g, "TravelTubes", "_Gases", 4, col0 + colDx * 4, 1192f, cw, ch, "Suits", "basic:40,research:50,orbital:20", "运载管道入口|运载管道");
+            // Band 4: Gases
+            AddCat(g, "_Gases", 0f, 1656f, 1860f, 326f);
+            AddNode(g, "GasPiping", "_Gases", 0, col0 + colDx * 0, 1746f, cw, ch, "", "basic:15",
+                "GasConduit~气体管道~|GasPump~气泵~|GasVent~排气口~");
+            AddNode(g, "ImprovedGasPiping", "_Gases", 1, col0 + colDx * 1, 1670f, cw, ch, "GasPiping", "basic:20",
+                "InsulatedGasConduit~隔热气体管道~|GasVentHighPressure~高压排气口~");
+            AddNode(g, "PressureManagement", "_Gases", 1, col0 + colDx * 1, 1822f, cw, ch, "GasPiping", "basic:20",
+                "GasPermeableMembrane~透气砖~|ManualPressureDoor~手动气闸~|GasValve~气体阀~");
+            AddNode(g, "ImprovedOxygen", "_Gases", 2, col0 + colDx * 2, 1670f, cw, ch, "ImprovedGasPiping", "basic:30,advanced:20",
+                "Electrolyzer~电解器~|RustDeoxidizer~铁锈脱氧机~");
+            AddNode(g, "DirectedAirStreams", "_Gases", 2, col0 + colDx * 2, 1822f, cw, ch, "PressureManagement", "basic:30,advanced:20",
+                "AirFilter~空气净化器~|CO2Scrubber~碳素脱离器~|PressureDoor~电动气闸~");
+            AddNode(g, "TemperatureModulation", "_Gases", 3, col0 + colDx * 3, 1670f, cw, ch, "ImprovedOxygen", "basic:35,advanced:30",
+                "InsulationTile~隔热砖~|SpaceHeater~空间加热器~");
+            AddNode(g, "Suits", "_Gases", 3, col0 + colDx * 3, 1822f, cw, ch, "DirectedAirStreams", "basic:35,advanced:30",
+                "SuitLocker~气压服存放柜~|SuitMarker~气压服检查站~");
+            AddNode(g, "HVAC", "_Gases", 4, col0 + colDx * 4, 1670f, cw, ch, "TemperatureModulation", "basic:40,advanced:50,orbital:20",
+                "GasConditioner~气体调节器~|GasConduitRadiant~导热气体管道~|GasReservoir~储气库~");
+            AddNode(g, "TravelTubes", "_Gases", 4, col0 + colDx * 4, 1822f, cw, ch, "Suits", "basic:40,advanced:50,orbital:20",
+                "TravelTubeEntrance~运载管道入口~|TravelTube~运载管道~");
 
-            // Band 5: Liquids (y=1308..1524)
-            AddCat(g, "_Liquids", 0f, 1308f, 1300f, 210f);
-            AddNode(g, "LiquidPiping", "_Liquids", 0, col0 + colDx * 0, 1364f, cw, ch, "", "basic:15", "液体管道|液泵|排液口");
-            AddNode(g, "ImprovedLiquidPiping", "_Liquids", 1, col0 + colDx * 1, 1320f, cw, ch, "LiquidPiping", "basic:20", "隔热液体管道|储液库");
-            AddNode(g, "SanitationSciences", "_Liquids", 1, col0 + colDx * 1, 1416f, cw, ch, "LiquidPiping", "basic:20", "抽水马桶|洗手池|网格砖");
-            AddNode(g, "LiquidFiltering", "_Liquids", 2, col0 + colDx * 2, 1320f, cw, ch, "ImprovedLiquidPiping", "basic:30,research:20", "除菌器|脱盐机");
-            AddNode(g, "Distillation", "_Liquids", 2, col0 + colDx * 2, 1416f, cw, ch, "SanitationSciences", "basic:30,research:20", "藻类蒸馏器|净水器|乙醇蒸馏器");
-            AddNode(g, "LiquidTemperature", "_Liquids", 3, col0 + colDx * 3, 1320f, cw, ch, "LiquidFiltering", "basic:35,research:30", "液冷机|导热液体管道|加热器");
-            AddNode(g, "AdvancedFiltration", "_Liquids", 3, col0 + colDx * 3, 1416f, cw, ch, "Distillation", "basic:35,research:30", "气体筛选器|液体筛选器");
-            AddNode(g, "Catalytics", "_Liquids", 4, col0 + colDx * 4, 1320f, cw, ch, "LiquidTemperature", "basic:50,research:70,orbital:40", "氧石精炼厂|超级材料精炼厂");
+            // Band 5: Liquids
+            AddCat(g, "_Liquids", 0f, 1996f, 1860f, 326f);
+            AddNode(g, "LiquidPiping", "_Liquids", 0, col0 + colDx * 0, 2086f, cw, ch, "", "basic:15",
+                "LiquidConduit~液体管道~|LiquidPump~液泵~|LiquidVent~排液口~");
+            AddNode(g, "ImprovedLiquidPiping", "_Liquids", 1, col0 + colDx * 1, 2010f, cw, ch, "LiquidPiping", "basic:20",
+                "InsulatedLiquidConduit~隔热液体管道~|LiquidReservoir~储液库~");
+            AddNode(g, "SanitationSciences", "_Liquids", 1, col0 + colDx * 1, 2162f, cw, ch, "LiquidPiping", "basic:20",
+                "FlushToilet~抽水马桶~|WashSink~洗手池~|MeshTile~网格砖~");
+            AddNode(g, "LiquidFiltering", "_Liquids", 2, col0 + colDx * 2, 2010f, cw, ch, "ImprovedLiquidPiping", "basic:30,advanced:20",
+                "OreScrubber~除菌器~|Desalinator~脱盐机~");
+            AddNode(g, "Distillation", "_Liquids", 2, col0 + colDx * 2, 2162f, cw, ch, "SanitationSciences", "basic:30,advanced:20",
+                "AlgaeDistillery~藻类蒸馏器~|WaterPurifier~净水器~|EthanolDistillery~乙醇蒸馏器~");
+            AddNode(g, "LiquidTemperature", "_Liquids", 3, col0 + colDx * 3, 2010f, cw, ch, "LiquidFiltering", "basic:35,advanced:30",
+                "LiquidConditioner~液冷机~|LiquidConduitRadiant~导热液体管道~|LiquidHeater~加热器~");
+            AddNode(g, "AdvancedFiltration", "_Liquids", 3, col0 + colDx * 3, 2162f, cw, ch, "Distillation", "basic:35,advanced:30",
+                "GasFilter~气体筛选器~|LiquidFilter~液体筛选器~");
+            AddNode(g, "Catalytics", "_Liquids", 4, col0 + colDx * 4, 2010f, cw, ch, "LiquidTemperature", "basic:50,advanced:70,orbital:40",
+                "OxyliteRefinery~氧石精炼厂~|SupermaterialRefinery~超级材料精炼厂~");
 
-            // Band 6: Automation (y=1532..1650)
-            AddCat(g, "_Automation", 0f, 1532f, 1300f, 118f);
-            AddNode(g, "LogicControl", "_Automation", 0, col0 + colDx * 0, 1548f, cw, ch, "", "basic:15", "信号线|信号桥|复制人传感器");
-            AddNode(g, "GenericSensors", "_Automation", 1, col0 + colDx * 1, 1548f, cw, ch, "LogicControl", "basic:20", "非门|压力板|通用传感器");
-            AddNode(g, "LogicCircuits", "_Automation", 2, col0 + colDx * 2, 1548f, cw, ch, "GenericSensors", "basic:30,research:20", "与门|或门|缓冲门|过滤门");
-            AddNode(g, "ParallelAutomation", "_Automation", 3, col0 + colDx * 3, 1548f, cw, ch, "LogicCircuits", "basic:35,research:30", "信号线组|信号线组桥");
-            AddNode(g, "DupeTrafficControl", "_Automation", 4, col0 + colDx * 4, 1548f, cw, ch, "ParallelAutomation", "basic:40,research:50,orbital:20", "异或门|检查站|游戏机");
+            // Band 6: Automation
+            AddCat(g, "_Automation", 0f, 2336f, 1860f, 168f);
+            AddNode(g, "LogicControl", "_Automation", 0, col0 + colDx * 0, 2354f, cw, ch, "", "basic:15",
+                "LogicWire~信号线~|LogicWireBridge~信号桥~|LogicDuplicantSensor~复制人传感器~");
+            AddNode(g, "GenericSensors", "_Automation", 1, col0 + colDx * 1, 2354f, cw, ch, "LogicControl", "basic:20",
+                "LogicGateNOT~非门~|LogicPressureSensorGas~气压传感器~");
+            AddNode(g, "LogicCircuits", "_Automation", 2, col0 + colDx * 2, 2354f, cw, ch, "GenericSensors", "basic:30,advanced:20",
+                "LogicGateAND~与门~|LogicGateOR~或门~|LogicGateBUFFER~缓冲门~|LogicGateFILTER~过滤门~");
+            AddNode(g, "ParallelAutomation", "_Automation", 3, col0 + colDx * 3, 2354f, cw, ch, "LogicCircuits", "basic:35,advanced:30",
+                "LogicRibbon~信号线组~|LogicRibbonBridge~信号线组桥~");
+            AddNode(g, "DupeTrafficControl", "_Automation", 4, col0 + colDx * 4, 2354f, cw, ch, "ParallelAutomation", "basic:40,advanced:50,orbital:20",
+                "LogicGateXOR~异或门~|Checkpoint~检查站~|ArcadeMachine~游戏机~");
 
-            // Band 7: Decor & Medicine (y=1664..1880)
-            AddCat(g, "_Decor", 0f, 1664f, 1300f, 210f);
-            AddNode(g, "InteriorDecor", "_Decor", 0, col0 + colDx * 0, 1680f, cw, ch, "", "basic:15", "花盆|落地灯|吸顶灯");
-            AddNode(g, "Artistry", "_Decor", 1, col0 + colDx * 1, 1680f, cw, ch, "InteriorDecor", "basic:20", "吊盆|雕塑|基座");
-            AddNode(g, "Clothing", "_Decor", 2, col0 + colDx * 2, 1680f, cw, ch, "Artistry", "basic:30,research:20", "纺织机|地毯砖");
-            AddNode(g, "Luxury", "_Decor", 3, col0 + colDx * 3, 1680f, cw, ch, "Clothing", "basic:35,research:30", "舒适床|塑料梯子|塑料砖");
-            AddNode(g, "MedicineI", "_Medicine", 0, col0 + colDx * 0, 1776f, cw, ch, "", "basic:15", "配药台");
-            AddNode(g, "MedicineII", "_Medicine", 1, col0 + colDx * 1, 1776f, cw, ch, "MedicineI", "basic:20", "病床|洗手消毒站");
-            AddNode(g, "MedicineIII", "_Medicine", 2, col0 + colDx * 2, 1776f, cw, ch, "MedicineII", "basic:30,research:20", "医疗舱|高级配药台");
-            AddNode(g, "MedicineIV", "_Medicine", 3, col0 + colDx * 3, 1776f, cw, ch, "MedicineIII", "basic:40,research:50", "热水浴缸");
+            // Band 7: Decor & Medicine
+            AddCat(g, "_Decor", 0f, 2518f, 1860f, 326f);
+            AddNode(g, "InteriorDecor", "_Decor", 0, col0 + colDx * 0, 2532f, cw, ch, "", "basic:15",
+                "FlowerVase~花盆~|FloorLamp~落地灯~|CeilingLight~吸顶灯~");
+            AddNode(g, "Artistry", "_Decor", 1, col0 + colDx * 1, 2532f, cw, ch, "InteriorDecor", "basic:20",
+                "FlowerVaseHanging~吊盆~|Sculpture~雕塑~|ItemPedestal~基座~");
+            AddNode(g, "Clothing", "_Decor", 2, col0 + colDx * 2, 2532f, cw, ch, "Artistry", "basic:30,advanced:20",
+                "ClothingAlterationStation~纺织机~|CarpetTile~地毯砖~");
+            AddNode(g, "Luxury", "_Decor", 3, col0 + colDx * 3, 2532f, cw, ch, "Clothing", "basic:35,advanced:30",
+                "LuxuryBed~舒适床~|PlasticTile~塑料砖~");
+            AddNode(g, "MedicineI", "_Medicine", 0, col0 + colDx * 0, 2684f, cw, ch, "", "basic:15",
+                "Apothecary~配药台~");
+            AddNode(g, "MedicineII", "_Medicine", 1, col0 + colDx * 1, 2684f, cw, ch, "MedicineI", "basic:20",
+                "DoctorStation~病床~|WashStation~洗手消毒站~");
+            AddNode(g, "MedicineIII", "_Medicine", 2, col0 + colDx * 2, 2684f, cw, ch, "MedicineII", "basic:30,advanced:20",
+                "AdvancedDoctorStation~医疗舱~");
+            AddNode(g, "MedicineIV", "_Medicine", 3, col0 + colDx * 3, 2684f, cw, ch, "MedicineIII", "basic:40,advanced:50",
+                "HotTub~热水浴缸~");
 
             return g;
+        }
+
+        static void AddRType(TechGraphData g, string id, string zh, string en, int rgb)
+        {
+            TechResearchTypeInfo rt = new TechResearchTypeInfo
+            {
+                Id = id,
+                Name = TrainerL10n.IsEnglish ? en : zh,
+                ColorRgb = rgb
+            };
+            g.ResearchTypes.Add(rt);
+            g.ResearchTypesById[id] = rt;
         }
 
         static void AddCat(TechGraphData g, string id, float x, float y, float w, float h)
@@ -994,7 +1869,26 @@ namespace ONITrainer.Features
             if (!string.IsNullOrEmpty(itemsPipe))
             {
                 string[] parts = itemsPipe.Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int i = 0; i < parts.Length; i++) n.UnlockedItems.Add(parts[i].Trim());
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string raw = parts[i].Trim();
+                    TechUnlockedItem ui = new TechUnlockedItem();
+                    int t1 = raw.IndexOf('~');
+                    if (t1 >= 0)
+                    {
+                        ui.Id = raw.Substring(0, t1).Trim();
+                        int t2 = raw.IndexOf('~', t1 + 1);
+                        if (t2 >= 0)
+                        {
+                            ui.Name = raw.Substring(t1 + 1, t2 - t1 - 1).Trim();
+                            ui.DlcTag = raw.Substring(t2 + 1).Trim();
+                        }
+                        else ui.Name = raw.Substring(t1 + 1).Trim();
+                    }
+                    else ui.Name = raw;
+                    n.UnlockedItemList.Add(ui);
+                    n.UnlockedItems.Add(ui.DisplayName());
+                }
             }
             g.Nodes.Add(n);
             g.ById[n.Id] = n;

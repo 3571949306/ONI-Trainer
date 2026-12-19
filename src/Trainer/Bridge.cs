@@ -861,12 +861,17 @@ namespace ONITrainer
 
         public string RunMenuCmd(string payload, out string err)
         {
+            return RunMenuCmd(payload, out err, 12000);
+        }
+
+        public string RunMenuCmd(string payload, out string err, int timeoutMs)
+        {
             err = null;
             if (!EnsureHelperLoaded(out err)) return null;
-            string resp = Cmd("MENUCMD " + (payload ?? ""), 3000, 12000);
+            string resp = Cmd("MENUCMD " + (payload ?? ""), 3000, timeoutMs);
             if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
             if (resp == "OK") return "";
-            if (resp.StartsWith("OK ")) return resp.Substring(3);
+            if (resp.StartsWith("OK ") || resp.StartsWith("OK:")) return resp.Substring(3);
             err = resp;
             return null;
         }
@@ -883,7 +888,7 @@ namespace ONITrainer
             string resp = Cmd("HELPERCMD " + (payload ?? ""), 2500, timeoutMs);
             if (string.IsNullOrEmpty(resp)) { err = "游戏进程未响应"; return null; }
             if (resp == "OK") return "";
-            if (resp.StartsWith("OK ")) return resp.Substring(3);
+            if (resp.StartsWith("OK ") || resp.StartsWith("OK:")) return resp.Substring(3);
             err = resp;
             return null;
         }

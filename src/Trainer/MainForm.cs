@@ -1053,7 +1053,7 @@ namespace ONITrainer
                 "• 生存持续锁：可单独勾选不饿/满电、不困、不内急、不窒息、满血抗辐，\r\n" +
                 "  或一键立即补满全员。\r\n" +
                 "• 属性与特质编辑器：精确修改 12 维工作属性、正负面特质与打印舱预设模板。",
-                "• 目标格元素刷出 [F8]：自定义元素、质量与温度，支持收藏循环与单格/管道清理，\r\n" +
+                "• 目标格元素刷出 [F8]：自定义元素、质量与温度，支持元素星标收藏与单格/管道清理，\r\n" +
                 "  并且所有格级/管道操作均可一步撤销。\r\n" +
                 "• 间歇泉与火山编辑器：分析全部喷孔、修改产率/周期或直接替换种类与镜头定位。\r\n" +
                 "• 持久化快照：修改前自动备份 .sav.bak，可随时手动创建/恢复安全快照。",
@@ -1076,8 +1076,8 @@ namespace ONITrainer
                 "• Vital Locks: Continuous toggles for Calories/Charge, Sleep, Bladder, Breath, HP/Rads,\r\n" +
                 "  plus one-click Heal All Now.\r\n" +
                 "• Deep Editor: Adjust all 12 Duplicant attributes, traits & Pod preset templates.",
-                "• Cell Element Spawner [F8]: Spawn gas/liquid/solid with custom mass & temp, favorite\r\n" +
-                "  cycle, vacuum/decontaminate conduits, with instant Undo.\r\n" +
+                "• Cell Element Spawner [F8]: Spawn gas/liquid/solid with custom mass & temp, element\r\n" +
+                "  favorites, vacuum/decontaminate conduits, with instant Undo.\r\n" +
                 "• Geyser/Volcano Editor: Analyze all, tune yields/cycles, replace type, focus camera.\r\n" +
                 "• Safe Snapshots: Auto-backups .sav.bak before first edit plus manual restore points.",
                 "• Utility Suite Tab: Research Queue, No Manual Delivery, Efficient Supply, Info Card,\r\n" +
@@ -1735,7 +1735,7 @@ namespace ONITrainer
         void OpenResearchQueue()
         {
             ResearchQueueService svc = _featurePage != null ? _featurePage.ResearchQueue : new ResearchQueueService(() => _bridge, Log);
-            using (ResearchQueueForm f = new ResearchQueueForm(_inSave ? _bridge : null, svc, Log))
+            using (ResearchQueueForm f = new ResearchQueueForm(_bridge, _inSave, svc, Log))
                 f.ShowDialog(this);
         }
 

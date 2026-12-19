@@ -61,11 +61,27 @@ namespace ONITrainerMod
         public string TraitsSummary = "";
     }
 
+    public sealed class ModSavePlanBinding
+    {
+        public string SaveKey = "";
+        public string Mode = "preset"; // "preset" | "save"
+        public string PresetName = "";
+    }
+
     public sealed class ModResearchPlan
     {
         public string Name = "";
         public string DlcScope = "exp1"; // "auto" | "exp1" | "base"
+        public string Mode = "preset";   // "preset" | "save"
+        public string SaveKey = "";
+        public string SavePath = "";
+        public long LastUsedUtc;
         public readonly List<string> TechIds = new List<string>();
+
+        public bool IsSaveMode
+        {
+            get { return string.Equals(Mode, "save", StringComparison.OrdinalIgnoreCase); }
+        }
     }
 
     public sealed class ModSnapshotInfo
@@ -140,10 +156,14 @@ namespace ONITrainerMod
         public static int SavedSurvivalMask;
         public static bool SavedPrintPodLock;
 
-        // Research plans (auto-enabled on new saves when enabled)
+        // Research plans (preset mode + per-save isolated save mode)
         public static bool ResearchQueueAutoEnabled = true;
+        public static string ResearchActiveMode = "preset"; // "preset" | "save"
         public static string ActiveResearchPlanName = "";
         public static readonly List<ModResearchPlan> ResearchPlans = new List<ModResearchPlan>();
+        public static readonly Dictionary<string, ModSavePlanBinding> SaveResearchBindings = new Dictionary<string, ModSavePlanBinding>(StringComparer.OrdinalIgnoreCase);
+        static readonly System.DateTime s_unixEpoch = new System.DateTime(1970, 1, 1, 0, 0, 0, System.DateTimeKind.Utc);
+        public static long NowUnixUtc() { return (long)(System.DateTime.UtcNow - s_unixEpoch).TotalSeconds; }
 
         public static bool NoManualEnabled;
         public static bool NoManualSweeperOnly = true;
@@ -209,34 +229,192 @@ namespace ONITrainerMod
             DefaultProfileName = p1.Name;
 
             ResearchPlans.Clear();
-            ModResearchPlan rp1 = new ModResearchPlan { Name = "眼冒金星 · 推荐开局", DlcScope = "exp1" };
+            SaveResearchBindings.Clear();
+            ResearchActiveMode = "preset";
+            long now = NowUnixUtc();
+            ModResearchPlan rp1 = new ModResearchPlan { Name = "眼冒金星 · 推荐开局", DlcScope = "exp1", Mode = "preset", LastUsedUtc = now };
             rp1.TechIds.AddRange(new string[]
             {
                 "FarmingTech", "PowerRegulation", "LiquidPiping", "SanitationSciences",
                 "GasPiping", "ImprovedOxygen", "AdvancedResearch", "PressureManagement",
                 "SmartStorage", "FineDining", "Combustion", "BasicRefinement",
-                "LogicControl", "SolidTransport", "Smelting", "NuclearResearch"
+                "InteriorDecor", "LogicControl", "SolidTransport", "Smelting", "NuclearResearch"
             });
             ResearchPlans.Add(rp1);
-            ModResearchPlan rp2 = new ModResearchPlan { Name = "本体 · 经典开局", DlcScope = "base" };
+            ModResearchPlan rp2 = new ModResearchPlan { Name = "本体 · 经典开局", DlcScope = "base", Mode = "preset", LastUsedUtc = now };
             rp2.TechIds.AddRange(new string[]
             {
                 "FarmingTech", "PowerRegulation", "LiquidPiping", "SanitationSciences",
                 "GasPiping", "ImprovedOxygen", "AdvancedResearch", "PressureManagement",
                 "SmartStorage", "FineDining", "Combustion", "BasicRefinement",
-                "LogicControl", "SolidTransport", "Smelting"
+                "InteriorDecor", "LogicControl", "SolidTransport", "Smelting"
             });
             ResearchPlans.Add(rp2);
             ActiveResearchPlanName = rp1.Name;
+        }
+
+        public static List<ModResearchPlan> GetResearchPresets()
+        {
+            EnsureLoaded();
+            List<ModResearchPlan> res = new List<ModResearchPlan>();
+            for (int i = 0; i < ResearchPlans.Count; i++)
+                if (!ResearchPlans[i].IsSaveMode) res.Add(ResearchPlans[i]);
+            return res;
+        }
+
+        public static List<ModResearchPlan> GetSaveResearchPlans()
+        {
+            EnsureLoaded();
+            List<ModResearchPlan> res = new List<ModResearchPlan>();
+            for (int i = 0; i < ResearchPlans.Count; i++)
+                if (ResearchPlans[i].IsSaveMode) res.Add(ResearchPlans[i]);
+            res.Sort((a, b) => b.LastUsedUtc.CompareTo(a.LastUsedUtc));
+            return res;
         }
 
         public static ModResearchPlan GetActiveResearchPlan()
         {
             EnsureLoaded();
             for (int i = 0; i < ResearchPlans.Count; i++)
-                if (string.Equals(ResearchPlans[i].Name, ActiveResearchPlanName, StringComparison.OrdinalIgnoreCase))
+                if (!ResearchPlans[i].IsSaveMode && string.Equals(ResearchPlans[i].Name, ActiveResearchPlanName, StringComparison.OrdinalIgnoreCase))
                     return ResearchPlans[i];
+            for (int i = 0; i < ResearchPlans.Count; i++)
+                if (!ResearchPlans[i].IsSaveMode) return ResearchPlans[i];
             return ResearchPlans.Count > 0 ? ResearchPlans[0] : null;
+        }
+
+        public static ModResearchPlan GetOrCreateSaveResearchPlan(string saveKey, string saveName, string savePath, string dlcScope, bool createIfMissing)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return null;
+            EnsureLoaded();
+            for (int i = 0; i < ResearchPlans.Count; i++)
+            {
+                ModResearchPlan p = ResearchPlans[i];
+                if (p.IsSaveMode && string.Equals(p.SaveKey, saveKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    bool changed = false;
+                    if (!string.IsNullOrEmpty(saveName) && !string.Equals(p.Name, saveName, StringComparison.Ordinal)) { p.Name = saveName; changed = true; }
+                    if (!string.IsNullOrEmpty(savePath) && !string.Equals(p.SavePath, savePath, StringComparison.OrdinalIgnoreCase)) { p.SavePath = savePath; changed = true; }
+                    long now = NowUnixUtc();
+                    if (now - p.LastUsedUtc > 60) { p.LastUsedUtc = now; changed = true; }
+                    if (changed) Save();
+                    return p;
+                }
+            }
+            if (!createIfMissing) return null;
+            ModResearchPlan np = new ModResearchPlan
+            {
+                Name = string.IsNullOrEmpty(saveName) ? saveKey : saveName,
+                DlcScope = string.IsNullOrEmpty(dlcScope) ? "exp1" : dlcScope,
+                Mode = "save",
+                SaveKey = saveKey,
+                SavePath = savePath ?? "",
+                LastUsedUtc = NowUnixUtc()
+            };
+            ResearchPlans.Add(np);
+            Save();
+            return np;
+        }
+
+        public static string GetSaveResearchMode(string saveKey)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return "preset";
+            EnsureLoaded();
+            ModSavePlanBinding b;
+            if (SaveResearchBindings.TryGetValue(saveKey, out b) && b != null)
+                return string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset";
+            return "preset";
+        }
+
+        public static void SetSaveResearchMode(string saveKey, bool useSaveMode, string presetName)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return;
+            EnsureLoaded();
+            ModSavePlanBinding b;
+            if (!SaveResearchBindings.TryGetValue(saveKey, out b) || b == null)
+            {
+                b = new ModSavePlanBinding { SaveKey = saveKey };
+                SaveResearchBindings[saveKey] = b;
+            }
+            b.Mode = useSaveMode ? "save" : "preset";
+            if (!string.IsNullOrEmpty(presetName)) b.PresetName = presetName;
+            ResearchActiveMode = b.Mode;
+            Save();
+        }
+
+        public static ModResearchPlan GetEffectiveResearchPlan(string saveKey)
+        {
+            EnsureLoaded();
+            if (!string.IsNullOrEmpty(saveKey))
+            {
+                ModSavePlanBinding b;
+                if (SaveResearchBindings.TryGetValue(saveKey, out b) && b != null)
+                {
+                    if (string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ModResearchPlan sp = GetOrCreateSaveResearchPlan(saveKey, null, null, null, false);
+                        if (sp != null) return sp;
+                    }
+                    else if (!string.IsNullOrEmpty(b.PresetName))
+                    {
+                        for (int i = 0; i < ResearchPlans.Count; i++)
+                            if (!ResearchPlans[i].IsSaveMode && string.Equals(ResearchPlans[i].Name, b.PresetName, StringComparison.OrdinalIgnoreCase))
+                                return ResearchPlans[i];
+                    }
+                }
+            }
+            return GetActiveResearchPlan();
+        }
+
+        public static bool DeleteSaveResearchPlan(string saveKey)
+        {
+            if (string.IsNullOrEmpty(saveKey)) return false;
+            EnsureLoaded();
+            bool removed = false;
+            for (int i = ResearchPlans.Count - 1; i >= 0; i--)
+            {
+                if (ResearchPlans[i].IsSaveMode && string.Equals(ResearchPlans[i].SaveKey, saveKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    ResearchPlans.RemoveAt(i);
+                    removed = true;
+                }
+            }
+            ModSavePlanBinding b;
+            if (SaveResearchBindings.TryGetValue(saveKey, out b) && b != null && string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase))
+            {
+                b.Mode = "preset";
+                removed = true;
+            }
+            if (removed) Save();
+            return removed;
+        }
+
+        public static bool IsSaveFileMissing(ModResearchPlan p)
+        {
+            if (p == null || !p.IsSaveMode || string.IsNullOrEmpty(p.SavePath)) return false;
+            try { return !File.Exists(p.SavePath); }
+            catch { return false; }
+        }
+
+        public static int CleanupSaveResearchPlans(string currentSaveKey, bool onlyEmptyOrMissing)
+        {
+            EnsureLoaded();
+            int removed = 0;
+            for (int i = ResearchPlans.Count - 1; i >= 0; i--)
+            {
+                ModResearchPlan p = ResearchPlans[i];
+                if (!p.IsSaveMode) continue;
+                bool isCur = !string.IsNullOrEmpty(currentSaveKey) && string.Equals(p.SaveKey, currentSaveKey, StringComparison.OrdinalIgnoreCase);
+                if (isCur) continue;
+                if (onlyEmptyOrMissing && p.TechIds.Count > 0 && !IsSaveFileMissing(p)) continue;
+                ResearchPlans.RemoveAt(i);
+                ModSavePlanBinding b;
+                if (SaveResearchBindings.TryGetValue(p.SaveKey, out b) && b != null && string.Equals(b.Mode, "save", StringComparison.OrdinalIgnoreCase))
+                    b.Mode = "preset";
+                removed++;
+            }
+            if (removed > 0) Save();
+            return removed;
         }
 
         public static string DataRoot
@@ -367,8 +545,10 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "SavedSurvivalMask", StringComparison.OrdinalIgnoreCase)) SavedSurvivalMask = ParseInt(v, 0, 0, 31);
                     else if (string.Equals(k, "SavedPrintPodLock", StringComparison.OrdinalIgnoreCase)) SavedPrintPodLock = v == "1";
                     else if (string.Equals(k, "ResearchQueueAutoEnabled", StringComparison.OrdinalIgnoreCase)) ResearchQueueAutoEnabled = v == "1";
+                    else if (string.Equals(k, "ResearchActiveMode", StringComparison.OrdinalIgnoreCase)) ResearchActiveMode = string.Equals(v, "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset";
                     else if (string.Equals(k, "ActiveResearchPlanName", StringComparison.OrdinalIgnoreCase)) ActiveResearchPlanName = FromB64(v);
                     else if (string.Equals(k, "ResearchPlansB64", StringComparison.OrdinalIgnoreCase)) LoadResearchPlansB64(v);
+                    else if (string.Equals(k, "SaveResearchBindsB64", StringComparison.OrdinalIgnoreCase)) LoadSaveResearchBindsB64(v);
                     else if (string.Equals(k, "GuideDismissed", StringComparison.OrdinalIgnoreCase)) GuideDismissed = v == "1";
                     else if (string.Equals(k, "GuideX", StringComparison.OrdinalIgnoreCase)) GuideX = ParseFloat(v, GuideX, -2000f, 10000f);
                     else if (string.Equals(k, "GuideY", StringComparison.OrdinalIgnoreCase)) GuideY = ParseFloat(v, GuideY, -2000f, 10000f);
@@ -434,8 +614,10 @@ namespace ONITrainerMod
                 sb.AppendLine("SavedSurvivalMask=" + SavedSurvivalMask.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("SavedPrintPodLock=" + (SavedPrintPodLock ? "1" : "0"));
                 sb.AppendLine("ResearchQueueAutoEnabled=" + (ResearchQueueAutoEnabled ? "1" : "0"));
+                sb.AppendLine("ResearchActiveMode=" + (ResearchActiveMode ?? "preset"));
                 sb.AppendLine("ActiveResearchPlanName=" + ToB64(ActiveResearchPlanName ?? ""));
                 sb.AppendLine("ResearchPlansB64=" + SaveResearchPlansB64());
+                sb.AppendLine("SaveResearchBindsB64=" + SaveSaveResearchBindsB64());
                 sb.AppendLine("GuideDismissed=" + (GuideDismissed ? "1" : "0"));
                 sb.AppendLine("GuideX=" + GuideX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("GuideY=" + GuideY.ToString("0.#", CultureInfo.InvariantCulture));
@@ -816,7 +998,14 @@ namespace ONITrainerMod
             {
                 ModResearchPlan p = ResearchPlans[i];
                 if (p == null || string.IsNullOrEmpty(p.Name)) continue;
-                sb.AppendLine(p.Name.Replace('|', '/') + "|" + (p.DlcScope ?? "exp1") + "|" + string.Join(",", p.TechIds.ToArray()));
+                sb.AppendLine(
+                    p.Name.Replace('|', '/') + "|" +
+                    (p.DlcScope ?? "exp1") + "|" +
+                    string.Join(",", p.TechIds.ToArray()) + "|" +
+                    (p.IsSaveMode ? "save" : "preset") + "|" +
+                    ToB64(p.SaveKey ?? "") + "|" +
+                    ToB64(p.SavePath ?? "") + "|" +
+                    p.LastUsedUtc.ToString(CultureInfo.InvariantCulture));
             }
             return ToB64(sb.ToString());
         }
@@ -834,8 +1023,15 @@ namespace ONITrainerMod
                 ModResearchPlan p = new ModResearchPlan
                 {
                     Name = cols[0].Trim(),
-                    DlcScope = string.IsNullOrEmpty(cols[1].Trim()) ? "exp1" : cols[1].Trim().ToLowerInvariant()
+                    DlcScope = string.IsNullOrEmpty(cols[1].Trim()) ? "exp1" : cols[1].Trim().ToLowerInvariant(),
+                    Mode = (cols.Length >= 4 && string.Equals(cols[3].Trim(), "save", StringComparison.OrdinalIgnoreCase)) ? "save" : "preset",
+                    SaveKey = cols.Length >= 5 ? FromB64(cols[4]).Trim() : "",
+                    SavePath = cols.Length >= 6 ? FromB64(cols[5]).Trim() : ""
                 };
+                long ts;
+                if (cols.Length >= 7 && long.TryParse(cols[6].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out ts))
+                    p.LastUsedUtc = ts;
+                if (p.IsSaveMode && string.IsNullOrEmpty(p.SaveKey)) p.Mode = "preset";
                 string[] ids = cols[2].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int k = 0; k < ids.Length; k++)
                 {
@@ -848,6 +1044,39 @@ namespace ONITrainerMod
             {
                 ResearchPlans.Clear();
                 ResearchPlans.AddRange(parsed);
+            }
+        }
+
+        static string SaveSaveResearchBindsB64()
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (KeyValuePair<string, ModSavePlanBinding> kv in SaveResearchBindings)
+            {
+                ModSavePlanBinding b = kv.Value;
+                if (b == null || string.IsNullOrEmpty(b.SaveKey)) continue;
+                sb.AppendLine(ToB64(b.SaveKey) + "|" + (b.Mode ?? "preset") + "|" + ToB64(b.PresetName ?? ""));
+            }
+            return ToB64(sb.ToString());
+        }
+
+        static void LoadSaveResearchBindsB64(string b64)
+        {
+            string raw = FromB64(b64);
+            if (string.IsNullOrEmpty(raw)) return;
+            SaveResearchBindings.Clear();
+            string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string[] cols = lines[i].Split('|');
+                if (cols.Length < 2) continue;
+                string sk = FromB64(cols[0]).Trim();
+                if (string.IsNullOrEmpty(sk)) continue;
+                SaveResearchBindings[sk] = new ModSavePlanBinding
+                {
+                    SaveKey = sk,
+                    Mode = string.Equals(cols[1].Trim(), "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset",
+                    PresetName = cols.Length >= 3 ? FromB64(cols[2]).Trim() : ""
+                };
             }
         }
 

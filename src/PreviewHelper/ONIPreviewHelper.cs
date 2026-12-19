@@ -910,6 +910,16 @@ namespace ONIPreviewHelper
                         string path = clean.Length > 13 ? clean.Substring(13).Trim() : "";
                         return ExportWorkerDataCatalog(path);
                     }
+                    if (clean.StartsWith("TECHGRAPH", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string path = clean.Length > 9 ? clean.Substring(9).Trim() : "";
+                        return CmdTechGraph(path);
+                    }
+                    if (clean.StartsWith("TECHICONS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string path = clean.Length > 9 ? clean.Substring(9).Trim() : "";
+                        return CmdTechIcons(path);
+                    }
                     return "ERR unknown-menu-cmd";
                 }
                 catch (Exception e)
@@ -5192,6 +5202,8 @@ namespace ONIPreviewHelper
                     return CmdPopFx(arg);
                 if (string.Equals(verb, "SAVEPATH", StringComparison.OrdinalIgnoreCase))
                     return CmdSavePath();
+                if (string.Equals(verb, "SAVEINFO", StringComparison.OrdinalIgnoreCase))
+                    return CmdSaveInfo();
                 if (string.Equals(verb, "LOGISTICS_BUILDINGS", StringComparison.OrdinalIgnoreCase))
                     return CmdLogisticsBuildings();
                 if (string.Equals(verb, "NOMANUAL_SET", StringComparison.OrdinalIgnoreCase))
@@ -5234,6 +5246,8 @@ namespace ONIPreviewHelper
                     return CmdDisplayMode(arg);
                 if (string.Equals(verb, "TECHGRAPH", StringComparison.OrdinalIgnoreCase))
                     return CmdTechGraph(arg);
+                if (string.Equals(verb, "TECHICONS", StringComparison.OrdinalIgnoreCase))
+                    return CmdTechIcons(arg);
                 if (string.Equals(verb, "RESEARCHPLAN_STEP", StringComparison.OrdinalIgnoreCase))
                     return CmdResearchPlanStep(arg);
                 if (string.Equals(verb, "RESEARCHCANCEL", StringComparison.OrdinalIgnoreCase))
@@ -5423,6 +5437,22 @@ namespace ONIPreviewHelper
               .Append("\ttarget=").Append(SanitizeTsvField(targetId))
               .Append('\n');
 
+            IList rtypes = GetResearchTypeList(research);
+            if (rtypes != null)
+            {
+                for (int i = 0; i < rtypes.Count; i++)
+                {
+                    object rt = rtypes[i];
+                    if (rt == null) continue;
+                    string rid = SanitizeTsvField(ReadMemberStr(rt, "id"));
+                    if (string.IsNullOrEmpty(rid)) continue;
+                    string rname = SanitizeTsvField(ReadMemberStr(rt, "name"));
+                    object colObj = ReadMemberObj(rt, "color");
+                    string hex = ColorObjToHex(colObj, "8FA4E6");
+                    sb.Append("RTYPE\t").Append(rid).Append('\t').Append(rname).Append('\t').Append(hex).Append('\n');
+                }
+            }
+
             object titlesRes = ReadMemberObj(db, "TechTreeTitles");
             IList titles = ReadMemberObj(titlesRes, "resources") as IList;
             if (titles != null)
@@ -5535,11 +5565,13 @@ namespace ONIPreviewHelper
                             }
                             catch { }
                         }
-                        string iname = SanitizeTsvField(ReadMemberStr(it, "Name"));
-                        if (string.IsNullOrEmpty(iname)) iname = SanitizeTsvField(ReadMemberStr(it, "Id"));
+                        string itemId = SanitizeTsvField(ReadMemberStr(it, "Id")).Replace("~", "");
+                        string iname = SanitizeTsvField(ReadMemberStr(it, "Name")).Replace("~", "");
+                        if (string.IsNullOrEmpty(iname)) iname = itemId;
                         if (string.IsNullOrEmpty(iname)) continue;
+                        string dlcTag = ReadFirstDlcTag(it);
                         if (isb.Length > 0) isb.Append('|');
-                        isb.Append(iname);
+                        isb.Append(itemId).Append('~').Append(iname).Append('~').Append(dlcTag);
                     }
                     itemsPipe = isb.ToString();
                 }
@@ -5570,9 +5602,476 @@ namespace ONIPreviewHelper
                 string dir = Path.GetDirectoryName(outPath);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
                 File.WriteAllText(outPath, tsv, new UTF8Encoding(false));
-                return "OK:" + count.ToString(CultureInfo.InvariantCulture);
+                return "OK " + count.ToString(CultureInfo.InvariantCulture);
             }
             return "OK\n" + tsv;
+        }
+
+        static string SafeIconFileName(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return "_";
+            StringBuilder sb = new StringBuilder(id.Length);
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')
+                    sb.Append(c);
+                else
+                    sb.Append('_');
+            }
+            return sb.ToString();
+        }
+
+        static string ReadFirstDlcTag(object item)
+        {
+            if (item == null) return "";
+            try
+            {
+                string[] req = null;
+                MethodInfo mReq = item.GetType().GetMethod("GetRequiredDlcIds", ALL, null, Type.EmptyTypes, null);
+                if (mReq != null) req = mReq.Invoke(item, null) as string[];
+                if (req == null) req = ReadMemberObj(item, "requiredDlcIds") as string[];
+                if (req != null)
+                {
+                    for (int i = 0; i < req.Length; i++)
+                    {
+                        string d = (req[i] ?? "").Trim();
+                        if (d.Length > 0 && !string.Equals(d, "VANILLA_ID", StringComparison.OrdinalIgnoreCase))
+                            return SanitizeTsvField(d).Replace("~", "");
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        static IList GetResearchTypeList(object research)
+        {
+            try
+            {
+                object rtContainer = research != null ? ReadMemberObj(research, "researchTypes") : null;
+                if (rtContainer == null && s_asmCs != null)
+                {
+                    Type tRt = s_asmCs.GetType("ResearchTypes", false);
+                    if (tRt != null) rtContainer = Activator.CreateInstance(tRt);
+                }
+                if (rtContainer != null)
+                    return ReadMemberObj(rtContainer, "Types") as IList;
+            }
+            catch { }
+            return null;
+        }
+
+        static string ColorObjToHex(object colObj, string fallbackHex)
+        {
+            if (colObj == null) return fallbackHex;
+            try
+            {
+                float r = ReadMemberFloat(colObj, "r", -1f);
+                float g = ReadMemberFloat(colObj, "g", -1f);
+                float b = ReadMemberFloat(colObj, "b", -1f);
+                if (r < 0f || g < 0f || b < 0f) return fallbackHex;
+                int ri = Math.Max(0, Math.Min(255, (int)Math.Round(r * 255f)));
+                int gi = Math.Max(0, Math.Min(255, (int)Math.Round(g * 255f)));
+                int bi = Math.Max(0, Math.Min(255, (int)Math.Round(b * 255f)));
+                return ri.ToString("X2", CultureInfo.InvariantCulture) +
+                       gi.ToString("X2", CultureInfo.InvariantCulture) +
+                       bi.ToString("X2", CultureInfo.InvariantCulture);
+            }
+            catch { return fallbackHex; }
+        }
+
+        static Dictionary<string, Type> s_unityTypeCache;
+
+        static Type FindUnityType(string fullName)
+        {
+            if (s_unityTypeCache == null) s_unityTypeCache = new Dictionary<string, Type>(StringComparer.Ordinal);
+            Type cached;
+            if (s_unityTypeCache.TryGetValue(fullName, out cached)) return cached;
+            Type found = null;
+            try { if (s_asmCore != null) found = s_asmCore.GetType(fullName, false); } catch { }
+            if (found == null)
+            {
+                try { if (s_asmMoonoEngine != null) found = s_asmMoonoEngine.GetType(fullName, false); } catch { }
+            }
+            if (found == null)
+            {
+                try
+                {
+                    Assembly[] asms = AppDomain.CurrentDomain.GetAssemblies();
+                    for (int i = 0; i < asms.Length; i++)
+                    {
+                        try
+                        {
+                            Type t = asms[i].GetType(fullName, false);
+                            if (t != null) { found = t; break; }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+            s_unityTypeCache[fullName] = found;
+            return found;
+        }
+
+        sealed class IconExportCtx
+        {
+            public Type TTexture, TTexture2D, TRenderTexture, TRtFormat, TRtRw, TTexFormat;
+            public Type TGraphics, TGL, TRect, TVec2, TColor, TColor32, TImgConv, TObj;
+            public MethodInfo MBlit, MGetTemp5, MGetTemp3, MReleaseTemp, MReadPixels, MApply, MGetPixels32, MSetPixels32;
+            public MethodInfo MEncodeStatic, MEncodeInst, MDestroyImm, MGlClear;
+            public PropertyInfo PRtActive, PSpriteTex, PSpriteTexRect, PSpriteRect, PTexW, PTexH;
+            public ConstructorInfo CTex2D, CRect, CVec2, CColor;
+            public object ValArgb32, ValSRgb, ValRgba32, ValClearColor;
+            public bool Ready;
+        }
+
+        static IconExportCtx BuildIconExportCtx()
+        {
+            IconExportCtx c = new IconExportCtx();
+            c.TTexture = FindUnityType("UnityEngine.Texture");
+            c.TTexture2D = FindUnityType("UnityEngine.Texture2D");
+            c.TRenderTexture = FindUnityType("UnityEngine.RenderTexture");
+            c.TRtFormat = FindUnityType("UnityEngine.RenderTextureFormat");
+            c.TRtRw = FindUnityType("UnityEngine.RenderTextureReadWrite");
+            c.TTexFormat = FindUnityType("UnityEngine.TextureFormat");
+            c.TGraphics = FindUnityType("UnityEngine.Graphics");
+            c.TGL = FindUnityType("UnityEngine.GL");
+            c.TRect = FindUnityType("UnityEngine.Rect");
+            c.TVec2 = FindUnityType("UnityEngine.Vector2");
+            c.TColor = FindUnityType("UnityEngine.Color");
+            c.TColor32 = FindUnityType("UnityEngine.Color32");
+            c.TImgConv = FindUnityType("UnityEngine.ImageConversion");
+            c.TObj = FindUnityType("UnityEngine.Object");
+            Type tSprite = FindUnityType("UnityEngine.Sprite");
+
+            if (c.TTexture == null || c.TTexture2D == null || c.TRenderTexture == null ||
+                c.TGraphics == null || c.TRect == null || c.TVec2 == null || tSprite == null)
+                return c;
+
+            c.PRtActive = c.TRenderTexture.GetProperty("active", ALL);
+            c.MReleaseTemp = c.TRenderTexture.GetMethod("ReleaseTemporary", ALL, null, new Type[] { c.TRenderTexture }, null);
+            if (c.TRtFormat != null && c.TRtRw != null)
+            {
+                c.MGetTemp5 = c.TRenderTexture.GetMethod("GetTemporary", ALL, null,
+                    new Type[] { typeof(int), typeof(int), typeof(int), c.TRtFormat, c.TRtRw }, null);
+                try { c.ValArgb32 = Enum.Parse(c.TRtFormat, "ARGB32", true); } catch { }
+                try { c.ValSRgb = Enum.Parse(c.TRtRw, "Default", true); } catch { }
+                if (c.ValSRgb == null) { try { c.ValSRgb = Enum.Parse(c.TRtRw, "sRGB", true); } catch { } }
+            }
+            c.MGetTemp3 = c.TRenderTexture.GetMethod("GetTemporary", ALL, null,
+                new Type[] { typeof(int), typeof(int), typeof(int) }, null);
+
+            c.MBlit = c.TGraphics.GetMethod("Blit", ALL, null,
+                new Type[] { c.TTexture, c.TRenderTexture, c.TVec2, c.TVec2 }, null);
+
+            if (c.TTexFormat != null)
+            {
+                c.CTex2D = c.TTexture2D.GetConstructor(new Type[] { typeof(int), typeof(int), c.TTexFormat, typeof(bool) });
+                try { c.ValRgba32 = Enum.Parse(c.TTexFormat, "RGBA32", true); } catch { }
+            }
+            c.MReadPixels = c.TTexture2D.GetMethod("ReadPixels", ALL, null, new Type[] { c.TRect, typeof(int), typeof(int) }, null);
+            c.MApply = c.TTexture2D.GetMethod("Apply", ALL, null, Type.EmptyTypes, null);
+            c.MGetPixels32 = c.TTexture2D.GetMethod("GetPixels32", ALL, null, Type.EmptyTypes, null);
+            if (c.TColor32 != null)
+                c.MSetPixels32 = c.TTexture2D.GetMethod("SetPixels32", ALL, null, new Type[] { c.TColor32.MakeArrayType() }, null);
+
+            if (c.TImgConv != null)
+                c.MEncodeStatic = c.TImgConv.GetMethod("EncodeToPNG", ALL, null, new Type[] { c.TTexture2D }, null);
+            c.MEncodeInst = c.TTexture2D.GetMethod("EncodeToPNG", ALL, null, Type.EmptyTypes, null);
+
+            if (c.TObj != null)
+                c.MDestroyImm = c.TObj.GetMethod("DestroyImmediate", ALL, null, new Type[] { c.TObj }, null);
+
+            c.CRect = c.TRect.GetConstructor(new Type[] { typeof(float), typeof(float), typeof(float), typeof(float) });
+            c.CVec2 = c.TVec2.GetConstructor(new Type[] { typeof(float), typeof(float) });
+            if (c.TColor != null)
+            {
+                c.CColor = c.TColor.GetConstructor(new Type[] { typeof(float), typeof(float), typeof(float), typeof(float) });
+                if (c.CColor != null) c.ValClearColor = c.CColor.Invoke(new object[] { 0f, 0f, 0f, 0f });
+                if (c.TGL != null)
+                    c.MGlClear = c.TGL.GetMethod("Clear", ALL, null, new Type[] { typeof(bool), typeof(bool), c.TColor }, null);
+            }
+
+            c.PSpriteTex = tSprite.GetProperty("texture", ALL);
+            c.PSpriteTexRect = tSprite.GetProperty("textureRect", ALL);
+            c.PSpriteRect = tSprite.GetProperty("rect", ALL);
+            c.PTexW = c.TTexture.GetProperty("width", ALL);
+            c.PTexH = c.TTexture.GetProperty("height", ALL);
+
+            c.Ready = c.PRtActive != null && c.MReleaseTemp != null && c.MBlit != null &&
+                      (c.MGetTemp5 != null || c.MGetTemp3 != null) &&
+                      c.CTex2D != null && c.ValRgba32 != null && c.MReadPixels != null &&
+                      c.MApply != null && (c.MEncodeStatic != null || c.MEncodeInst != null) &&
+                      c.CRect != null && c.CVec2 != null &&
+                      c.PSpriteTex != null && (c.PSpriteTexRect != null || c.PSpriteRect != null) &&
+                      c.PTexW != null && c.PTexH != null;
+            return c;
+        }
+
+        static bool ExportSpriteToPng(IconExportCtx ctx, object spriteObj, object tintColorObj, string outPath)
+        {
+            if (ctx == null || !ctx.Ready || spriteObj == null) return false;
+            object tex = null;
+            try { tex = ctx.PSpriteTex.GetValue(spriteObj, null); } catch { }
+            if (tex == null) return false;
+
+            float tw = Convert.ToSingle(ctx.PTexW.GetValue(tex, null), CultureInfo.InvariantCulture);
+            float th = Convert.ToSingle(ctx.PTexH.GetValue(tex, null), CultureInfo.InvariantCulture);
+            if (tw < 1f || th < 1f) return false;
+
+            object rectObj = null;
+            try { if (ctx.PSpriteTexRect != null) rectObj = ctx.PSpriteTexRect.GetValue(spriteObj, null); } catch { }
+            if (rectObj == null && ctx.PSpriteRect != null)
+            {
+                try { rectObj = ctx.PSpriteRect.GetValue(spriteObj, null); } catch { }
+            }
+            if (rectObj == null) return false;
+
+            float rx = ReadMemberFloat(rectObj, "x", 0f);
+            float ry = ReadMemberFloat(rectObj, "y", 0f);
+            float rw = ReadMemberFloat(rectObj, "width", 0f);
+            float rh = ReadMemberFloat(rectObj, "height", 0f);
+            if (rw < 1f || rh < 1f) return false;
+
+            float maxSide = Math.Max(rw, rh);
+            float scale = 64f / maxSide;
+            int dstW = Math.Max(8, Math.Min(64, (int)Math.Round(rw * scale)));
+            int dstH = Math.Max(8, Math.Min(64, (int)Math.Round(rh * scale)));
+
+            object prevRt = null;
+            object rt = null;
+            object readTex = null;
+            try
+            {
+                prevRt = ctx.PRtActive.GetValue(null, null);
+                if (ctx.MGetTemp5 != null && ctx.ValArgb32 != null && ctx.ValSRgb != null)
+                    rt = ctx.MGetTemp5.Invoke(null, new object[] { dstW, dstH, 0, ctx.ValArgb32, ctx.ValSRgb });
+                else
+                    rt = ctx.MGetTemp3.Invoke(null, new object[] { dstW, dstH, 0 });
+                if (rt == null) return false;
+
+                ctx.PRtActive.SetValue(null, rt, null);
+                if (ctx.MGlClear != null && ctx.ValClearColor != null)
+                {
+                    try { ctx.MGlClear.Invoke(null, new object[] { true, true, ctx.ValClearColor }); } catch { }
+                }
+
+                object uvScale = ctx.CVec2.Invoke(new object[] { rw / tw, rh / th });
+                object uvOffset = ctx.CVec2.Invoke(new object[] { rx / tw, ry / th });
+                ctx.MBlit.Invoke(null, new object[] { tex, rt, uvScale, uvOffset });
+
+                readTex = ctx.CTex2D.Invoke(new object[] { dstW, dstH, ctx.ValRgba32, false });
+                object readRect = ctx.CRect.Invoke(new object[] { 0f, 0f, (float)dstW, (float)dstH });
+                ctx.MReadPixels.Invoke(readTex, new object[] { readRect, 0, 0 });
+                ctx.MApply.Invoke(readTex, null);
+
+                // Optional tint multiply when sprite is tinted (e.g. building UI color)
+                if (tintColorObj != null && ctx.MGetPixels32 != null && ctx.MSetPixels32 != null)
+                {
+                    float tr = ReadMemberFloat(tintColorObj, "r", 1f);
+                    float tg = ReadMemberFloat(tintColorObj, "g", 1f);
+                    float tb = ReadMemberFloat(tintColorObj, "b", 1f);
+                    if (tr < 0.99f || tg < 0.99f || tb < 0.99f)
+                    {
+                        Array px = ctx.MGetPixels32.Invoke(readTex, null) as Array;
+                        if (px != null && px.Length > 0)
+                        {
+                            FieldInfo fR = ctx.TColor32.GetField("r", ALL);
+                            FieldInfo fG = ctx.TColor32.GetField("g", ALL);
+                            FieldInfo fB = ctx.TColor32.GetField("b", ALL);
+                            if (fR != null && fG != null && fB != null)
+                            {
+                                for (int p = 0; p < px.Length; p++)
+                                {
+                                    object c32 = px.GetValue(p);
+                                    byte nr = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Convert.ToByte(fR.GetValue(c32)) * tr)));
+                                    byte ng = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Convert.ToByte(fG.GetValue(c32)) * tg)));
+                                    byte nb = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(Convert.ToByte(fB.GetValue(c32)) * tb)));
+                                    fR.SetValue(c32, nr);
+                                    fG.SetValue(c32, ng);
+                                    fB.SetValue(c32, nb);
+                                    px.SetValue(c32, p);
+                                }
+                                ctx.MSetPixels32.Invoke(readTex, new object[] { px });
+                                ctx.MApply.Invoke(readTex, null);
+                            }
+                        }
+                    }
+                }
+
+                byte[] png = null;
+                if (ctx.MEncodeStatic != null)
+                    png = ctx.MEncodeStatic.Invoke(null, new object[] { readTex }) as byte[];
+                else if (ctx.MEncodeInst != null)
+                    png = ctx.MEncodeInst.Invoke(readTex, null) as byte[];
+                if (png == null || png.Length < 40) return false;
+
+                File.WriteAllBytes(outPath, png);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try { ctx.PRtActive.SetValue(null, prevRt, null); } catch { }
+                try { if (rt != null) ctx.MReleaseTemp.Invoke(null, new object[] { rt }); } catch { }
+                try { if (readTex != null && ctx.MDestroyImm != null) ctx.MDestroyImm.Invoke(null, new object[] { readTex }); } catch { }
+            }
+        }
+
+        static string CmdTechIcons(string arg)
+        {
+            string rawArg = (arg ?? "").Trim();
+            bool forceOverwrite = false;
+            if (rawArg.EndsWith(" FORCE", StringComparison.OrdinalIgnoreCase))
+            {
+                forceOverwrite = true;
+                rawArg = rawArg.Substring(0, rawArg.Length - 6).Trim();
+            }
+            string outDir = rawArg.Trim('"');
+            if (string.IsNullOrEmpty(outDir)) return "ERR empty-dir";
+            try
+            {
+                if (!Directory.Exists(outDir)) Directory.CreateDirectory(outDir);
+            }
+            catch (Exception ex) { return "ERR mkdir:" + ex.Message; }
+
+            IconExportCtx ctx = BuildIconExportCtx();
+            if (!ctx.Ready) return "ERR unity-image-api-unavailable";
+
+            object db = s_mDbGet != null ? s_mDbGet.Invoke(null, null) : null;
+            if (db == null)
+            {
+                Type tDb = s_asmCs != null ? s_asmCs.GetType("Db", false) : null;
+                MethodInfo mGet = tDb != null ? tDb.GetMethod("Get", ALL, null, Type.EmptyTypes, null) : null;
+                if (mGet != null) db = mGet.Invoke(null, null);
+            }
+            if (db == null) return "ERR no-db";
+
+            Type tDef = s_asmCs != null ? s_asmCs.GetType("Def", false) : null;
+            MethodInfo mDefSprite = tDef != null ? tDef.GetMethod("GetUISprite", ALL, null, new Type[] { typeof(object), typeof(string), typeof(bool) }, null) : null;
+
+            Type tAssets = s_asmCs != null ? s_asmCs.GetType("Assets", false) : null;
+            Type tHashed = s_asmFp != null ? s_asmFp.GetType("HashedString", false) : null;
+            ConstructorInfo cHashed = tHashed != null ? tHashed.GetConstructor(new Type[] { typeof(string) }) : null;
+            MethodInfo mAssetsSprite = (tAssets != null && tHashed != null) ? tAssets.GetMethod("GetSprite", ALL, null, new Type[] { tHashed }, null) : null;
+
+            int exported = 0, skipped = 0, failed = 0;
+
+            object itemsRes = ReadMemberObj(db, "TechItems");
+            IList items = ReadMemberObj(itemsRes, "resources") as IList;
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    object it = items[i];
+                    if (it == null) continue;
+                    string itemId = ReadMemberStr(it, "Id");
+                    if (string.IsNullOrEmpty(itemId)) continue;
+                    string outPath = Path.Combine(outDir, SafeIconFileName(itemId) + ".png");
+                    try
+                    {
+                        if (!forceOverwrite && File.Exists(outPath) && new FileInfo(outPath).Length > 100)
+                        {
+                            skipped++;
+                            continue;
+                        }
+                        object spriteObj = null;
+                        object tintObj = null;
+                        try
+                        {
+                            MethodInfo mGetUi2 = it.GetType().GetMethod("GetUISprite", ALL, null, new Type[] { typeof(string), typeof(bool) }, null);
+                            if (mGetUi2 != null) spriteObj = mGetUi2.Invoke(it, new object[] { "ui", false });
+                        }
+                        catch { }
+                        if (spriteObj == null)
+                        {
+                            try
+                            {
+                                MethodInfo mGetUi = it.GetType().GetMethod("GetUISprite", ALL, null, Type.EmptyTypes, null);
+                                if (mGetUi != null) spriteObj = mGetUi.Invoke(it, null);
+                            }
+                            catch { }
+                        }
+                        if (spriteObj == null)
+                        {
+                            try
+                            {
+                                Delegate del = ReadMemberObj(it, "getUISprite") as Delegate;
+                                if (del != null) spriteObj = del.DynamicInvoke(new object[] { "ui", false });
+                            }
+                            catch { }
+                        }
+                        if (spriteObj == null && mDefSprite != null)
+                        {
+                            try
+                            {
+                                object tup = mDefSprite.Invoke(null, new object[] { itemId, "ui", false });
+                                if (tup != null)
+                                {
+                                    spriteObj = ReadMemberObj(tup, "first");
+                                    tintObj = ReadMemberObj(tup, "second");
+                                }
+                            }
+                            catch { }
+                        }
+                        if (spriteObj == null && mAssetsSprite != null && cHashed != null)
+                        {
+                            try
+                            {
+                                string iconName = ReadMemberStr(it, "spriteName");
+                                if (string.IsNullOrEmpty(iconName)) iconName = itemId;
+                                object hs = cHashed.Invoke(new object[] { iconName });
+                                spriteObj = mAssetsSprite.Invoke(null, new object[] { hs });
+                            }
+                            catch { }
+                        }
+                        if (ExportSpriteToPng(ctx, spriteObj, tintObj, outPath)) exported++;
+                        else failed++;
+                    }
+                    catch { failed++; }
+                }
+            }
+
+            object research = null;
+            Type tResearch = s_asmCs != null ? s_asmCs.GetType("Research", false) : null;
+            if (tResearch != null)
+            {
+                FieldInfo fInst = tResearch.GetField("Instance", ALL);
+                if (fInst != null) research = fInst.GetValue(null);
+            }
+            IList rtypes = GetResearchTypeList(research);
+            if (rtypes != null)
+            {
+                for (int i = 0; i < rtypes.Count; i++)
+                {
+                    object rt = rtypes[i];
+                    if (rt == null) continue;
+                    string rid = ReadMemberStr(rt, "id");
+                    if (string.IsNullOrEmpty(rid)) continue;
+                    string outPath = Path.Combine(outDir, "__rtype_" + SafeIconFileName(rid) + ".png");
+                    try
+                    {
+                        if (!forceOverwrite && File.Exists(outPath) && new FileInfo(outPath).Length > 100)
+                        {
+                            skipped++;
+                            continue;
+                        }
+                        object spriteObj = ReadMemberObj(rt, "sprite");
+                        if (ExportSpriteToPng(ctx, spriteObj, null, outPath)) exported++;
+                        else failed++;
+                    }
+                    catch { failed++; }
+                }
+            }
+
+            return "OK exported=" + exported.ToString(CultureInfo.InvariantCulture) +
+                   ",skipped=" + skipped.ToString(CultureInfo.InvariantCulture) +
+                   ",failed=" + failed.ToString(CultureInfo.InvariantCulture);
         }
 
         static string CmdResearchPlanStep(string arg)
@@ -5638,11 +6137,16 @@ namespace ONIPreviewHelper
 
             string[] ids = csv.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
             int matched = 0;
+            List<string> missingIds = new List<string>();
             for (int i = 0; i < ids.Length; i++)
             {
                 string id = ids[i].Trim();
                 object tk;
-                if (!byId.TryGetValue(id, out tk) || tk == null) continue;
+                if (!byId.TryGetValue(id, out tk) || tk == null)
+                {
+                    if (!string.IsNullOrEmpty(id)) missingIds.Add(id);
+                    continue;
+                }
                 matched++;
                 object ti = mGetOrAdd.Invoke(research, new object[] { tk });
                 bool comp = false;
@@ -5652,11 +6156,51 @@ namespace ONIPreviewHelper
                     if (mComp != null) comp = (bool)mComp.Invoke(ti, null);
                 }
                 if (comp) continue;
-                mSetActive.Invoke(research, new object[] { tk, true });
-                return "OK SET:" + id;
+
+                try
+                {
+                    mSetActive.Invoke(research, new object[] { tk, true });
+                }
+                catch (Exception ex)
+                {
+                    Exception inner = ex;
+                    while (inner.InnerException != null) inner = inner.InnerException;
+                    return "ERR set-failed:" + id + ":" + inner.Message.Replace('\r', ' ').Replace('\n', ' ');
+                }
+
+                string skipTail = missingIds.Count > 0 ? ("|skipped:" + string.Join(",", missingIds.ToArray())) : "";
+                string warnTail = "";
+                try
+                {
+                    IList reqs = ReadMemberObj(tk, "requiredTech") as IList;
+                    if (reqs != null && reqs.Count > 0)
+                    {
+                        List<string> unmet = new List<string>();
+                        for (int r = 0; r < reqs.Count; r++)
+                        {
+                            object rk = reqs[r];
+                            if (rk == null) continue;
+                            string rid = ReadMemberStr(rk, "Id");
+                            object rti = mGetOrAdd.Invoke(research, new object[] { rk });
+                            bool rdone = false;
+                            if (rti != null)
+                            {
+                                MethodInfo mRc = rti.GetType().GetMethod("IsComplete", ALL, null, Type.EmptyTypes, null);
+                                if (mRc != null) rdone = (bool)mRc.Invoke(rti, null);
+                            }
+                            if (!rdone && !string.IsNullOrEmpty(rid)) unmet.Add(rid);
+                        }
+                        if (unmet.Count > 0) warnTail = "|prereq_pending:" + string.Join(",", unmet.ToArray());
+                    }
+                }
+                catch { }
+
+                return "OK SET:" + id + skipTail + warnTail;
             }
 
-            return matched > 0 ? "OK ALLDONE" : "OK NONE";
+            if (matched > 0)
+                return "OK ALLDONE" + (missingIds.Count > 0 ? ("|skipped:" + string.Join(",", missingIds.ToArray())) : "");
+            return "OK NONE" + (missingIds.Count > 0 ? (":" + string.Join(",", missingIds.ToArray())) : "");
         }
 
         static string CmdResearchCancel()
@@ -6862,6 +7406,109 @@ namespace ONIPreviewHelper
             }
             s_mPopSpawnFx.Invoke(inst, new object[] { sprite, text, null, offset, 2.0f, false, true });
             return "OK popfx";
+        }
+
+        static string CmdSaveInfo()
+        {
+            try { if (!InitInSaveReflection()) { } } catch { }
+            string savePath = "";
+            string baseName = "";
+            string colonyGuid = "";
+
+            try
+            {
+                if (s_mSaveGetPath != null)
+                {
+                    object target = null;
+                    if (!s_mSaveGetPath.IsStatic && s_pSaveLoaderInst != null)
+                        target = s_pSaveLoaderInst.GetValue(null, null);
+                    if (s_mSaveGetPath.IsStatic || target != null)
+                    {
+                        string sp = s_mSaveGetPath.Invoke(target, null) as string;
+                        if (!string.IsNullOrEmpty(sp)) savePath = sp.Trim();
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (s_fSaveGameInstance != null)
+                {
+                    object sg = s_fSaveGameInstance.GetValue(null);
+                    if (sg != null)
+                    {
+                        string bn = ReadMemberStr(sg, "BaseName");
+                        if (!string.IsNullOrEmpty(bn)) baseName = bn.Trim();
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (s_pSaveLoaderInst != null)
+                {
+                    object sl = s_pSaveLoaderInst.GetValue(null, null);
+                    if (sl != null)
+                    {
+                        object gi = ReadMemberObj(sl, "GameInfo");
+                        if (gi != null)
+                        {
+                            object gv = ReadMemberObj(gi, "colonyGuid");
+                            if (gv != null)
+                            {
+                                string gs = gv.ToString().Trim();
+                                if (!string.IsNullOrEmpty(gs) && gs != Guid.Empty.ToString())
+                                    colonyGuid = gs;
+                            }
+                            if (string.IsNullOrEmpty(baseName))
+                            {
+                                string gbn = ReadMemberStr(gi, "baseName");
+                                if (!string.IsNullOrEmpty(gbn)) baseName = gbn.Trim();
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(baseName) && !string.IsNullOrEmpty(savePath))
+            {
+                try { baseName = Path.GetFileNameWithoutExtension(savePath); } catch { }
+            }
+            if (string.IsNullOrEmpty(savePath) && string.IsNullOrEmpty(baseName) && string.IsNullOrEmpty(colonyGuid))
+                return "ERR not-in-save";
+
+            string key;
+            if (!string.IsNullOrEmpty(colonyGuid))
+            {
+                key = "guid_" + colonyGuid.Replace("-", "").ToLowerInvariant();
+            }
+            else if (!string.IsNullOrEmpty(savePath))
+            {
+                key = "path_" + ShortStableHash8(savePath.ToLowerInvariant());
+            }
+            else
+            {
+                key = "name_" + ShortStableHash8(baseName.ToLowerInvariant());
+            }
+
+            string b64Name = Convert.ToBase64String(Encoding.UTF8.GetBytes(baseName ?? ""));
+            string b64Path = Convert.ToBase64String(Encoding.UTF8.GetBytes(savePath ?? ""));
+            return "OK saveinfo|key:" + key + "|name:" + b64Name + "|path:" + b64Path + "|guid:" + (colonyGuid ?? "");
+        }
+
+        static string ShortStableHash8(string text)
+        {
+            uint h = 2166136261u;
+            byte[] data = Encoding.UTF8.GetBytes(text ?? "");
+            for (int i = 0; i < data.Length; i++)
+            {
+                h ^= data[i];
+                h *= 16777619u;
+            }
+            return h.ToString("x8", CultureInfo.InvariantCulture);
         }
 
         static string CmdSavePath()

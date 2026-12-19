@@ -129,6 +129,10 @@ $distExe = "$root\dist\ONI-Trainer.exe"
 $resBridge = "/resource:$root\ONIBridge.dll,ONIBridge.dll"
 $resHelper = "/resource:$root\ONIPreviewHelper.dll,ONIPreviewHelper.dll"
 $resWorker = "/resource:$root\ONIWorldGenWorker.exe,ONIWorldGenWorker.exe"
+$resTechIcons = "/resource:$root\src\Trainer\Assets\tech_icons_pack.bin,tech_icons_pack.bin"
+$resTechExp1 = "/resource:$root\src\Trainer\Assets\techgraph_exp1.tsv,techgraph_exp1.tsv"
+$resTechBase = "/resource:$root\src\Trainer\Assets\techgraph_base.tsv,techgraph_base.tsv"
+$resTechStrings = "/resource:$root\src\Trainer\Assets\tech_strings_bilingual.tsv,tech_strings_bilingual.tsv"
 
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
@@ -138,6 +142,10 @@ $ErrorActionPreference = 'Continue'
     $resBridge `
     $resHelper `
     $resWorker `
+    $resTechIcons `
+    $resTechExp1 `
+    $resTechBase `
+    $resTechStrings `
     /out:"$distExe" `
     /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     $srcs 2>&1 | ForEach-Object { "$_" }

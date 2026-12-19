@@ -795,7 +795,6 @@ namespace ONITrainer.Ui
             A("喷泉提示", "Geysers");
             A("禁手搬", "NoManual");
             A("高效补给", "Supply");
-            A("固定镜头", "CamPan");
             A("气体图", "GasMap");
             A("实时图", "LiveMap");
             A("自动化", "Logic");
