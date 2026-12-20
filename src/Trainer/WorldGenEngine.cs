@@ -1189,13 +1189,33 @@ namespace ONITrainer
             if (!string.IsNullOrEmpty(templateCoord))
             {
                 string trimmed = templateCoord.Trim();
-                // Accept either full ONI coordinate (<prefix>-<seed>-<other>-<story>-<mixing>)
-                // or bare 3-part suffix (<other>-<story>-<mixing>).
-                Match m = Regex.Match(trimmed, @"^.+?-\d+-(.+)$");
-                if (m.Success && m.Groups[1].Value.Length > 0)
-                    return pfx + "-" + sSeed + "-" + m.Groups[1].Value;
-                if (Regex.IsMatch(trimmed, @"^[A-Za-z0-9]+-[A-Za-z0-9]+-[A-Za-z0-9]+$"))
-                    return pfx + "-" + sSeed + "-" + trimmed;
+                string[] parts = trimmed.Split(new char[] { '-' }, StringSplitOptions.None);
+                bool allParts = parts.Length > 0;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    parts[i] = parts[i].Trim();
+                    if (parts[i].Length == 0) allParts = false;
+                }
+                if (allParts)
+                {
+                    // Bare 3-part suffix (<other>-<story>-<mixing>), e.g. "0-0-0" or "0-0-5".
+                    // Test this first: a numeric middle segment ("0-0-0") must never be taken
+                    // for a seed, otherwise the other/mixing segments are silently dropped.
+                    if (parts.Length == 3)
+                        return pfx + "-" + sSeed + "-" + parts[0] + "-" + parts[1] + "-" + parts[2];
+
+                    // Full ONI coordinate (<prefix>-<seed>-<other>-<story>-<mixing>): require
+                    // at least one prefix part, a numeric seed and the trailing 3 suffix parts.
+                    if (parts.Length >= 5)
+                    {
+                        int seedIdx = parts.Length - 4;
+                        int parsedSeed;
+                        if (int.TryParse(parts[seedIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedSeed))
+                        {
+                            return pfx + "-" + sSeed + "-" + parts[seedIdx + 1] + "-" + parts[seedIdx + 2] + "-" + parts[seedIdx + 3];
+                        }
+                    }
+                }
             }
             return pfx + "-" + sSeed + "-0-0-0";
         }

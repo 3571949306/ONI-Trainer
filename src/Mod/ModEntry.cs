@@ -24,7 +24,7 @@ namespace ONITrainerMod
             s_harmony = harmony;
             ModPath = this.path ?? "";
             IsMoonoRuntime = DetectMoonoRuntime();
-            Debug.Log("[ONITrainerMod] Loaded v2.6.0 path=" + ModPath);
+            Debug.Log("[ONITrainerMod] Loaded v2.6.1 path=" + ModPath);
 
             bool locReady = false;
             try { locReady = (Localization.GetLocale() != null); }

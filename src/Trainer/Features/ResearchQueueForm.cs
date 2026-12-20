@@ -187,6 +187,7 @@ namespace ONITrainer.Features
         bool _syncingIcons;
         bool _hintDismissed;
         float _dpiScale = 1f;
+        volatile bool _uiClosing;
 
         public ResearchQueueForm(Bridge bridge, bool inSave, ResearchQueueService service, Action<string> log)
         {
@@ -680,7 +681,21 @@ namespace ONITrainer.Features
             _isSaveMode = saveMode;
             _selectedPillId = "";
             if (_currentSave != null && _currentSave.IsValid)
-                ResearchPlanStore.SetSavePreferredMode(_currentSave, saveMode, saveMode ? null : (_curPlan != null && !_curPlan.IsSaveMode ? _curPlan.Name : ResearchPlanStore.DefaultPlanName));
+            {
+                if (saveMode)
+                {
+                    // 进入存档模式：只切 Mode=save，保留该存档此前绑定的预案，供切回预案模式时恢复
+                    ResearchPlanStore.SetSavePreferredMode(_currentSave, true, null);
+                }
+                else
+                {
+                    // 切回预案模式：沿用该存档的有效预案绑定（没有绑定则显式落到默认预案），
+                    // 不能一律用 DefaultPlanName 覆盖已有绑定，否则界面选中的预案与后台实际执行的预案不一致
+                    ResearchPlan eff = ResearchPlanStore.GetEffectivePlanForSave(_currentSave);
+                    string keepPreset = (eff != null && !eff.IsSaveMode) ? eff.Name : null;
+                    ResearchPlanStore.SetSavePreferredMode(_currentSave, false, keepPreset);
+                }
+            }
             else
                 ResearchPlanStore.SetActiveMode(saveMode ? "save" : "preset");
 
@@ -709,12 +724,12 @@ namespace ONITrainer.Features
                 try { ok = _service.SyncNativeIcons(_bridge, _inSave, out exported, out err); }
                 catch (Exception ex) { err = ex.Message; }
                 _syncingIcons = false;
-                if (IsDisposed || !IsHandleCreated) return;
+                if (_uiClosing || IsDisposed || !IsHandleCreated) return;
                 try
                 {
                     BeginInvoke((Action)(() =>
                     {
-                        if (IsDisposed) return;
+                        if (_uiClosing || IsDisposed) return;
                         _iconCache.Reload();
                         _canvas.Invalidate();
                         UpdateOfflineHintBanner();
@@ -779,13 +794,21 @@ namespace ONITrainer.Features
                     List<ResearchPlan> presets = ResearchPlanStore.GetPresets();
                     string activeName = ResearchPlanStore.ActivePlanName;
                     string defName = ResearchPlanStore.DefaultPlanName;
+                    // 选中项必须与后台实际执行的预案一致：有当前存档时以后台同一个 GetEffectivePlanForSave 结果为准
+                    string targetName = activeName;
+                    if (_currentSave != null && _currentSave.IsValid)
+                    {
+                        ResearchPlan eff = ResearchPlanStore.GetEffectivePlanForSave(_currentSave);
+                        if (eff != null && !eff.IsSaveMode && !string.IsNullOrEmpty(eff.Name))
+                            targetName = eff.Name;
+                    }
                     int selIdx = 0;
                     for (int i = 0; i < presets.Count; i++)
                     {
                         bool isDef = string.Equals(presets[i].Name, defName, StringComparison.OrdinalIgnoreCase);
                         _comboPlans.Add(presets[i]);
                         _cboPlan.Items.Add((isDef ? "★ " : "") + presets[i].Name);
-                        if (string.Equals(presets[i].Name, activeName, StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(presets[i].Name, targetName, StringComparison.OrdinalIgnoreCase))
                             selIdx = i;
                     }
                     if (_comboPlans.Count > 0)
@@ -936,7 +959,12 @@ namespace ONITrainer.Features
             if (string.IsNullOrEmpty(name)) return;
             string err;
             if (ResearchPlanStore.SaveAsPreset(name.Trim(), _curPlan.DlcScope, _curPlan.TechIds, out err))
+            {
+                // 与当前选择/后台执行保持一致：更新此存档绑定的预案（不改变当前存档/预案模式）
+                if (_currentSave != null && _currentSave.IsValid)
+                    ResearchPlanStore.SetSavePreferredMode(_currentSave, _isSaveMode, name.Trim());
                 SetStatus(TrainerL10n.F("已另存为预案：{0}", "Saved as preset: {0}", name.Trim()), false);
+            }
             else
                 ShowBanner(TrainerL10n.T("错误：", "Error: ") + (err ?? ""), 2);
         }
@@ -1132,25 +1160,30 @@ namespace ONITrainer.Features
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add(TrainerL10n.T("立即在后台研发此项", "Start Researching Now"), null, delegate
                 {
+                    string capturedTechId = techId;
+                    if (_uiClosing) return;
                     ThreadPool.QueueUserWorkItem(delegate
                     {
+                        if (_uiClosing) return;
                         string st, err;
-                        if (_service.ApplyPlanStep(_bridge, new ResearchPlan { Name = techId, TechIds = { techId } }, true, out st, out err))
+                        bool ok = _service.ApplyPlanStep(_bridge, new ResearchPlan { Name = capturedTechId, TechIds = { capturedTechId } }, true, out st, out err);
+                        if (_uiClosing) return;
+                        if (ok)
                         {
-                            BeginInvoke((Action)(() =>
+                            if (_log != null) _log("[研究计划] 立即研究：" + TechBilingualCatalog.TechName(capturedTechId, capturedTechId));
+                            PostUiSafe(delegate
                             {
-                                SetStatus(TrainerL10n.T("已设为后台研究：", "Now researching: ") + TechBilingualCatalog.TechName(techId, techId), false);
+                                SetStatus(TrainerL10n.T("已设为后台研究：", "Now researching: ") + TechBilingualCatalog.TechName(capturedTechId, capturedTechId), false);
                                 UpdateContextBanner();
-                            }));
-                            if (_log != null) _log("[研究计划] 立即研究：" + TechBilingualCatalog.TechName(techId, techId));
+                            });
                         }
                         else
                         {
-                            BeginInvoke((Action)(() =>
+                            PostUiSafe(delegate
                             {
                                 ShowBanner(TrainerL10n.T("错误：", "Error: ") + (err ?? "失败"), 2);
                                 SetStatus(err ?? "失败", true);
-                            }));
+                            });
                         }
                     });
                 });
@@ -1170,7 +1203,8 @@ namespace ONITrainer.Features
                 }
             }
             int before = _curPlan.TechIds.Count;
-            ResearchPlanStore.AddTechWithPrereqs(_graph, _curPlan.TechIds, techId);
+            // 仅存档模式（且实时图）跳过已完成前置；预案模式必须带上完整前置，避免共享预案在其他存档缺前置
+            ResearchPlanStore.AddTechWithPrereqs(_graph, _curPlan.TechIds, techId, _isSaveMode && _graph != null && _graph.IsLive);
             _selectedPillId = techId;
             SavePlanAndSync();
             int added = _curPlan.TechIds.Count - before;
@@ -1221,15 +1255,46 @@ namespace ONITrainer.Features
 
         void CreateNewPlan()
         {
-            string name = PromptText(TrainerL10n.T("新建预案方案", "New Preset Plan"),
-                TrainerL10n.T("预案名称：", "Preset Name:"),
-                TrainerL10n.T("我的研发预案", "My Research Preset"));
-            if (string.IsNullOrEmpty(name)) return;
-            ResearchPlan p = new ResearchPlan { Name = name.Trim(), DlcScope = _viewMode, Mode = "preset" };
+            string title = TrainerL10n.T("新建预案方案", "New Preset Plan");
+            string label = TrainerL10n.T("预案名称：", "Preset Name:");
+            string initial = TrainerL10n.T("我的研发预案", "My Research Preset");
+            string name = null;
+            while (true)
+            {
+                string input = PromptText(title, label, initial);
+                if (string.IsNullOrEmpty(input)) return;
+                name = input.Trim();
+                if (name.Length == 0) return;
+                // 不区分大小写查重：SavePlan 对同名预案是 upsert（会清空旧路线），新建入口禁止静默覆盖
+                if (FindPresetByName(name) == null) break;
+                string dupMsg = TrainerL10n.F(
+                    "已存在同名预案「{0}」。为避免覆盖原有路线，请换一个名称。",
+                    "A preset named '{0}' already exists. Choose a different name so the existing route is not overwritten.",
+                    name);
+                ShowBanner(TrainerL10n.T("错误：", "Error: ") + dupMsg, 2);
+                SetStatus(dupMsg, true);
+                MessageBox.Show(this, dupMsg, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                initial = name;
+            }
+            ResearchPlan p = new ResearchPlan { Name = name, DlcScope = _viewMode, Mode = "preset" };
             ResearchPlanStore.SavePlan(p);
+            if (_currentSave != null && _currentSave.IsValid)
+                ResearchPlanStore.SetSavePreferredMode(_currentSave, false, p.Name);
             ReloadPlanCombo();
             SyncCanvasState();
             UpdateContextBanner();
+        }
+
+        static ResearchPlan FindPresetByName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            List<ResearchPlan> presets = ResearchPlanStore.GetPresets();
+            for (int i = 0; i < presets.Count; i++)
+            {
+                if (!presets[i].IsSaveMode && string.Equals(presets[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                    return presets[i];
+            }
+            return null;
         }
 
         void RenameCurrentPlan()
@@ -1320,28 +1385,47 @@ namespace ONITrainer.Features
 
             ResearchPlan snap = _curPlan.Clone();
             ResearchPlanStore.EnforceTopologicalOrder(_graph, snap.TechIds);
+            if (_uiClosing) return;
             ThreadPool.QueueUserWorkItem(delegate
             {
+                if (_uiClosing) return;
                 string st, err;
-                if (_service.ApplyPlanStep(_bridge, snap, true, out st, out err))
+                bool ok = _service.ApplyPlanStep(_bridge, snap, true, out st, out err);
+                if (_uiClosing) return;
+                if (ok)
                 {
                     if (_log != null) _log("[研究计划] 已启动后台研发「" + snap.Name + "」：" + st);
-                    BeginInvoke((Action)(() =>
+                    PostUiSafe(delegate
                     {
                         SetStatus(_service.LastStatusText, !string.IsNullOrEmpty(_service.LastError));
                         UpdateContextBanner();
                         RefreshGraph(false);
-                    }));
+                    });
                 }
                 else
                 {
-                    BeginInvoke((Action)(() =>
+                    PostUiSafe(delegate
                     {
                         ShowBanner(TrainerL10n.T("错误：", "Error: ") + (err ?? "应用失败"), 2);
                         SetStatus(err ?? "应用失败", true);
-                    }));
+                    });
                 }
             });
+        }
+
+        // 后台线程回调统一出口：窗口已关闭/已释放时静默丢弃，BeginInvoke 异常不再逃逸到线程池
+        void PostUiSafe(Action act)
+        {
+            if (act == null || _uiClosing || IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (_uiClosing || IsDisposed) return;
+                    act();
+                });
+            }
+            catch { }
         }
 
         void SetStatus(string text, bool isErr)
@@ -1390,8 +1474,15 @@ namespace ONITrainer.Features
             }
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            _uiClosing = true;
+            base.OnFormClosing(e);
+        }
+
         protected override void Dispose(bool disposing)
         {
+            _uiClosing = true;
             if (disposing)
             {
                 try { if (_service != null) _service.DiagnosticsChanged -= OnServiceDiagnosticsChanged; } catch { }

@@ -168,6 +168,7 @@ namespace ONITrainer.Features
                 {
                     try { ResearchPlanStore.Changed -= OnResearchPlanChanged; } catch { }
                     try { _researchService.DiagnosticsChanged -= OnResearchPlanChanged; } catch { }
+                    try { FeatureRuntime.SaveChanged -= OnSaveChanged; } catch { } // FC-14：静态事件退订，避免根引用残留
                     try { DupeProfileStore.Changed -= OnDupeProfileStoreChanged; } catch { }
                     try { LogisticsStore.Changed -= OnLogisticsStoreChanged; } catch { }
                     try { StopGeyserTooltip(false); } catch { }

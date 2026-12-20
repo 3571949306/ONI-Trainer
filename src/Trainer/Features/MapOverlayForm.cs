@@ -409,15 +409,31 @@ namespace ONITrainer.Features
             _suppressUi = true;
             try
             {
-                if (snap.Worlds.Count != _knownWorlds.Count)
+                // FO-08：按世界 Id 列表（不只按数量）判断是否重建；选中世界不存在时同步回退 _selectedWorldId=-1
+                bool worldsChanged = snap.Worlds.Count != _knownWorlds.Count;
+                if (!worldsChanged)
+                {
+                    for (int i = 0; i < snap.Worlds.Count; i++)
+                    {
+                        if (snap.Worlds[i].Id != _knownWorlds[i].Id) { worldsChanged = true; break; }
+                    }
+                }
+                if (worldsChanged)
                 {
                     _knownWorlds.Clear();
                     _knownWorlds.AddRange(snap.Worlds);
                     _cboWorld.Items.Clear();
                     _cboWorld.Items.Add("当前活动星球");
                     for (int i = 0; i < _knownWorlds.Count; i++) _cboWorld.Items.Add(_knownWorlds[i].ToString());
-                    _cboWorld.SelectedIndex = _selectedWorldId < 0 ? 0 : Math.Max(0, _knownWorlds.FindIndex(w => w.Id == _selectedWorldId) + 1);
                 }
+                int worldSel = 0;
+                if (_selectedWorldId >= 0)
+                {
+                    int wi = _knownWorlds.FindIndex(w => w.Id == _selectedWorldId);
+                    if (wi >= 0) worldSel = wi + 1;
+                    else _selectedWorldId = -1; // 旧世界已不存在：与下拉显示的“当前活动星球”保持一致，轮询不再查旧 Id
+                }
+                if (worldsChanged || _cboWorld.SelectedIndex != worldSel) _cboWorld.SelectedIndex = worldSel;
             }
             finally
             {

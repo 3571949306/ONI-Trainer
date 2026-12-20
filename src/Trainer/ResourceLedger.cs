@@ -96,14 +96,19 @@ namespace ONITrainer
         public float WaterPerDupeKgPerSec;
         public int ConservativeDupes;
         public int ExtremeDupes;
+        // SB-03：人口估算用净水 = 等效纯水（毛值）− 油井注水（每口 1.0 kg/s）；极限值另加发电机副产水。
+        public float GrossEquivalentWaterKgPerSec;
+        public float OilWellWaterKgPerSec;
+        public float NetWaterKgPerSec;
 
         public string FormulaText
         {
             get
             {
                 return string.Format(CultureInfo.InvariantCulture,
-                    "电解器 1000 g/s 水 → 888 g/s 氧气；每人 {0:0.#} g/s 氧需水 {1:0.##} g/s。保守值预留 {2:0}% 工业/农业冗余。",
-                    OxygenGps, WaterPerDupeKgPerSec * 1000f, ReserveRatio * 100f);
+                    "电解器 1000 g/s 水 → 888 g/s 氧气；每人 {0:0.#} g/s 氧需水 {1:0.##} g/s。净水 {3:0.##} kg/s = 等效毛值 {4:0.##} − 油井注水 {5:0.##}；保守值预留 {2:0}% 工业/农业冗余。",
+                    OxygenGps, WaterPerDupeKgPerSec * 1000f, ReserveRatio * 100f,
+                    NetWaterKgPerSec, GrossEquivalentWaterKgPerSec, OilWellWaterKgPerSec);
             }
         }
     }
@@ -128,6 +133,10 @@ namespace ONITrainer
         public float PowerWatts;
         public float GeneratorByproductWaterKgPerSec;
         public int SourceCount;
+        // SB-03：油井注水扣减（每口 OilWell 稳态注水 1.0 kg/s）与净水。EquivalentWaterKgPerSec 保持毛值语义。
+        public int OilWellCount;
+        public float OilWellWaterKgPerSec;
+        public float NetEquivalentWaterKgPerSec;
 
         public static ResourceLedgerReport Build(ClusterDef cluster, int seed, string coordinate, Dictionary<int, MapPreviewData> maps)
         {
@@ -261,12 +270,21 @@ namespace ONITrainer
                         if (row.Kind == ResourceSourceKind.MetalVolcano) report.MetalVolcanoCount += row.Count;
                         report.PowerWatts += row.PowerWatts;
                         report.GeneratorByproductWaterKgPerSec += row.ByproductWaterKgPerSec;
+                        if (row.Kind == ResourceSourceKind.Oil && string.Equals(row.PrefabId, "OilWell", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // 稳态油井每口消耗 1.0 kg/s 清水：单独列为注水扣减项，净水 = 等效纯水（毛值）− 注水。
+                            report.OilWellCount += row.Count;
+                            report.OilWellWaterKgPerSec += row.Count * 1.0f;
+                        }
                         report.SourceCount += row.Count;
                         report.Rows.Add(row);
                     }
                 }
                 report.Worlds.Add(world);
             }
+
+            report.NetEquivalentWaterKgPerSec = report.EquivalentWaterKgPerSec - report.OilWellWaterKgPerSec;
+            if (report.NetEquivalentWaterKgPerSec < 0f) report.NetEquivalentWaterKgPerSec = 0f;
 
             report.Worlds.Sort((a, b) => a.WorldIndex.CompareTo(b.WorldIndex));
             report.Rows.Sort((a, b) =>
@@ -286,14 +304,21 @@ namespace ONITrainer
             float oxygen = Math.Max(1f, profile.OxygenGps);
             float reserve = Math.Max(0f, Math.Min(0.9f, reserveRatio));
             float waterPerDupe = (oxygen / 1000f) / 0.888f;
+            float oilWellWater = Math.Max(0f, OilWellWaterKgPerSec);
+            float netWater = EquivalentWaterKgPerSec - oilWellWater;
+            if (netWater < 0f) netWater = 0f;
             ResourcePopulationEstimate estimate = new ResourcePopulationEstimate
             {
                 OxygenGps = oxygen,
                 ReserveRatio = reserve,
-                WaterPerDupeKgPerSec = waterPerDupe
+                WaterPerDupeKgPerSec = waterPerDupe,
+                GrossEquivalentWaterKgPerSec = EquivalentWaterKgPerSec,
+                OilWellWaterKgPerSec = oilWellWater,
+                NetWaterKgPerSec = netWater
             };
-            estimate.ConservativeDupes = Math.Max(0, (int)Math.Floor(EquivalentWaterKgPerSec * (1f - reserve) / waterPerDupe));
-            estimate.ExtremeDupes = Math.Max(0, (int)Math.Floor((EquivalentWaterKgPerSec + GeneratorByproductWaterKgPerSec) / waterPerDupe));
+            // SB-03：人口承载力只按净水（等效毛水扣油井注水后）计算；极限口径另加发电机副产水。
+            estimate.ConservativeDupes = Math.Max(0, (int)Math.Floor(netWater * (1f - reserve) / waterPerDupe));
+            estimate.ExtremeDupes = Math.Max(0, (int)Math.Floor((netWater + GeneratorByproductWaterKgPerSec) / waterPerDupe));
             return estimate;
         }
 

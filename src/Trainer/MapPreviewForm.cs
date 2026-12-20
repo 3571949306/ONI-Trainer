@@ -499,6 +499,10 @@ namespace ONITrainer
                     Coordinate = _coordinate,
                     ClusterPath = _cluster != null ? _cluster.FilePath : "",
                     ClusterName = _cluster != null ? _cluster.DisplayName : "",
+                    StoryCode = _storyArg != null && _storyArg.StartsWith("CODE:", StringComparison.OrdinalIgnoreCase) ? _storyArg.Substring(5) : "",
+                    MixingCode = _mixingCode ?? "",
+                    DlcFlags = _activeDlcCsv ?? "",
+                    StoryIdsCsv = _storyIdsCsv ?? "",
                     TraitSummary = _curData != null ? _curData.TraitsSummary : ""
                 };
             }

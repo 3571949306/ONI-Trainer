@@ -34,7 +34,8 @@ namespace ONITrainerMod
         readonly List<ModSnapshotInfo> _snapshots = new List<ModSnapshotInfo>();
         bool _snapLoaded;
         int _selSnapIdx;
-        string _snapNoteInput = "关键节点";
+        string _snapNoteInput = "";
+        bool _snapNoteInited;
         float _restoreConfirmUntil;
         Vector2 _tabToolsScroll, _snapScroll;
 
@@ -70,9 +71,11 @@ namespace ONITrainerMod
         int _seedSubTab; // 0=preview+ledger, 1=finder+favorites, 2=starmap
 
         bool _seedSearchActive;
+        bool _seedSearchPaused;
+        float _nextSeedSearchAt;
         int _seedSearchCur;
         int _seedSearchChecked;
-        int _seedSearchPerFrame = 2;
+        int _seedSearchPerFrame = 1;
         bool _seedRequireNoTraits;
         string _seedPoiKeyword = "";
         int _seedMinGrade; // 0=any, 1=S, 2=A+
@@ -81,6 +84,7 @@ namespace ONITrainerMod
         string _seedSearchStatus = "";
 
         Vector2 _settingsScroll;
+        bool _uiScaleDirty;
 
         static readonly KeyCode[] s_bindableKeys = new KeyCode[]
         {
@@ -126,6 +130,11 @@ namespace ONITrainerMod
 
             GUILayout.Space(6f);
             GUILayout.BeginHorizontal();
+            if (!_snapNoteInited || _snapNoteInput == "关键节点" || _snapNoteInput == "Key Milestone")
+            {
+                _snapNoteInput = ModL10n.T("关键节点", "Key Milestone");
+                _snapNoteInited = true;
+            }
             _snapNoteInput = ModUiTheme.LabeledInput(ModL10n.T("备注", "Label"), _snapNoteInput, 36f, 128f);
             if (GUILayout.Button(ModL10n.T("创建快照", "Create Snapshot"), ModUiTheme.AccButtonStyle, GUILayout.Width(108f)))
             {
@@ -190,7 +199,7 @@ namespace ONITrainerMod
                 bool isSel = (_selSnapIdx == i);
                 string lbl = string.Format(CultureInfo.InvariantCulture, "{0}{1}  ·  {2:yyyy-MM-dd HH:mm:ss}  ·  {3:0.##} MB  ·  {4}",
                     isSel ? "● " : "",
-                    string.IsNullOrEmpty(s.Note) ? ModL10n.T("手动快照", "Snapshot") : s.Note,
+                    string.IsNullOrEmpty(s.Note) ? ModL10n.T("手动快照", "Snapshot") : ModL10n.SnapshotNoteDisplayName(s.Note),
                     s.CreatedAt,
                     s.SizeBytes / (1024.0 * 1024.0),
                     s.FileName);
@@ -805,6 +814,7 @@ namespace ONITrainerMod
             _seedBanTraits = ModUiTheme.LabeledInput(ModL10n.T("排除词", "Ban"), _seedBanTraits, 46f, 140f);
             if (!_seedSearchActive)
             {
+                GUI.enabled = !_inSave;
                 if (GUILayout.Button(ModL10n.T("开始筛选", "Start Search"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
                     StartSeedSearchFrom(_seedInput);
                 if (GUILayout.Button(ModL10n.T("找下一个", "Find Next"), ModUiTheme.ButtonStyle, GUILayout.Width(82f)))
@@ -812,11 +822,26 @@ namespace ONITrainerMod
                     int cur = 10000; int.TryParse(_seedInput, out cur);
                     StartSeedSearchFrom((cur + 1).ToString(CultureInfo.InvariantCulture));
                 }
+                GUI.enabled = true;
             }
             else
             {
-                if (GUILayout.Button(ModL10n.T("停止筛选", "Stop"), ModUiTheme.DangerButtonStyle, GUILayout.Width(96f)))
+                if (GUILayout.Button(_seedSearchPaused ? ModL10n.T("继续筛选", "Resume") : ModL10n.T("暂停", "Pause"),
+                    ModUiTheme.ButtonStyle, GUILayout.Width(78f)))
+                {
+                    _seedSearchPaused = !_seedSearchPaused;
+                    _nextSeedSearchAt = 0f;
+                    if (_seedSearchPaused)
+                        _seedSearchStatus = ModL10n.F("已暂停：已查 {0} 个（当前种子 {1}）", "Paused: {0} checked (seed {1})", _seedSearchChecked, _seedSearchCur);
+                    else
+                        _seedSearchStatus = ModL10n.F("继续筛选中：第 {0} 个（当前种子 {1}）", "Searching: {0} checked (seed {1})", _seedSearchChecked, _seedSearchCur);
+                }
+                if (GUILayout.Button(ModL10n.T("停止筛选", "Stop"), ModUiTheme.DangerButtonStyle, GUILayout.Width(84f)))
+                {
                     _seedSearchActive = false;
+                    _seedSearchPaused = false;
+                    _seedSearchStatus = ModL10n.F("已停止：已查 {0} 个（下一个种子 {1}）", "Stopped: {0} checked (next seed {1})", _seedSearchChecked, _seedSearchCur);
+                }
             }
             if (GUILayout.Button(ModL10n.T("清空条件", "Clear"), ModUiTheme.ChipOffStyle, GUILayout.Width(68f)))
             {
@@ -826,6 +851,9 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
             if (!string.IsNullOrEmpty(_seedSearchStatus))
                 GUILayout.Label(_seedSearchStatus, ModUiTheme.BoldLabelStyle);
+            if (_inSave && !_seedSearchActive)
+                GUILayout.Label(ModL10n.T("种子筛选需在主菜单进行：存档内世界生成已禁用，请回主菜单再筛选。",
+                    "Seed search runs on the main menu only: world generation is disabled inside a loaded colony."), ModUiTheme.SubLabelStyle);
             ModUiTheme.EndCard();
 
             ModUiTheme.BeginCard(ModL10n.F("收藏种子 ({0} 条)", "Favorite Seeds ({0})", ModStorage.FavoriteSeeds.Count));
@@ -883,6 +911,8 @@ namespace ONITrainerMod
             _seedSearchCur = startSeed;
             _seedSearchChecked = 0;
             _seedSearchActive = true;
+            _seedSearchPaused = false;
+            _nextSeedSearchAt = 0f;
             _seedSearchStatus = ModL10n.T("正在查找符合条件的种子...", "Searching matching seeds...");
         }
 
@@ -932,6 +962,16 @@ namespace ONITrainerMod
 
         void StepSeedSearchFrame()
         {
+            if (_inSave)
+            {
+                _seedSearchActive = false;
+                _seedSearchPaused = false;
+                _seedSearchStatus = ModL10n.T("存档内无法进行种子筛选：请回到主菜单后再试。",
+                    "Seed search is unavailable inside a save — return to the main menu and try again.");
+                return;
+            }
+            if (_seedSearchPaused) return;
+            if (Time.unscaledTime < _nextSeedSearchAt) return;
             ModClusterChoice curCluster = _clusters[_selClusterIdx < _clusters.Count ? _selClusterIdx : 0];
             string outPath = Path.Combine(ModStorage.CacheDir, "search_tmp.onip");
             int worldIdx = 0;
@@ -944,7 +984,10 @@ namespace ONITrainerMod
                     curCluster.FilePath, _seedSearchCur, Math.Max(0, worldIdx), BuildActiveDlcCsv(), story, outPath, _mixingCodeInput.Trim());
                 string p, e;
                 _seedSearchChecked++;
-                if (ExecOk(cmd, out p, out e) && File.Exists(outPath))
+                bool ok = ExecOk(cmd, out p, out e);
+                // Yield between PREVIEW calls so the window can repaint and Pause/Stop clicks land.
+                _nextSeedSearchAt = Time.unscaledTime + 0.12f;
+                if (ok && File.Exists(outPath))
                 {
                     ModMapPreviewData d = ModMapPreviewData.Read(outPath);
                     if (d != null && MatchesSeedFilter(d))
@@ -962,7 +1005,7 @@ namespace ONITrainerMod
                 if (_seedSearchChecked >= 300)
                 {
                     _seedSearchActive = false;
-                    _seedSearchStatus = ModL10n.F("已达单轮 300 个上限自动暂停（当前种子 {0}）", "Paused at 300 seeds per batch (at {0})", _seedSearchCur);
+                    _seedSearchStatus = ModL10n.F("已达单轮 300 个上限，筛选已停止（当前种子 {0}）", "Stopped at 300 seeds per batch (at {0})", _seedSearchCur);
                     return;
                 }
             }
@@ -1033,12 +1076,26 @@ namespace ONITrainerMod
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.F("界面缩放 ({0})", "UI Scale ({0})",
-                ModStorage.UiScale <= 0.1f ? ModL10n.T("自动", "Auto") : ModStorage.UiScale.ToString("0.00", CultureInfo.InvariantCulture) + "×"),
-                ModUiTheme.SubLabelStyle, GUILayout.Width(116f));
-            float ns = ModUiTheme.DrawFlatSlider(ModStorage.UiScale <= 0.1f ? 1f : ModStorage.UiScale, 0.8f, 1.6f, 140f);
-            if (ModStorage.UiScale > 0.1f && Math.Abs(ns - ModStorage.UiScale) > 0.02f) ModStorage.UiScale = ns;
-            if (GUILayout.Button(ModL10n.T("自动", "Auto"), ModUiTheme.ChipOffStyle, GUILayout.Width(48f))) { ModStorage.UiScale = 0f; ModStorage.Save(); }
+            bool uiAuto = ModStorage.UiScale <= 0.1f;
+            float curUiScale = uiAuto ? ModUiTheme.GetEffectiveScale() : ModStorage.UiScale;
+            string uiScaleTxt = uiAuto
+                ? ModL10n.F("自动 {0:0.00}×", "Auto {0:0.00}×", curUiScale)
+                : ModStorage.UiScale.ToString("0.00", CultureInfo.InvariantCulture) + "×";
+            GUILayout.Label(ModL10n.F("界面缩放 ({0})", "UI Scale ({0})", uiScaleTxt),
+                ModUiTheme.SubLabelStyle, GUILayout.Width(144f));
+            float ns = ModUiTheme.DrawFlatSlider(curUiScale, 0.8f, 1.6f, 140f);
+            if (Math.Abs(ns - curUiScale) > 0.002f)
+            {
+                // 自动模式下 thumb 显示的是当前生效比例；拖动即切换为手动缩放。
+                ModStorage.UiScale = Math.Max(0.8f, Math.Min(1.6f, ns));
+                _uiScaleDirty = true;
+            }
+            if (_uiScaleDirty && Event.current != null && Event.current.type == EventType.MouseUp)
+            {
+                _uiScaleDirty = false;
+                ModStorage.Save();
+            }
+            if (GUILayout.Button(ModL10n.T("自动", "Auto"), ModUiTheme.ChipOffStyle, GUILayout.Width(48f))) { ModStorage.UiScale = 0f; _uiScaleDirty = false; ModStorage.Save(); }
             if (GUILayout.Button("100%", ModUiTheme.ChipOffStyle, GUILayout.Width(48f))) { ModStorage.UiScale = 1.0f; ModStorage.Save(); }
             if (GUILayout.Button("125%", ModUiTheme.ChipOffStyle, GUILayout.Width(48f))) { ModStorage.UiScale = 1.25f; ModStorage.Save(); }
             if (GUILayout.Button("150%", ModUiTheme.ChipOffStyle, GUILayout.Width(48f))) { ModStorage.UiScale = 1.50f; ModStorage.Save(); }

@@ -41,6 +41,7 @@ namespace ONITrainer
         {
             public WorldPlacementDef Placement;
             public MapPreviewData Data;
+            public List<MapPoiItem> VisiblePois;
             public int MapDrawWidth;
             public int MapDrawHeight;
             public int Height;
@@ -83,7 +84,15 @@ namespace ONITrainer
                     sec.MapDrawWidth = Math.Max(1, (int)Math.Round(md.Width * scale));
                     sec.MapDrawHeight = Math.Max(1, (int)Math.Round(md.Height * scale));
                 }
-                int poiLines = md != null ? Math.Min(md.Pois.Count, 40) : 0;
+                List<MapPoiItem> visiblePois = new List<MapPoiItem>();
+                if (md != null)
+                {
+                    for (int p = 0; p < md.Pois.Count; p++)
+                        if (allowedCategories == null || allowedCategories.Contains(md.Pois[p].Category))
+                            visiblePois.Add(md.Pois[p]);
+                }
+                sec.VisiblePois = visiblePois;
+                int poiLines = Math.Min(visiblePois.Count, 40);
                 sec.Height = 66 + (md != null && !md.IsPoiOnly ? sec.MapDrawHeight + 26 : 150) + 34 + poiLines * 25 + 22;
                 sections.Add(sec);
             }
@@ -147,15 +156,15 @@ namespace ONITrainer
                     g.DrawRectangle(penBorder, OuterPad, y, ContentWidth - 1, ledgerHeight - 1);
                     g.DrawString("全星群资源总账与理论人口", fSection, brAcc, new RectangleF(OuterPad + 16, y + 12, ContentWidth - 32, 26), sf);
                     g.DrawString(string.Format(CultureInfo.InvariantCulture,
-                        "扫描 {0}/{1} 颗  |  等效纯水 {2:0.##} kg/s  |  发电潜能 {3:0.#} kW  |  可再生金属 {4:0.#} g/s（{5} 处）",
-                        ledger.ScannedWorlds, ledger.TotalWorlds, ledger.EquivalentWaterKgPerSec, ledger.PowerWatts / 1000f,
-                        ledger.MetalGramsPerSec, ledger.MetalVolcanoCount),
+                        "扫描 {0}/{1} 颗  |  净水 {2:0.##} kg/s（毛值 {3:0.##}，油井注水 −{4:0.##}）  |  发电潜能 {5:0.#} kW  |  可再生金属 {6:0.#} g/s（{7} 处）",
+                        ledger.ScannedWorlds, ledger.TotalWorlds, ledger.NetEquivalentWaterKgPerSec, ledger.EquivalentWaterKgPerSec,
+                        ledger.OilWellWaterKgPerSec, ledger.PowerWatts / 1000f, ledger.MetalGramsPerSec, ledger.MetalVolcanoCount),
                         fBody, brTxt, new RectangleF(OuterPad + 16, y + 50, ContentWidth - 32, 24), sf);
                     g.DrawString(string.Format(CultureInfo.InvariantCulture,
-                        "理论人口：保守 {0} 人  ·  极限 {1} 人（标准耗氧 100 g/s，保守预留 15%）",
+                        "理论人口：保守 {0} 人  ·  极限 {1} 人（按净水计；标准耗氧 100 g/s，保守预留 15%，极限另计副产水）",
                         population.ConservativeDupes, population.ExtremeDupes),
                         fBody, brAcc, new RectangleF(OuterPad + 16, y + 82, ContentWidth - 32, 24), sf);
-                    g.DrawString("未计散热、食物、太空环境与管道瓶颈；蒸汽需凝结，盐水/浓盐水按脱盐折算；储油石按注水炼油估算。",
+                    g.DrawString("未计散热、食物、太空环境与管道瓶颈；蒸汽需凝结，盐水/浓盐水按脱盐折算；储油石按注水 1.0 kg/s 炼油估算，注水已从净水/人口扣除；POI 清单按当前分类筛选。",
                         fSmall, brSub, new RectangleF(OuterPad + 16, y + 116, ContentWidth - 32, 22), sf);
                     y += ledgerHeight + 26;
 
@@ -201,17 +210,19 @@ namespace ONITrainer
 
                         if (md != null)
                         {
-                            int count = Math.Min(md.Pois.Count, 40);
+                            // SB-04：文字清单与地图标记使用同一 allowedCategories 快照，避免隐藏分类仍在清单中列出。
+                            List<MapPoiItem> visibleList = sec.VisiblePois ?? new List<MapPoiItem>();
+                            int count = Math.Min(visibleList.Count, 40);
                             for (int p = 0; p < count; p++)
                             {
-                                MapPoiItem poi = md.Pois[p];
+                                MapPoiItem poi = visibleList[p];
                                 string line = poi.FormatDetailText().Replace("\r\n", "  |  ").Replace("\n", "  |  ");
                                 g.DrawString("• " + line, fSmall, brTxt,
                                     new RectangleF(OuterPad + 18, mapY, ContentWidth - 36, 23), sf);
                                 mapY += 25;
                             }
-                            if (md.Pois.Count > 40)
-                                g.DrawString("… 其余 " + (md.Pois.Count - 40) + " 处 POI 见交互式地图预览", fSmall, brSub,
+                            if (visibleList.Count > 40)
+                                g.DrawString("… 其余 " + (visibleList.Count - 40) + " 处 POI 见交互式地图预览", fSmall, brSub,
                                     new RectangleF(OuterPad + 18, mapY, ContentWidth - 36, 22), sf);
                         }
                         y += sec.Height + 18;

@@ -4909,20 +4909,39 @@ namespace ONIPreviewHelper
         static string CmdFocusXY(string arg)
         {
             string[] a = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (a.Length < 3) return "ERR args";
-            int wid, lx, ly;
-            if (!int.TryParse(a[0], out wid) || !int.TryParse(a[1], out lx) || !int.TryParse(a[2], out ly))
-                return "ERR args";
+            if (a.Length < 2) return "ERR args";
             if (s_fGridW == null) return "ERR grid";
             int width = (int)s_fGridW.GetValue(null);
             if (width <= 0) return "ERR grid";
+            // 复核 FO-01：雷达/快捷定位传两参全图 Grid 坐标（CellX/CellY）；转 cell 并按
+            // Grid.WorldIdx 选中对应世界，再走 CmdFocusCell。三参形式保留给本地坐标调用方。
+            if (a.Length == 2)
+            {
+                int gx, gy;
+                if (!int.TryParse(a[0], out gx) || !int.TryParse(a[1], out gy)) return "ERR args";
+                if (gx < 0 || gy < 0 || gx >= width) return "ERR bad-cell";
+                int cell = gy * width + gx;
+                if (cell < 0 || !IsValidGameCell(cell)) return "ERR bad-cell";
+                int wid = -1;
+                try
+                {
+                    byte[] wi = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+                    if (wi != null && cell < wi.Length) wid = (int)wi[cell];
+                }
+                catch { }
+                return CmdFocusCell(string.Format(CultureInfo.InvariantCulture, "{0} {1}", wid, cell));
+            }
+            if (a.Length < 3) return "ERR args";
+            int wid3, lx, ly;
+            if (!int.TryParse(a[0], out wid3) || !int.TryParse(a[1], out lx) || !int.TryParse(a[2], out ly))
+                return "ERR args";
             int ox = 0, oy = 0;
-            if (wid >= 0) GetWorldDisplayNameSafe(wid, out ox, out oy);
-            int gx = ox + lx;
-            int gy = oy + ly;
-            if (gx < 0 || gy < 0 || gx >= width) return "ERR bad-cell";
-            int cell = gy * width + gx;
-            return CmdFocusCell(string.Format(CultureInfo.InvariantCulture, "{0} {1}", wid, cell));
+            if (wid3 >= 0) GetWorldDisplayNameSafe(wid3, out ox, out oy);
+            int gx3 = ox + lx;
+            int gy3 = oy + ly;
+            if (gx3 < 0 || gy3 < 0 || gx3 >= width) return "ERR bad-cell";
+            int cell3 = gy3 * width + gx3;
+            return CmdFocusCell(string.Format(CultureInfo.InvariantCulture, "{0} {1}", wid3, cell3));
         }
 
         // ==================== 共享相机与世界辅助 ====================
@@ -10888,6 +10907,9 @@ namespace ONIPreviewHelper
             int mdId;
             if (ps.Length < 1 || !int.TryParse(ps[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out mdId) || mdId == 0)
                 return "ERR args";
+            // 复核 FO-02/MD-01：停用/未应用状态下任何补满（包括 allowSpawn=1）都必须被拒绝；
+            // 显式 allowSpawn=1 必须在 UI 确认后携带，helper 只负责执行。
+            if (!s_effSupplyEnabled) return "ERR disabled";
             bool allowSpawn = (ps.Length >= 2 && ps[1].Trim() == "1") || (s_effMagicMode == 2);
 
             if (s_fCompBuildingCompletes == null || s_mGoGetComponents == null || s_tManualDelivery == null || s_mUnityGetInstId == null)

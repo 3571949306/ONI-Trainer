@@ -105,7 +105,6 @@ namespace ONITrainerMod
     {
         public static readonly Color Bg = Hex(0x111318);
         public static readonly Color Card = Hex(0x1B1F28);
-        public static readonly Color Card2 = Hex(0x20242E);
         public static readonly Color CardDark = Hex(0x151921);
         public static readonly Color Input = Hex(0x252B36);
         public static readonly Color Acc = Hex(0x36D6A4);

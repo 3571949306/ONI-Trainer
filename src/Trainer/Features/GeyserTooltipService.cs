@@ -182,7 +182,9 @@ namespace ONITrainer.Features
                     _degraded = true;
                     _lastError = err ?? "无响应";
                 }
-                return _loaded;
+                // FO-06：本次拉取失败必须返回 false（即使旧缓存仍可显示）；手动刷新据此报“刷新失败”并保留旧列表，
+                // 不能把旧的 _loaded=true 当成本次成功。旧条目仍留在 _entries 供界面继续展示。
+                return false;
             }
             List<GeyserEntryLite> parsed = ParseGeyserList(resp);
             lock (_lock)

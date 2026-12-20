@@ -472,15 +472,31 @@ namespace ONITrainer.Features
             _suppressUi = true;
             try
             {
-                if (snap.Worlds.Count != _knownWorlds.Count)
+                // FO-08：按世界 Id 列表（不只按数量）判断是否重建；选中世界不存在时同步回退 _selectedWorldId=-1
+                bool worldsChanged = snap.Worlds.Count != _knownWorlds.Count;
+                if (!worldsChanged)
+                {
+                    for (int i = 0; i < snap.Worlds.Count; i++)
+                    {
+                        if (snap.Worlds[i].Id != _knownWorlds[i].Id) { worldsChanged = true; break; }
+                    }
+                }
+                if (worldsChanged)
                 {
                     _knownWorlds.Clear();
                     _knownWorlds.AddRange(snap.Worlds);
                     _cboWorld.Items.Clear();
                     _cboWorld.Items.Add("当前活动星球");
                     for (int i = 0; i < _knownWorlds.Count; i++) _cboWorld.Items.Add(_knownWorlds[i].ToString());
-                    _cboWorld.SelectedIndex = _selectedWorldId < 0 ? 0 : Math.Max(0, _knownWorlds.FindIndex(w => w.Id == _selectedWorldId) + 1);
                 }
+                int worldSel = 0;
+                if (_selectedWorldId >= 0)
+                {
+                    int wi = _knownWorlds.FindIndex(w => w.Id == _selectedWorldId);
+                    if (wi >= 0) worldSel = wi + 1;
+                    else _selectedWorldId = -1; // 旧世界已不存在：与下拉显示的“当前活动星球”保持一致，轮询不再查旧 Id
+                }
+                if (worldsChanged || _cboWorld.SelectedIndex != worldSel) _cboWorld.SelectedIndex = worldSel;
 
                 List<string> nextLabels = new List<string>();
                 Dictionary<string, string> nextMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -523,6 +539,18 @@ namespace ONITrainer.Features
                         if (string.Equals(lbl, prevText, StringComparison.Ordinal)) selF = _cboFilter.Items.Count - 1;
                     }
                     _cboFilter.SelectedIndex = selF;
+                    // FO-05：列表重建处于 _suppressUi 内，事件不会回写筛选模型；这里同步 _selectedElemFilter 与选中项
+                    // （旧筛选不存在时 selF=0=全部气体，必须清空筛选，否则渲染继续压暗其它气体）
+                    if (selF <= 0)
+                    {
+                        _selectedElemFilter = "";
+                    }
+                    else
+                    {
+                        string eidSel;
+                        string selLbl = _cboFilter.Items[selF] != null ? _cboFilter.Items[selF].ToString() : "";
+                        _selectedElemFilter = _filterOptions.TryGetValue(selLbl, out eidSel) ? eidSel : "";
+                    }
                 }
             }
             finally

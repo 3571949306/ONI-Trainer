@@ -573,15 +573,26 @@ namespace ONITrainer.Features
             _btnRefreshStatus.Enabled = !busy;
         }
 
+        // FO-04：状态查询失败时保留上次已确认的启用/统计显示，仅提示读取失败（绝不显示为“未开启/允许正常手搬”）
+        void ShowStatusReadFailed(string errMsg)
+        {
+            _badgeStatus.Text = "状态读取失败（保留上次显示）";
+            _badgeStatus.ForeColor = C(WARN);
+            _badgeStatus.BackColor = C(INPUT);
+            _badgeStatus.BorderColor = C(WARN);
+            _txtEventDetail.Text = "读取禁止人力运送状态失败：" + UiMessage.Humanize(errMsg ?? "无响应");
+        }
+
         void RefreshAsync(bool includeBuildings)
         {
             if (_service == null || _busy) return;
             SetBusy(true);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err = null;
-                List<LogisticsBuildingDto> blds = includeBuildings ? _service.QueryBuildings(out err) : null;
-                NoManualStatusDto st = _service.QueryNoManualStatus(out err);
+                string bErr = null;
+                List<LogisticsBuildingDto> blds = includeBuildings ? _service.QueryBuildings(out bErr) : null;
+                string stErr = null;
+                NoManualStatusDto st = _service.QueryNoManualStatus(out stErr);
                 PostUi(delegate
                 {
                     if (blds != null && blds.Count > 0)
@@ -589,7 +600,9 @@ namespace ONITrainer.Features
                         MergePresetsIntoBuildings(blds);
                         RefreshBuildingList();
                     }
-                    UpdateStatusUi(st);
+                    // FO-04：st==null 表示读取失败；保留上次状态/统计，不调用 UpdateStatusUi
+                    if (st != null) UpdateStatusUi(st);
+                    else ShowStatusReadFailed(stErr);
                     SetBusy(false);
                 });
             });
@@ -599,37 +612,57 @@ namespace ONITrainer.Features
         {
             if (_service == null || _busy) return;
             SetBusy(true);
-            FeatureSettings.SetFeatureEnabled("NoManualDelivery", enableFeature);
-            LogisticsStore.SaveNoManualConfig(_cfg);
+            // FO-03：先下发 helper/掩码，成功后才保存开关与配置；失败保持应用前的持久状态，避免主页/后续 SyncMask 按失败结果重发
             NoManualDeliveryConfig snap = _cfg.Clone();
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err;
+                string err = null;
                 bool ok = _service.ApplyNoManual(enableFeature, snap, out err);
-                NoManualStatusDto st = ok ? _service.QueryNoManualStatus(out err) : null;
-                PostUi(delegate
+                if (ok)
                 {
-                    SetBusy(false);
-                    if (ok)
+                    string stErr = null;
+                    NoManualStatusDto st = _service.QueryNoManualStatus(out stErr);
+                    PostUi(delegate
                     {
-                        UpdateStatusUi(st);
+                        SetBusy(false);
+                        FeatureSettings.SetFeatureEnabled("NoManualDelivery", enableFeature);
+                        LogisticsStore.SaveNoManualConfig(snap);
+                        if (st != null)
+                        {
+                            UpdateStatusUi(st);
+                        }
+                        else
+                        {
+                            _badgeStatus.Text = enableFeature ? "已应用 · 状态刷新失败" : "已停用 · 状态刷新失败";
+                            _badgeStatus.ForeColor = C(WARN);
+                            _badgeStatus.BackColor = C(INPUT);
+                            _badgeStatus.BorderColor = C(WARN);
+                            _txtEventDetail.Text = "应用成功，但读取状态失败：" + UiMessage.Humanize(stErr ?? "无响应");
+                        }
                         if (_log != null) _log(enableFeature
                             ? ("[工坊] 禁止人力运送已应用（禁止 " + snap.BlockedPrefabs.Count + " 类，白名单 " + snap.WhitelistPrefabs.Count + " 类）")
                             : "[工坊] 禁止人力运送已停用并恢复手搬");
-                    }
-                    else
+                    });
+                }
+                else
+                {
+                    string applyErr = err;
+                    PostUi(delegate
                     {
-                        string msg = UiMessage.Humanize(err ?? "下发禁止人力运送规则失败");
-                        _badgeStatus.Text = "应用失败";
+                        SetBusy(false);
+                        // 未写入 FeatureSettings/配置：主页面仍保持应用前状态，不会按失败结果被后续 SyncMask 重发
+                        string msg = UiMessage.Humanize(applyErr ?? "下发禁止人力运送规则失败");
+                        _badgeStatus.Text = "应用失败（设置未更改）";
                         _badgeStatus.ForeColor = C(ERR);
                         _txtEventDetail.Text = msg;
-                        if (_log != null) _log("[失败] 禁止人力运送：" + (err ?? "未知"));
+                        if (_log != null) _log("[失败] 禁止人力运送：" + (applyErr ?? "未知"));
                         MessageBox.Show(this, msg, "ONI 修改器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                });
+                    });
+                }
             });
         }
+
 
         void DisableAndRestore()
         {

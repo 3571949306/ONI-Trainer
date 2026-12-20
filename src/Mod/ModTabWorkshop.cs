@@ -10,12 +10,6 @@ namespace ONITrainerMod
 {
     public sealed partial class ModHost
     {
-        sealed class ModTechRow
-        {
-            public string Id = "";
-            public string Reqs = "";
-        }
-
         sealed class ModLogisticsBldRow
         {
             public string PrefabId = "";
@@ -86,7 +80,6 @@ namespace ONITrainerMod
         Texture2D _ttArrowTex;
         string _ttHoverNodeId = "";
         readonly HashSet<string> _ttHoverPrereqs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Rect _ttWorldBounds = new Rect(0f, 0f, 1800f, 2400f);
         readonly Dictionary<string, ModSpriteEntry> _ttItemSprites = new Dictionary<string, ModSpriteEntry>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, ModSpriteEntry> _ttRTypeSprites = new Dictionary<string, ModSpriteEntry>(StringComparer.OrdinalIgnoreCase);
         bool _ttSpritesLoaded;
@@ -96,8 +89,8 @@ namespace ONITrainerMod
         bool _ttDragging;
         bool _ttDragMoved;
         Vector2 _ttDownPos, _ttLastPos;
-        string _ttDlcFilter = "auto"; // "auto" | "exp1" | "base"
         string _ttNewPlanName = "新研发计划";
+        bool _ttNewPlanInited;
         Vector2 _ttPillScroll;
         Vector2 _workshopScroll;
 
@@ -285,19 +278,17 @@ namespace ONITrainerMod
 
         bool IsModSaveModeActive()
         {
-            if (!string.IsNullOrEmpty(_saveKey))
-                return string.Equals(ModStorage.GetSaveResearchMode(_saveKey), "save", StringComparison.OrdinalIgnoreCase);
-            return string.Equals(ModStorage.ResearchActiveMode, "save", StringComparison.OrdinalIgnoreCase);
+            // Save mode is strictly bound to the live save key. Without one we NEVER fall back to
+            // the most recently used route (saves[0]) — that could clear/delete another save's plan.
+            if (string.IsNullOrEmpty(_saveKey)) return false;
+            return string.Equals(ModStorage.GetSaveResearchMode(_saveKey), "save", StringComparison.OrdinalIgnoreCase);
         }
 
         ModResearchPlan GetCurrentModUiPlan()
         {
-            if (IsModSaveModeActive())
+            if (!string.IsNullOrEmpty(_saveKey) && IsModSaveModeActive())
             {
-                if (!string.IsNullOrEmpty(_saveKey))
-                    return ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, _savePathCache, _techGraph != null ? _techGraph.DlcMode : "exp1", true);
-                List<ModResearchPlan> saves = ModStorage.GetSaveResearchPlans();
-                return saves.Count > 0 ? saves[0] : null;
+                return ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, _savePathCache, _techGraph != null ? _techGraph.DlcMode : "exp1", true);
             }
             return ModStorage.GetActiveResearchPlan();
         }
@@ -321,18 +312,15 @@ namespace ONITrainerMod
             }
             if (ModUiTheme.ToggleButton(ModL10n.T("存档模式", "Save Mode"), isSaveMode, GUILayout.Width(88f)))
             {
-                if (string.IsNullOrEmpty(_saveKey) && savePlans.Count == 0)
+                if (string.IsNullOrEmpty(_saveKey))
                 {
-                    _researchErrText = ModL10n.T("当前未进入存档，无法绑定新存档路线；请先加载存档或切回预案模式。", "Not in a save — load a colony first or switch to Presets.");
+                    _researchErrText = ModL10n.T("未连接当前存档：存档模式只绑定已加载的存档，不会自动套用最近路线。请先加载存档后再切换。",
+                        "No live save connected: Save Mode only binds the save you are in and never picks a recent route automatically. Load a save first.");
                 }
                 else
                 {
-                    if (!string.IsNullOrEmpty(_saveKey))
-                    {
-                        ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, _savePathCache, _techGraph != null ? _techGraph.DlcMode : "exp1", true);
-                        ModStorage.SetSaveResearchMode(_saveKey, true, null);
-                    }
-                    else { ModStorage.ResearchActiveMode = "save"; ModStorage.Save(); }
+                    ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, _savePathCache, _techGraph != null ? _techGraph.DlcMode : "exp1", true);
+                    ModStorage.SetSaveResearchMode(_saveKey, true, null);
                     _researchErrText = "";
                     isSaveMode = true;
                     active = GetCurrentModUiPlan();
@@ -369,7 +357,7 @@ namespace ONITrainerMod
                     if (ExecOk("HELPERCMD RESEARCHPLAN_STEP " + csv + " 1", out p, out e))
                     {
                         ApplyResearchStepResult(p, active, null);
-                        Log(ModL10n.T("[研究计划] 已应用路线：", "[Research Plan] Applied: ") + active.Name, true);
+                        Log(ModL10n.T("[研究计划] 已应用路线：", "[Research Plan] Applied: ") + ModL10n.ResearchPlanDisplayName(active.Name), true);
                     }
                     else
                     {
@@ -408,7 +396,7 @@ namespace ONITrainerMod
                 {
                     ModResearchPlan rp = presets[i];
                     bool isSel = active != null && string.Equals(rp.Name, active.Name, StringComparison.OrdinalIgnoreCase);
-                    if (ModUiTheme.ToggleButton((isSel ? "★ " : "") + rp.Name, isSel))
+                    if (ModUiTheme.ToggleButton((isSel ? "★ " : "") + ModL10n.ResearchPlanDisplayName(rp.Name), isSel))
                     {
                         ModStorage.ActiveResearchPlanName = rp.Name;
                         if (!string.IsNullOrEmpty(_saveKey)) ModStorage.SetSaveResearchMode(_saveKey, false, rp.Name);
@@ -419,6 +407,11 @@ namespace ONITrainerMod
                 GUILayout.EndHorizontal();
 
                 GUILayout.BeginHorizontal();
+                if (!_ttNewPlanInited || _ttNewPlanName == "新研发计划" || _ttNewPlanName == "New Research Plan")
+                {
+                    _ttNewPlanName = ModL10n.T("新研发计划", "New Research Plan");
+                    _ttNewPlanInited = true;
+                }
                 _ttNewPlanName = ModUiTheme.LabeledInput(ModL10n.T("新建预案", "New Preset"), _ttNewPlanName, 58f, 150f);
                 if (GUILayout.Button(ModL10n.T("创建", "Create"), ModUiTheme.ChipOnStyle, GUILayout.Width(54f)))
                 {
@@ -458,7 +451,7 @@ namespace ONITrainerMod
                     }
                     ModStorage.SetSaveResearchMode(_saveKey, true, null);
                     active = sp;
-                    _researchStatusText = ModL10n.F("已导入存档路线：{0}", "Copied to save route: {0}", sp.Name);
+                    _researchStatusText = ModL10n.F("已导入存档路线：{0}", "Copied to save route: {0}", ModL10n.ResearchPlanDisplayName(sp.Name));
                 }
                 GUILayout.EndHorizontal();
             }
@@ -467,12 +460,12 @@ namespace ONITrainerMod
                 string saveLabel = !string.IsNullOrEmpty(_saveName) ? _saveName : ModL10n.T("未连接存档", "No live save");
                 GUILayout.Label(ModL10n.F("当前存档同名路线：{0}（自动记忆、按存档隔离，不干扰其他存档）", "Live save route: {0} (auto-remembered & isolated per save)", saveLabel), ModUiTheme.SubLabelStyle);
                 GUILayout.BeginHorizontal();
-                if (GUILayout.Button(ModL10n.T("清空此路线", "Clear"), ModUiTheme.ButtonStyle, GUILayout.Width(84f)) && active != null)
+                if (GUILayout.Button(ModL10n.T("清空此路线", "Clear"), ModUiTheme.ButtonStyle, GUILayout.Width(84f)) && active != null && active.IsSaveMode)
                 {
                     active.TechIds.Clear();
                     ModStorage.Save();
                 }
-                if (GUILayout.Button(ModL10n.T("删除此存档路线", "Delete Save Route"), ModUiTheme.DangerButtonStyle, GUILayout.Width(116f)) && active != null && active.IsSaveMode)
+                if (GUILayout.Button(ModL10n.T("删除此存档路线", "Delete Save Route"), ModUiTheme.DangerButtonStyle, GUILayout.Width(116f)) && active != null && active.IsSaveMode && !string.IsNullOrEmpty(active.SaveKey))
                 {
                     ModStorage.DeleteSaveResearchPlan(active.SaveKey);
                     active = GetCurrentModUiPlan();
@@ -533,7 +526,7 @@ namespace ONITrainerMod
                     bool miss = !isCur && ModStorage.IsSaveFileMissing(sp);
                     string tag = isCur ? ModL10n.T(" [当前]", " [Live]") : (miss ? ModL10n.T(" [已删除]", " [Missing]") : "");
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label(sp.Name + tag + " · " + sp.TechIds.Count + ModL10n.T("项", " techs"), ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
+                    GUILayout.Label(ModL10n.ResearchPlanDisplayName(sp.Name) + tag + " · " + sp.TechIds.Count + ModL10n.T("项", " techs"), ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
                     if (GUILayout.Button(ModL10n.T("清理", "Remove"), ModUiTheme.DangerButtonStyle, GUILayout.Width(66f)))
                     {
                         ModStorage.DeleteSaveResearchPlan(sp.SaveKey);
@@ -766,7 +759,6 @@ namespace ONITrainerMod
                 if (minDy < float.MaxValue && minDy < 180f) yScale = 180f / minDy;
             }
             float colSpacing = CARD_W + 76f;
-            float maxRight = 1400f;
 
             for (int i = 0; i < _techGraph.Nodes.Count; i++)
             {
@@ -803,7 +795,6 @@ namespace ONITrainerMod
                 ModTechLayoutNode ln = new ModTechLayoutNode { Row = row, ColIdx = bestCol, Costs = costs, TileCols = tCols, TileSize = tSize, TileGap = tGap, Rect = new Rect(rx, sy, CARD_W, cardH) };
                 _ttLayouts.Add(ln);
                 _ttLayoutById[row.Id] = ln;
-                if (ln.Rect.xMax > maxRight) maxRight = ln.Rect.xMax;
             }
 
             // Per-column overlap resolution preserving native ONI cross-category alignment
@@ -845,7 +836,6 @@ namespace ONITrainerMod
                     _ttBands[i].Bottom = (i + 1 < _ttBands.Count) ? _ttBands[i + 1].Top : (maxBottom + 36f);
                 }
             }
-            _ttWorldBounds = new Rect(0f, 0f, maxRight + 50f, maxBottom + 36f);
             BuildModEdgeRoutes();
         }
 
@@ -1081,7 +1071,7 @@ namespace ONITrainerMod
                 {
                     ModResearchPlan rp = presets[i];
                     bool isSel = active != null && string.Equals(rp.Name, active.Name, StringComparison.OrdinalIgnoreCase);
-                    if (ModUiTheme.ToggleButton((isSel ? "★ " : "") + rp.Name, isSel))
+                    if (ModUiTheme.ToggleButton((isSel ? "★ " : "") + ModL10n.ResearchPlanDisplayName(rp.Name), isSel))
                     {
                         ModStorage.ActiveResearchPlanName = rp.Name;
                         if (!string.IsNullOrEmpty(_saveKey)) ModStorage.SetSaveResearchMode(_saveKey, false, rp.Name);
@@ -1097,9 +1087,10 @@ namespace ONITrainerMod
             GUILayout.FlexibleSpace();
             if (_ttViewMode == 0)
             {
-                if (ModUiTheme.ToggleButton(ModL10n.T("自动", "Auto"), _ttDlcFilter == "auto", GUILayout.Width(48f))) _ttDlcFilter = "auto";
-                if (ModUiTheme.ToggleButton(ModL10n.T("眼冒", "SO"), _ttDlcFilter == "exp1", GUILayout.Width(48f))) _ttDlcFilter = "exp1";
-                if (ModUiTheme.ToggleButton(ModL10n.T("本体", "Base"), _ttDlcFilter == "base", GUILayout.Width(48f))) _ttDlcFilter = "base";
+                string dlcTxt = _techGraph == null
+                    ? ModL10n.T("DLC：按存档自动", "DLC: auto by save")
+                    : (_techGraph.DlcMode == "base" ? ModL10n.T("DLC：本体", "DLC: Base") : ModL10n.T("DLC：眼冒金星", "DLC: Spaced Out"));
+                GUILayout.Label(dlcTxt, ModUiTheme.SubLabelStyle, GUILayout.Width(116f));
                 if (GUILayout.Button(ModL10n.T("刷新", "Sync"), ModUiTheme.ButtonStyle, GUILayout.Width(56f)) && _inSave) RefreshTechGraph();
                 if (GUILayout.Button("−", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Max(0.36f, _ttZoom / 1.18f);
                 if (GUILayout.Button("+", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Min(1.65f, _ttZoom * 1.18f);

@@ -295,6 +295,30 @@ namespace ONITrainer
             public string Sha256 { get; set; }
         }
 
+        // 索引中的 FileName 必须是快照目录下的纯文件名：拒绝绝对路径、目录分隔符、盘符/ADS、".."。
+        static bool TryResolveSnapshotFilePath(string dir, string fileName, out string fullPath)
+        {
+            fullPath = null;
+            if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(fileName)) return false;
+            if (fileName == "." || fileName == "..") return false;
+            if (fileName.IndexOf('\0') >= 0) return false;
+            if (fileName.IndexOf('/') >= 0 || fileName.IndexOf('\\') >= 0 || fileName.IndexOf(':') >= 0) return false;
+            if (Path.IsPathRooted(fileName)) return false;
+            if (fileName.IndexOf("..", StringComparison.Ordinal) >= 0) return false;
+            if (fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+            if (!string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal)) return false;
+            try
+            {
+                string fullDir = Path.GetFullPath(dir);
+                string candidate = Path.GetFullPath(Path.Combine(fullDir, fileName));
+                string prefix = fullDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+                fullPath = candidate;
+                return true;
+            }
+            catch { return false; }
+        }
+
         static List<SaveSnapshotInfo> LoadIndexLocked(string dir)
         {
             List<SaveSnapshotInfo> list = new List<SaveSnapshotInfo>();
@@ -314,7 +338,13 @@ namespace ONITrainer
                         pruned = true;
                         continue;
                     }
-                    string fp = Path.Combine(dir, d.FileName);
+                    string fp;
+                    if (!TryResolveSnapshotFilePath(dir, d.FileName, out fp))
+                    {
+                        // 非法索引项（路径穿越 / 绝对路径 / 子目录）直接丢弃，随后重写清洗后的索引。
+                        pruned = true;
+                        continue;
+                    }
                     if (!File.Exists(fp))
                     {
                         pruned = true;

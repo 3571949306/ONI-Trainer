@@ -2441,9 +2441,7 @@ namespace ONITrainer
         {
             int seed;
             if (!TryGetActiveSeed(out seed)) return;
-            string text = full
-                ? SeedSearcher.FormatCoordinate(_curCluster != null ? _curCluster.CoordinatePrefix : "", seed, _txtTemplateCoord.Text)
-                : seed.ToString(CultureInfo.InvariantCulture);
+            string text = full ? CurrentCoordForSeed(seed) : seed.ToString(CultureInfo.InvariantCulture);
             try
             {
                 if (full)
@@ -2583,9 +2581,20 @@ namespace ONITrainer
                 ClusterName = cluster != null ? cluster.DisplayName : "",
                 StoryCode = _storyCode,
                 MixingCode = _mixingCode,
+                DlcFlags = GetActiveDlcCsv(),
+                StoryIdsCsv = _storyIdsCsv ?? "",
                 TraitSummary = string.Join("、", ts.ToArray()),
                 PoiSummary = poiSum
             };
+        }
+
+        // SA-04：收藏按钮 / 收藏写入 / 预览统一使用同一归一化坐标键（纯种子、模板输入不再错位）。
+        string CurrentCoordForSeed(int seed)
+        {
+            if (_curCluster == null) return "";
+            string tpl = _txtTemplateCoord.Text;
+            string source = string.IsNullOrEmpty(tpl) ? _txtCoord.Text : tpl;
+            return SeedSearcher.FormatCoordinate(_curCluster.CoordinatePrefix, seed, source);
         }
 
         void UpdateFavButton()
@@ -2599,9 +2608,7 @@ namespace ONITrainer
                 return;
             }
             _btnFav.Enabled = _curCluster != null;
-            string coord = string.IsNullOrEmpty(_txtCoord.Text.Trim()) && _curCluster != null
-                ? SeedSearcher.FormatCoordinate(_curCluster.CoordinatePrefix, seed, _txtTemplateCoord.Text)
-                : _txtCoord.Text.Trim();
+            string coord = CurrentCoordForSeed(seed);
             _btnFav.Text = SeedStore.IsFavorite(coord, seed) ? "☆ 已收藏" : "★ 收藏";
         }
 
@@ -2609,8 +2616,7 @@ namespace ONITrainer
         {
             int seed;
             if (!TryGetActiveSeed(out seed) || _curCluster == null) return;
-            string coord = SeedSearcher.FormatCoordinate(_curCluster.CoordinatePrefix, seed,
-                string.IsNullOrEmpty(_txtTemplateCoord.Text) ? _txtCoord.Text : _txtTemplateCoord.Text);
+            string coord = CurrentCoordForSeed(seed);
 
             if (SeedStore.IsFavorite(coord, seed))
             {
@@ -2646,42 +2652,269 @@ namespace ONITrainer
             _historyForm.Show(this);
         }
 
+        static bool TryExtractCoordinateSuffix(string coordinate, out string suffix)
+        {
+            suffix = "";
+            if (string.IsNullOrEmpty(coordinate)) return false;
+            string[] parts = coordinate.Trim().Split(new char[] { '-' }, StringSplitOptions.None);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                parts[i] = parts[i].Trim();
+                if (parts[i].Length == 0) return false;
+            }
+            if (parts.Length == 3)
+            {
+                suffix = parts[0] + "-" + parts[1] + "-" + parts[2];
+                return true;
+            }
+            if (parts.Length >= 5)
+            {
+                int seedIdx = parts.Length - 4;
+                int parsedSeed;
+                if (!int.TryParse(parts[seedIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedSeed)) return false;
+                suffix = parts[seedIdx + 1] + "-" + parts[seedIdx + 2] + "-" + parts[seedIdx + 3];
+                return true;
+            }
+            return false;
+        }
+
+        static bool IsFullCoordinateText(string coordinate)
+        {
+            if (string.IsNullOrEmpty(coordinate)) return false;
+            string[] parts = coordinate.Trim().Split(new char[] { '-' }, StringSplitOptions.None);
+            if (parts.Length < 5) return false;
+            string suffix;
+            return TryExtractCoordinateSuffix(coordinate, out suffix);
+        }
+
+        static HashSet<string> ParseDlcFlagSet(string flags)
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(flags)) return set;
+            string[] ps = flags.Split(new char[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < ps.Length; i++)
+            {
+                string id = ps[i].Trim();
+                if (id.Length == 0 || string.Equals(id, "VANILLA", StringComparison.OrdinalIgnoreCase)) continue;
+                set.Add(id);
+            }
+            return set;
+        }
+
+        static string DlcIdForClusterScope(string clusterPath)
+        {
+            if (string.IsNullOrEmpty(clusterPath)) return "";
+            int p = clusterPath.IndexOf("::", StringComparison.Ordinal);
+            if (p <= 0) return "";
+            string scope = clusterPath.Substring(0, p).Trim().ToLowerInvariant();
+            if (scope == "expansion1") return "EXPANSION1_ID";
+            if (scope == "dlc2") return "DLC2_ID";
+            if (scope == "dlc3") return "DLC3_ID";
+            if (scope == "dlc4") return "DLC4_ID";
+            if (scope == "dlc5") return "DLC5_ID";
+            return "";
+        }
+
+        // 按记录星群切换风格/星群（必要时由调用方先重载 DLC 目录）。失败时返回具体原因，不静默沿用旧星群。
+        bool TrySelectClusterByPath(string clusterPath, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(clusterPath)) return true;
+            if (_catalog == null) { error = "尚未加载星群目录。"; return false; }
+            ClusterDef target = null;
+            for (int i = 0; i < _catalog.Clusters.Count; i++)
+            {
+                if (string.Equals(_catalog.Clusters[i].FilePath, clusterPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    target = _catalog.Clusters[i];
+                    break;
+                }
+            }
+            if (target == null)
+            {
+                error = "当前 DLC 组合下找不到记录所属星群（" + clusterPath + "）。请检查该记录所需 DLC 是否已安装/启用。";
+                return false;
+            }
+            if (!string.Equals(SelectedStyleKey(), target.ClusterCategory, StringComparison.OrdinalIgnoreCase))
+            {
+                int si = -1;
+                for (int i = 0; i < _cboStyle.Items.Count; i++)
+                {
+                    StyleItem st = _cboStyle.Items[i] as StyleItem;
+                    if (st != null && string.Equals(st.Key, target.ClusterCategory, StringComparison.OrdinalIgnoreCase)) { si = i; break; }
+                }
+                if (si < 0)
+                {
+                    error = "当前 DLC 组合下没有该星群风格（" + target.ClusterCategory + "）。";
+                    return false;
+                }
+                _cboStyle.SelectedIndex = si;
+            }
+            int ci = -1;
+            for (int i = 0; i < _cboCluster.Items.Count; i++)
+            {
+                ClusterDef cd = _cboCluster.Items[i] as ClusterDef;
+                if (cd != null && string.Equals(cd.FilePath, clusterPath, StringComparison.OrdinalIgnoreCase)) { ci = i; break; }
+            }
+            if (ci < 0)
+            {
+                error = "星群列表中找不到：" + clusterPath;
+                return false;
+            }
+            if (_cboCluster.SelectedIndex != ci) _cboCluster.SelectedIndex = ci;
+            if (_curCluster == null || !string.Equals(_curCluster.FilePath, clusterPath, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "无法切换到记录所属星群：" + clusterPath;
+                return false;
+            }
+            return true;
+        }
+
+        // SA-01：完整还原一条收藏/历史/社区记录的环境（DLC、星群/风格、other/story/mixing、模板、storyIds、坐标）。
+        // 坐标后缀为权威；rec.Coordinate 原样优先，旧记录缺 DlcFlags/storyIds 时安全降级（不沿用不匹配的旧值）。
         void ApplySavedSeedRecord(SeedRecord rec, bool openPreview)
         {
             if (rec == null) return;
-            if (!string.IsNullOrEmpty(rec.ClusterPath) && _cboCluster != null)
+
+            string rawCoord = (rec.Coordinate ?? "").Trim();
+            string suffix;
+            if (!TryExtractCoordinateSuffix(rawCoord, out suffix))
             {
-                for (int i = 0; i < _cboCluster.Items.Count; i++)
+                // 旧记录/无后缀坐标：用记录自带的 story/mixing 码（空值按 0）补齐标准 3 段后缀。
+                string fs = string.IsNullOrEmpty(rec.StoryCode) ? "0" : rec.StoryCode.Trim();
+                string fm = string.IsNullOrEmpty(rec.MixingCode) ? "0" : rec.MixingCode.Trim();
+                if (fs.Length == 0) fs = "0";
+                if (fm.Length == 0) fm = "0";
+                suffix = "0-" + fs + "-" + fm;
+            }
+            string[] sfx = suffix.Split(new char[] { '-' });
+            string recOther = sfx.Length == 3 ? sfx[0] : "0";
+            string recStory = sfx.Length == 3 ? sfx[1] : "0";
+            string recMix = sfx.Length == 3 ? sfx[2] : "0";
+            int recSeed = rec.Seed;
+            if (recSeed <= 0) TryParseSeedInput(rawCoord, out recSeed);
+
+            StopSearch();
+            _searchCtrl = null;
+            _lastResult = null;
+            _lastIndexMatchedSeed = 0;
+
+            // ---- 1) 按记录还原 DLC 环境；旧记录无 DlcFlags 时只为记录星群补开其作用域 DLC ----
+            bool[] prevDlc = null;
+            string prevStyle = SelectedStyleKey();
+            string prevClusterPath = _curCluster != null ? _curCluster.FilePath : null;
+            bool dlcChanged = false;
+            if (_dlcs != null)
+            {
+                prevDlc = new bool[_dlcs.Count];
+                for (int i = 0; i < _dlcs.Count; i++) prevDlc[i] = _dlcs[i].Enabled;
+                HashSet<string> wanted = null;
+                if (!string.IsNullOrWhiteSpace(rec.DlcFlags))
                 {
-                    ClusterDef cd = _cboCluster.Items[i] as ClusterDef;
-                    if (cd != null && string.Equals(cd.FilePath, rec.ClusterPath, StringComparison.OrdinalIgnoreCase))
+                    HashSet<string> parsed = ParseDlcFlagSet(rec.DlcFlags);
+                    wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < _dlcs.Count; i++)
                     {
-                        _cboCluster.SelectedIndex = i;
+                        string id = _dlcs[i].Id ?? "";
+                        if (!parsed.Contains(id)) continue;
+                        if (_dlcs[i].Installed) wanted.Add(id);
+                    }
+                }
+                string scopeDlc = DlcIdForClusterScope(rec.ClusterPath);
+                _suppressEvents = true;
+                for (int i = 0; i < _dlcs.Count; i++)
+                {
+                    string id = _dlcs[i].Id ?? "";
+                    bool want = _dlcs[i].Enabled;
+                    if (wanted != null) want = wanted.Contains(id);
+                    if (!string.IsNullOrEmpty(scopeDlc) && string.Equals(id, scopeDlc, StringComparison.OrdinalIgnoreCase) && _dlcs[i].Installed)
+                        want = true;
+                    if (want == _dlcs[i].Enabled) continue;
+                    _dlcs[i].Enabled = want;
+                    dlcChanged = true;
+                    if (_dlcChecks != null && i < _dlcChecks.Length) _dlcChecks[i].Checked = want;
+                }
+                _suppressEvents = false;
+            }
+            if (dlcChanged)
+                ReloadCatalog(prevStyle, prevClusterPath);
+
+            // ---- 2) 切换到记录所属星群/风格（不可用时明确提示并回滚 DLC 改动）----
+            string targetPath = rec.ClusterPath ?? "";
+            if (string.IsNullOrEmpty(targetPath) && _catalog != null && IsFullCoordinateText(rawCoord))
+            {
+                string[] cp = rawCoord.Split(new char[] { '-' });
+                string coordPrefix = string.Join("-", cp, 0, cp.Length - 4);
+                for (int i = 0; i < _catalog.Clusters.Count; i++)
+                {
+                    if (string.Equals(_catalog.Clusters[i].CoordinatePrefix, coordPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetPath = _catalog.Clusters[i].FilePath;
                         break;
                     }
                 }
             }
-            if (!string.IsNullOrEmpty(rec.StoryCode)) _storyCode = rec.StoryCode;
-            if (!string.IsNullOrEmpty(rec.MixingCode)) _mixingCode = rec.MixingCode;
+            if (!string.IsNullOrEmpty(targetPath))
+            {
+                string clusterErr;
+                if (!TrySelectClusterByPath(targetPath, out clusterErr))
+                {
+                    if (dlcChanged && prevDlc != null)
+                    {
+                        _suppressEvents = true;
+                        for (int i = 0; i < _dlcs.Count && i < prevDlc.Length; i++)
+                        {
+                            _dlcs[i].Enabled = prevDlc[i];
+                            if (_dlcChecks != null && i < _dlcChecks.Length) _dlcChecks[i].Checked = prevDlc[i];
+                        }
+                        _suppressEvents = false;
+                        ReloadCatalog(prevStyle, prevClusterPath);
+                    }
+                    MessageBox.Show(this, "无法应用该记录：" + clusterErr, "星群不可用", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+
+            // ---- 3) 以记录坐标后缀为权威还原 other/story/mixing 与模板；清掉不属于该记录的旧 storyIds ----
+            string oldStory = _storyCode ?? "";
+            string oldMix = _mixingCode ?? "";
+            _suppressEvents = true;
+            _otherCode = recOther;
+            _storyCode = recStory;
+            _mixingCode = recMix;
+            if (!string.IsNullOrEmpty(rec.StoryIdsCsv))
+                _storyIdsCsv = rec.StoryIdsCsv;
+            else if (!string.Equals(oldStory.Trim(), recStory.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                     !string.Equals(oldMix.Trim(), recMix.Trim(), StringComparison.OrdinalIgnoreCase))
+                _storyIdsCsv = "";
+            string tpl = string.Equals(suffix, "0-0-0", StringComparison.Ordinal) ? "" : suffix;
+            _txtTemplateCoord.Text = tpl;
+            _templateAutoSynced = false;
+            _suppressEvents = false;
+
+            // ---- 4) rec.Coordinate 优先且原样保留（含后缀）；缺失/仅种子时才按已还原的模板重建 ----
+            string finalCoord = IsFullCoordinateText(rawCoord)
+                ? rawCoord
+                : SeedSearcher.FormatCoordinate(_curCluster != null ? _curCluster.CoordinatePrefix : "", recSeed, tpl);
 
             _previewCache.Clear();
             _previewCacheSeed = 0;
-            Dictionary<int, MapPreviewData> savedMaps = SeedStore.LoadFavoritePreviews(rec.Coordinate, rec.Seed);
+            Dictionary<int, MapPreviewData> savedMaps = SeedStore.LoadFavoritePreviews(finalCoord, recSeed);
             if (savedMaps != null && savedMaps.Count > 0)
             {
-                _previewCacheSeed = rec.Seed;
+                _previewCacheSeed = recSeed;
                 foreach (KeyValuePair<int, MapPreviewData> kv in savedMaps)
                     _previewCache[kv.Key] = kv.Value;
             }
 
             _suppressEvents = true;
-            _txtCoord.Text = rec.Coordinate;
+            _txtCoord.Text = finalCoord;
             _suppressEvents = false;
             OnCoordTextChanged();
-            _txtPreview.Text = string.IsNullOrEmpty(rec.TraitSummary) ? rec.Coordinate : (rec.TraitSummary + "\r\n" + rec.PoiSummary);
+            _txtPreview.Text = string.IsNullOrEmpty(rec.TraitSummary) ? finalCoord : (rec.TraitSummary + "\r\n" + rec.PoiSummary);
             _lblSearchStatus.Text = savedMaps != null && savedMaps.Count > 0
-                ? string.Format("已载入收藏记录（含 {0} 颗离线预览）：{1}", savedMaps.Count, rec.Coordinate)
-                : ("已载入记录：" + rec.Coordinate);
+                ? string.Format("已载入收藏记录（含 {0} 颗离线预览）：{1}", savedMaps.Count, finalCoord)
+                : ("已载入记录：" + finalCoord);
             _lblSearchStatus.ForeColor = C(ACC);
             if (openPreview) OpenMapPreview();
         }
@@ -2745,8 +2978,7 @@ namespace ONITrainer
                     ? _previewCache : null;
                 SeedRecord sr = BuildCurrentSeedRecord(_curCluster, _lastResult, mapsSnap, activeSeed);
                 sr.Seed = activeSeed;
-                string tpl = string.IsNullOrEmpty(_txtTemplateCoord.Text) ? _txtCoord.Text : _txtTemplateCoord.Text;
-                sr.Coordinate = SeedSearcher.FormatCoordinate(_curCluster.CoordinatePrefix, activeSeed, tpl);
+                sr.Coordinate = CurrentCoordForSeed(activeSeed);
                 return sr;
             };
 
@@ -3027,6 +3259,18 @@ namespace ONITrainer
             string s = raw.Trim();
             if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out seed) && seed > 0)
                 return true;
+            // 先按完整坐标 <prefix>-<seed>-<other>-<story>-<mixing> 从右侧取 seed，
+            // 避免前缀末段为数字（如 V-2-X-123-0-0-0）时把前缀数字误当 seed。
+            string[] parts = s.Split(new char[] { '-' }, StringSplitOptions.None);
+            if (parts.Length >= 5)
+            {
+                int probe;
+                if (int.TryParse(parts[parts.Length - 4], NumberStyles.Integer, CultureInfo.InvariantCulture, out probe) && probe > 0)
+                {
+                    seed = probe;
+                    return true;
+                }
+            }
             Match m = Regex.Match(s, @"^.+?-(\d+)(?:-.+)?$");
             if (m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out seed) && seed > 0)
                 return true;
@@ -3060,8 +3304,7 @@ namespace ONITrainer
             if (_mapPreviewForm != null && !_mapPreviewForm.IsDisposed)
                 try { _mapPreviewForm.Close(); } catch { }
 
-            string fullCoord = SeedSearcher.FormatCoordinate(_curCluster.CoordinatePrefix, seed,
-                string.IsNullOrEmpty(_txtTemplateCoord.Text) ? _txtCoord.Text : _txtTemplateCoord.Text);
+            string fullCoord = CurrentCoordForSeed(seed);
 
             Dictionary<int, MapPreviewData> cache = (_previewCacheSeed == seed && _previewCache.Count > 0)
                 ? _previewCache : null;

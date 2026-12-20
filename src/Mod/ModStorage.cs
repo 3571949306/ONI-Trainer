@@ -204,13 +204,10 @@ namespace ONITrainerMod
         public static int LanguageMode; // 0=auto, 1=zh, 2=en
         public static bool ShowCapsule = true;
         public static bool AutoBackupEnabled = true;
-        public static bool MainAutoFade;
         public static bool LogBarCollapsed;
         public static bool ProfileAutoApply;
 
         public static float UiScale = 0f; // 0 = auto
-        public static float IdleOpacity = 0.42f;
-        public static float HoverOpacity = 0.94f;
         public static bool PopFxEnabled = true;
         public static bool HotkeysEnabled = true;
         public static float CapsuleX = -1f;
@@ -321,9 +318,6 @@ namespace ONITrainerMod
         public static int EffUrgentPri = 9;
         public static bool EffUrgentCriticalOnly;
         public static int EffMagicMode; // 0=off, 1=teleport real stock, 2=teleport+spawn element
-        public static int EffLowPct = 15;
-        public static int EffHystPct = 10;
-        public static int EffPriorityBoost = 15;
         public static bool EffMergeDup = true;
         public static readonly HashSet<string> EffExcluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -459,7 +453,8 @@ namespace ONITrainerMod
                     return ResearchPlans[i];
             for (int i = 0; i < ResearchPlans.Count; i++)
                 if (!ResearchPlans[i].IsSaveMode) return ResearchPlans[i];
-            return ResearchPlans.Count > 0 ? ResearchPlans[0] : null;
+            // Never fall back to a per-save route while in preset mode (would let preset-mode edits hit another save's plan).
+            return null;
         }
 
         public static ModResearchPlan GetOrCreateSaveResearchPlan(string saveKey, string saveName, string savePath, string dlcScope, bool createIfMissing)
@@ -700,11 +695,8 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "LanguageMode", StringComparison.OrdinalIgnoreCase)) { LanguageMode = ParseInt(v, 0, 0, 2); ModL10n.LanguageOverride = LanguageMode; }
                     else if (string.Equals(k, "ShowCapsule", StringComparison.OrdinalIgnoreCase)) ShowCapsule = v == "1";
                     else if (string.Equals(k, "AutoBackupEnabled", StringComparison.OrdinalIgnoreCase)) AutoBackupEnabled = v == "1";
-                    else if (string.Equals(k, "MainAutoFade", StringComparison.OrdinalIgnoreCase)) MainAutoFade = v == "1";
                     else if (string.Equals(k, "LogBarCollapsed", StringComparison.OrdinalIgnoreCase)) LogBarCollapsed = v == "1";
                     else if (string.Equals(k, "ProfileAutoApply", StringComparison.OrdinalIgnoreCase)) ProfileAutoApply = v == "1";
-                    else if (string.Equals(k, "IdleOpacity", StringComparison.OrdinalIgnoreCase)) IdleOpacity = ParseFloat(v, IdleOpacity, 0.15f, 1f);
-                    else if (string.Equals(k, "HoverOpacity", StringComparison.OrdinalIgnoreCase)) HoverOpacity = ParseFloat(v, HoverOpacity, 0.3f, 1f);
                     else if (string.Equals(k, "PopFxEnabled", StringComparison.OrdinalIgnoreCase)) PopFxEnabled = v == "1";
                     else if (string.Equals(k, "HotkeysEnabled", StringComparison.OrdinalIgnoreCase)) HotkeysEnabled = v == "1";
                     else if (string.Equals(k, "CapsuleX", StringComparison.OrdinalIgnoreCase)) CapsuleX = ParseFloat(v, CapsuleX, -2000f, 10000f);
@@ -794,9 +786,6 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "EffUrgentPri", StringComparison.OrdinalIgnoreCase)) EffUrgentPri = ParseInt(v, EffUrgentPri, 6, 9);
                     else if (string.Equals(k, "EffUrgentCriticalOnly", StringComparison.OrdinalIgnoreCase)) EffUrgentCriticalOnly = v == "1";
                     else if (string.Equals(k, "EffMagicMode", StringComparison.OrdinalIgnoreCase)) EffMagicMode = ParseInt(v, EffMagicMode, 0, 2);
-                    else if (string.Equals(k, "EffLowPct", StringComparison.OrdinalIgnoreCase)) EffLowPct = ParseInt(v, EffLowPct, 5, 50);
-                    else if (string.Equals(k, "EffHystPct", StringComparison.OrdinalIgnoreCase)) EffHystPct = ParseInt(v, EffHystPct, 5, 30);
-                    else if (string.Equals(k, "EffPriorityBoost", StringComparison.OrdinalIgnoreCase)) EffPriorityBoost = ParseInt(v, EffPriorityBoost, 5, 50);
                     else if (string.Equals(k, "EffMergeDup", StringComparison.OrdinalIgnoreCase)) EffMergeDup = v == "1";
                     else if (string.Equals(k, "EffExcluded", StringComparison.OrdinalIgnoreCase)) ParseCsv(v, EffExcluded);
                     else if (string.Equals(k, "FavoriteElements", StringComparison.OrdinalIgnoreCase)) ParseCsv(v, FavoriteElements);
@@ -818,11 +807,8 @@ namespace ONITrainerMod
                 sb.AppendLine("LanguageMode=" + LanguageMode.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("ShowCapsule=" + (ShowCapsule ? "1" : "0"));
                 sb.AppendLine("AutoBackupEnabled=" + (AutoBackupEnabled ? "1" : "0"));
-                sb.AppendLine("MainAutoFade=" + (MainAutoFade ? "1" : "0"));
                 sb.AppendLine("LogBarCollapsed=" + (LogBarCollapsed ? "1" : "0"));
                 sb.AppendLine("ProfileAutoApply=" + (ProfileAutoApply ? "1" : "0"));
-                sb.AppendLine("IdleOpacity=" + IdleOpacity.ToString("0.##", CultureInfo.InvariantCulture));
-                sb.AppendLine("HoverOpacity=" + HoverOpacity.ToString("0.##", CultureInfo.InvariantCulture));
                 sb.AppendLine("PopFxEnabled=" + (PopFxEnabled ? "1" : "0"));
                 sb.AppendLine("HotkeysEnabled=" + (HotkeysEnabled ? "1" : "0"));
                 sb.AppendLine("CapsuleX=" + CapsuleX.ToString("0.#", CultureInfo.InvariantCulture));
@@ -914,9 +900,6 @@ namespace ONITrainerMod
                 sb.AppendLine("EffUrgentPri=" + EffUrgentPri.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("EffUrgentCriticalOnly=" + (EffUrgentCriticalOnly ? "1" : "0"));
                 sb.AppendLine("EffMagicMode=" + EffMagicMode.ToString(CultureInfo.InvariantCulture));
-                sb.AppendLine("EffLowPct=" + EffLowPct.ToString(CultureInfo.InvariantCulture));
-                sb.AppendLine("EffHystPct=" + EffHystPct.ToString(CultureInfo.InvariantCulture));
-                sb.AppendLine("EffPriorityBoost=" + EffPriorityBoost.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("EffMergeDup=" + (EffMergeDup ? "1" : "0"));
                 sb.AppendLine("EffExcluded=" + JoinSet(EffExcluded));
                 sb.AppendLine("FavoriteElements=" + JoinSet(FavoriteElements));
@@ -1111,15 +1094,48 @@ namespace ONITrainerMod
         {
             if (string.IsNullOrEmpty(savePath) || string.IsNullOrEmpty(snapPath) || !File.Exists(snapPath))
                 throw new FileNotFoundException("快照或存档路径无效");
-            if (File.Exists(savePath))
-            {
-                string pre = savePath + ".before-restore";
-                File.Copy(savePath, pre, true);
-            }
+
+            string pre = savePath + ".before-restore";
             string tmp = savePath + ".restore_tmp";
-            File.Copy(snapPath, tmp, true);
-            if (File.Exists(savePath)) File.Delete(savePath);
-            File.Move(tmp, savePath);
+            bool hadSave = File.Exists(savePath);
+            if (hadSave)
+                File.Copy(savePath, pre, true); // 先留存原档完整副本；失败则直接抛出，原档未动
+
+            try
+            {
+                File.Copy(snapPath, tmp, true);
+                if (hadSave)
+                {
+                    try
+                    {
+                        // 同目录同卷原子替换：目标位置不会出现“原档先被删除”的空窗。
+                        File.Replace(tmp, savePath, null);
+                    }
+                    catch (IOException)
+                    {
+                        // 极少数不支持 ReplaceFile 的文件系统：保留 .before-restore 后原地覆盖，失败走下方回滚。
+                        File.Copy(tmp, savePath, true);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Copy(tmp, savePath, true);
+                    }
+                }
+                else
+                {
+                    File.Move(tmp, savePath);
+                }
+            }
+            catch
+            {
+                // 替换失败：用 before-restore 还原原档（该副本保留不删，便于人工核对）。
+                try { if (hadSave && File.Exists(pre)) File.Copy(pre, savePath, true); } catch { }
+                throw;
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
 
         public static bool DeleteSnapshot(string snapPath)

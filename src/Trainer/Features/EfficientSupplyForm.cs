@@ -50,6 +50,7 @@ namespace ONITrainer.Features
         bool _suppressUi;
         bool _busy;
         bool _lastEnabled;
+        int _lastMagicMode; // 最近一次由 helper 状态/成功应用确认的已应用魔改模式（0/1/2），不读未保存的下拉值
         bool _showRadar = true;
 
         sealed class ExclItem
@@ -454,6 +455,7 @@ namespace ONITrainer.Features
             _btnRefillOne.ForeColor = C(MAG);
             _btnRefillOne.FlatAppearance.BorderColor = C(MAG_BD);
             _btnRefillOne.Click += (s, e) => RefillSelectedRadar();
+            _btnRefillOne.Enabled = false; // 先禁用，待状态查询确认功能已启用后再开放
             gRight.Controls.Add(_btnRefillOne);
 
             _btnExcludeSel = Btn("🚫 跳过此类", 232, 410, 104, 28, false, false);
@@ -711,8 +713,8 @@ namespace ONITrainer.Features
             _lstRadar.Visible = radar;
             _lstEvents.Visible = !radar;
             _btnFocus.Enabled = radar;
-            _btnRefillOne.Enabled = radar;
             _btnExcludeSel.Enabled = radar;
+            RefreshRefillButtonState();
             _btnTabRadar.BackColor = C(radar ? ACC : 0x2A3140);
             _btnTabRadar.ForeColor = C(radar ? ACC_DARK : TXT);
             _btnTabRadar.FlatAppearance.BorderColor = C(radar ? 0x59E5B8 : BORDER);
@@ -820,6 +822,7 @@ namespace ONITrainer.Features
         {
             if (st == null) return;
             _lastEnabled = st.Enabled;
+            _lastMagicMode = st.MagicMode;
             if (st.Enabled)
             {
                 string modeLabel = EfficientSupplyConfig.PresetDisplayName(st.Preset);
@@ -864,6 +867,7 @@ namespace ONITrainer.Features
             for (int i = 0; i < st.Events.Count; i++) _lstEvents.Items.Add(st.Events[i]);
             _lstEvents.EndUpdate();
             UpdateDetailFromSelection();
+            RefreshRefillButtonState();
         }
 
         void SetBusy(bool busy)
@@ -873,7 +877,33 @@ namespace ONITrainer.Features
             _btnDisable.Enabled = !busy;
             _btnRefreshBlds.Enabled = !busy;
             _btnRefreshStatus.Enabled = !busy;
-            _btnRefillOne.Enabled = !busy && _showRadar;
+            RefreshRefillButtonState();
+        }
+
+        // 「立刻补满」仅在功能确实已启用且当前显示雷达页时可用（停用/未知状态禁用，避免误触）
+        void RefreshRefillButtonState()
+        {
+            if (_btnRefillOne != null) _btnRefillOne.Enabled = _showRadar && !_busy && _lastEnabled;
+        }
+
+        static bool ErrContains(string err, string token)
+        {
+            return !string.IsNullOrEmpty(err) && err.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static bool IsRefillDisabledError(string err)
+        {
+            return ErrContains(err, "disabled") || ErrContains(err, "not-enabled") || ErrContains(err, "not enabled") || ErrContains(err, "未开启");
+        }
+
+        // FO-04：状态查询失败时保留上次已确认的启用/统计显示，仅提示读取失败（绝不显示为“未开启”/清零）
+        void ShowStatusReadFailed(string errMsg)
+        {
+            _badgeStatus.Text = "状态读取失败（保留上次显示）";
+            _badgeStatus.ForeColor = C(WARN);
+            _badgeStatus.BackColor = C(INPUT);
+            _badgeStatus.BorderColor = C(WARN);
+            _txtDetail.Text = "读取高效补给状态失败：" + UiMessage.Humanize(errMsg ?? "无响应");
         }
 
         void RefreshAsync(bool includeBuildings, bool silent)
@@ -883,9 +913,10 @@ namespace ONITrainer.Features
             else _busy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err = null;
-                List<LogisticsBuildingDto> blds = includeBuildings ? _service.QueryBuildings(out err) : null;
-                EfficientSupplyStatusDto st = _service.QueryEfficientSupplyStatus(out err);
+                string bErr = null;
+                List<LogisticsBuildingDto> blds = includeBuildings ? _service.QueryBuildings(out bErr) : null;
+                string stErr = null;
+                EfficientSupplyStatusDto st = _service.QueryEfficientSupplyStatus(out stErr);
                 PostUi(delegate
                 {
                     if (blds != null && blds.Count > 0)
@@ -893,9 +924,11 @@ namespace ONITrainer.Features
                         PopulateBuildingCombo(blds);
                         RefreshExcludedList();
                     }
-                    UpdateStatusUi(st);
+                    // FO-04：查询失败（null）时保留上次状态/统计，只显示读取失败；不把失败当成“未开启”
+                    if (st != null) UpdateStatusUi(st);
+                    else ShowStatusReadFailed(stErr);
                     if (!silent) SetBusy(false);
-                    else _busy = false;
+                    else { _busy = false; RefreshRefillButtonState(); }
                 });
             });
         }
@@ -904,21 +937,37 @@ namespace ONITrainer.Features
         {
             if (_service == null || _busy) return;
             SetBusy(true);
-            FeatureSettings.SetFeatureEnabled("EfficientSupply", enableFeature);
-            LogisticsStore.SaveEfficientSupplyConfig(_cfg);
+            // FO-03：先下发 helper/掩码，成功后才保存开关与配置；失败保持应用前的持久状态，避免主页/后续 SyncMask 按失败结果重发
             EfficientSupplyConfig snap = _cfg.Clone();
 
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err;
+                string err = null;
                 bool ok = _service.ApplyEfficientSupply(enableFeature, snap, out err);
-                EfficientSupplyStatusDto st = ok ? _service.QueryEfficientSupplyStatus(out err) : null;
-                PostUi(delegate
+                if (ok)
                 {
-                    SetBusy(false);
-                    if (ok)
+                    string stErr = null;
+                    EfficientSupplyStatusDto st = _service.QueryEfficientSupplyStatus(out stErr);
+                    PostUi(delegate
                     {
-                        UpdateStatusUi(st);
+                        SetBusy(false);
+                        FeatureSettings.SetFeatureEnabled("EfficientSupply", enableFeature);
+                        LogisticsStore.SaveEfficientSupplyConfig(snap);
+                        if (st != null)
+                        {
+                            UpdateStatusUi(st);
+                        }
+                        else
+                        {
+                            _lastEnabled = enableFeature;
+                            if (enableFeature) _lastMagicMode = snap.MagicMode;
+                            RefreshRefillButtonState();
+                            _badgeStatus.Text = enableFeature ? "已应用 · 状态刷新失败" : "已停用 · 状态刷新失败";
+                            _badgeStatus.ForeColor = C(WARN);
+                            _badgeStatus.BackColor = C(INPUT);
+                            _badgeStatus.BorderColor = C(WARN);
+                            _txtDetail.Text = "应用成功，但读取状态失败：" + UiMessage.Humanize(stErr ?? "无响应");
+                        }
                         if (_log != null)
                         {
                             if (enableFeature)
@@ -930,17 +979,23 @@ namespace ONITrainer.Features
                             else
                                 _log("[工坊] 高效补给已停用并完整还原所有设备、清扫器与复制人负重");
                         }
-                    }
-                    else
+                    });
+                }
+                else
+                {
+                    string applyErr = err;
+                    PostUi(delegate
                     {
-                        string msg = UiMessage.Humanize(err ?? "下发高效补给参数失败");
-                        _badgeStatus.Text = "应用失败";
+                        SetBusy(false);
+                        // 未写入 FeatureSettings/配置：主页面仍保持应用前状态，不会按失败结果被后续 SyncMask 重发
+                        string msg = UiMessage.Humanize(applyErr ?? "下发高效补给参数失败");
+                        _badgeStatus.Text = "应用失败（设置未更改）";
                         _badgeStatus.ForeColor = C(ERR);
                         _txtDetail.Text = msg;
-                        if (_log != null) _log("[失败] 高效补给：" + (err ?? "未知"));
+                        if (_log != null) _log("[失败] 高效补给：" + (applyErr ?? "未知"));
                         MessageBox.Show(this, msg, "ONI 修改器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    }
-                });
+                    });
+                }
             });
         }
 
@@ -952,10 +1007,23 @@ namespace ONITrainer.Features
                 _txtDetail.Text = "请先选中一台有效的缺料机器。";
                 return;
             }
+            ShortageRadarItem target = r;
+            // FO-01：FOCUSXY 两参按全图 Grid 坐标（雷达 CellX/CellY）发送，由 helper 换算 world/cell；失败必须反馈，不能静默
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err;
-                _service.FocusCellXY(r.CellX, r.CellY, out err);
+                string err = null;
+                bool ok = false;
+                try { ok = _service.FocusCellXY(target.CellX, target.CellY, out err); }
+                catch (Exception ex) { err = ex.Message; }
+                if (!ok)
+                {
+                    string msg = UiMessage.Humanize(err ?? "定位失败");
+                    PostUi(delegate
+                    {
+                        _txtDetail.Text = "定位失败：" + msg;
+                        if (_log != null) _log("[工坊] 高效补给定位失败：" + msg);
+                    });
+                }
             });
         }
 
@@ -967,26 +1035,46 @@ namespace ONITrainer.Features
                 _txtDetail.Text = "请先选中一台机器再点「立刻补满」。";
                 return;
             }
-            bool allowSpawn = (_cfg.MagicMode == 2);
+            if (!_lastEnabled)
+            {
+                _txtDetail.Text = "高效补给当前未开启：请先点「开启并应用」后再补满。";
+                return;
+            }
+            // FO-02：allowSpawn 只依据 helper 实际状态（已启用且已应用魔改模式==2），不读未保存的本地下拉值。
+            // 未应用魔改时先按常规补料；仅当 helper 返回 no-stock（且不是 disabled）才弹 Yes/No 确认后再显式允许生成。
+            ShortageRadarItem target = r;
+            bool allowSpawn = (_lastMagicMode == 2);
             SetBusy(true);
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err;
-                string resp = _service.RefillOneMachine(r.MdInstId, allowSpawn, out err);
-                EfficientSupplyStatusDto st = _service.QueryEfficientSupplyStatus(out err);
+                string refillErr = null;
+                string resp = _service.RefillOneMachine(target.MdInstId, allowSpawn, out refillErr);
+                string stErr = null;
+                EfficientSupplyStatusDto st = _service.QueryEfficientSupplyStatus(out stErr);
                 PostUi(delegate
                 {
                     SetBusy(false);
-                    UpdateStatusUi(st);
+                    if (st != null) UpdateStatusUi(st);
+                    else ShowStatusReadFailed(stErr);
                     if (resp != null)
                     {
-                        _txtDetail.Text = "已完成补满：" + r.DisplayName + "（" + resp + "）";
-                        if (_log != null) _log("[工坊] 急救补满 " + r.DisplayName + "：" + resp);
+                        _txtDetail.Text = "已完成补满：" + target.DisplayName + "（" + resp + "）" + (st == null ? " · 状态刷新失败" : "");
+                        if (_log != null) _log("[工坊] 急救补满 " + target.DisplayName + "：" + resp);
+                        return;
                     }
-                    else if (err != null && err.Contains("no-stock") && !allowSpawn)
+                    if (IsRefillDisabledError(refillErr))
+                    {
+                        // helper 判定功能未启用：不弹确认、不重试 spawn，并立即反映为未启用
+                        _lastEnabled = false;
+                        RefreshRefillButtonState();
+                        _txtDetail.Text = "补满失败：高效补给当前未启用，请先点「开启并应用」";
+                        if (_log != null) _log("[工坊] 高效补给补满被拒绝：" + (refillErr ?? "未启用"));
+                        return;
+                    }
+                    if (!allowSpawn && ErrContains(refillErr, "no-stock"))
                     {
                         DialogResult dr = MessageBox.Show(this,
-                            "当前星球没有找到足够的【" + r.MaterialName + "】空闲库存。\r\n\r\n是否直接凭空生成并补满这台【" + r.DisplayName + "】？",
+                            "当前星球没有找到足够的【" + target.MaterialName + "】空闲库存。\r\n\r\n是否直接凭空生成并补满这台【" + target.DisplayName + "】？",
                             "ONI 修改器 · 魔改直充确认",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                         if (dr == DialogResult.Yes)
@@ -994,27 +1082,30 @@ namespace ONITrainer.Features
                             SetBusy(true);
                             ThreadPool.QueueUserWorkItem(delegate
                             {
-                                string e2;
-                                string r2 = _service.RefillOneMachine(r.MdInstId, true, out e2);
-                                EfficientSupplyStatusDto st2 = _service.QueryEfficientSupplyStatus(out e2);
+                                string e2 = null;
+                                string r2 = _service.RefillOneMachine(target.MdInstId, true, out e2);
+                                string st2Err = null;
+                                EfficientSupplyStatusDto st2 = _service.QueryEfficientSupplyStatus(out st2Err);
                                 PostUi(delegate
                                 {
                                     SetBusy(false);
-                                    UpdateStatusUi(st2);
+                                    if (st2 != null) UpdateStatusUi(st2);
+                                    else ShowStatusReadFailed(st2Err);
                                     _txtDetail.Text = r2 != null
-                                        ? ("已免料直充补满：" + r.DisplayName + "（" + r2 + "）")
-                                        : ("直充失败：" + (e2 ?? "该材料暂不支持直充"));
+                                        ? ("已免料直充补满：" + target.DisplayName + "（" + r2 + "）")
+                                        : (IsRefillDisabledError(e2)
+                                            ? "直充失败：高效补给当前未启用，请先点「开启并应用」"
+                                            : "直充失败：" + UiMessage.Humanize(e2 ?? "该材料暂不支持直充"));
                                 });
                             });
                         }
+                        return;
                     }
-                    else
-                    {
-                        _txtDetail.Text = "补满失败：" + UiMessage.Humanize(err ?? "可能已满或暂不支持");
-                    }
+                    _txtDetail.Text = "补满失败：" + UiMessage.Humanize(refillErr ?? "可能已满或暂不支持");
                 });
             });
         }
+
 
         void ExcludeSelectedRadar()
         {

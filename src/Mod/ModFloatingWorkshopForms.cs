@@ -16,6 +16,8 @@ namespace ONITrainerMod
         int _effTunedMachines, _effBoostedChores, _effBoostedArms, _effCarryDupes, _effMagicRefills;
         int _effRightTab; // 0=radar, 1=events
         int _effSelRadarIdx;
+        int _effRefillConfirmMdId;
+        float _effRefillConfirmUntil;
         string _effRefillPctInput = "25";
         string _effUrgentPctInput = "20";
         string _effExclSearch = "";
@@ -288,17 +290,27 @@ namespace ONITrainerMod
                     {
                         string fp, fe; ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD FOCUSXY {0} {1}", rx, ry), out fp, out fe);
                     }
-                    if (mdId != 0 && GUILayout.Button(ModL10n.T("补满", "Fill"), ModUiTheme.MagicButtonStyle, GUILayout.Width(48f)))
+                    bool confirmRefill = _effRefillConfirmMdId == mdId && Time.unscaledTime < _effRefillConfirmUntil;
+                    if (mdId != 0 && GUILayout.Button(confirmRefill ? ModL10n.T("确认直充?", "Confirm spawn?") : ModL10n.T("补满", "Fill"),
+                        ModUiTheme.MagicButtonStyle, GUILayout.Width(confirmRefill ? 74f : 48f)))
                     {
-                        string rp, re;
-                        int allowSpawn = ModStorage.EffMagicMode == 2 ? 1 : 0;
-                        if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD EFFSUPPLY_REFILLONE {0}|{1}", mdId, allowSpawn), out rp, out re))
-                        { Log(ModL10n.T("[完成] 已补满 ", "[Done] Refilled ") + row[2], true); RefreshEffRadar(); }
-                        else if (allowSpawn == 0 && (re ?? "").Contains("no-stock"))
+                        if (confirmRefill)
                         {
-                            if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD EFFSUPPLY_REFILLONE {0}|1", mdId), out rp, out re))
-                                Log(ModL10n.T("[完成] 已免料直充 ", "[Done] Spawned refill ") + row[2], true);
-                            RefreshEffRadar();
+                            _effRefillConfirmMdId = 0;
+                            _effRefillConfirmUntil = 0f;
+                            DoEffRefillOne(mdId, true, row[2]);
+                        }
+                        else if (ModStorage.EffMagicMode == 2)
+                        {
+                            // Mode 2 lets the helper spawn on any REFILLONE; require an explicit second click first.
+                            _effRefillConfirmMdId = mdId;
+                            _effRefillConfirmUntil = Time.unscaledTime + 6f;
+                            Log(ModL10n.T("[确认] 当前为「瞬移+免料直充」模式：再点一次「确认直充?」才会凭空生成材料；不想造物请先切回「实料瞬移补满」。",
+                                "[Confirm] Spawn mode is ON: click 'Confirm spawn?' again to create material from nothing; switch to 'Teleport Stock' to avoid spawning."), false);
+                        }
+                        else
+                        {
+                            DoEffRefillOne(mdId, false, row[2]);
                         }
                     }
                     if (GUILayout.Button(ModL10n.T("跳过", "Skip"), ModUiTheme.ChipOffStyle, GUILayout.Width(44f)))
@@ -331,6 +343,30 @@ namespace ONITrainerMod
 
             GUILayout.EndHorizontal();
             GUI.enabled = true;
+        }
+
+        void DoEffRefillOne(int mdId, bool allowSpawn, string displayName)
+        {
+            string rp, re;
+            string cmd = string.Format(CultureInfo.InvariantCulture, "HELPERCMD EFFSUPPLY_REFILLONE {0}|{1}", mdId, allowSpawn ? 1 : 0);
+            if (ExecOk(cmd, out rp, out re))
+            {
+                _effRefillConfirmMdId = 0;
+                _effRefillConfirmUntil = 0f;
+                Log((allowSpawn ? ModL10n.T("[完成] 已免料直充 ", "[Done] Spawned refill ") : ModL10n.T("[完成] 已补满 ", "[Done] Refilled ")) + (displayName ?? ""), true);
+                RefreshEffRadar();
+                return;
+            }
+            if (!allowSpawn && (re ?? "").IndexOf("no-stock", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                _effRefillConfirmMdId = mdId;
+                _effRefillConfirmUntil = Time.unscaledTime + 6f;
+                Log(ModL10n.T("[确认] 当前星球没有足够的空闲实料库存。再点一次「确认直充?」将凭空生成并补满该设备；否则保持原样。",
+                    "[Confirm] No free stock on this planet. Click 'Confirm spawn?' again to create the material from nothing and refill; otherwise nothing changes."), false);
+                RefreshEffRadar();
+                return;
+            }
+            Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(re), true);
         }
 
         void DrawEffPresetCard(string key, string label, bool purple)
@@ -689,7 +725,11 @@ namespace ONITrainerMod
                 _editProf.Attrs[aid] = lo;
                 _editProf.AttrMax[aid] = hi;
             }
+            string oldName = ModStorage.Profiles[_editProfLoadedIdx].Name;
+            bool wasDefault = string.Equals(oldName, ModStorage.DefaultProfileName, StringComparison.OrdinalIgnoreCase);
             ModStorage.Profiles[_editProfLoadedIdx] = _editProf.Clone();
+            if (wasDefault && !string.Equals(oldName, _editProf.Name, StringComparison.Ordinal))
+                ModStorage.DefaultProfileName = _editProf.Name;
             ModStorage.Save();
         }
 
@@ -752,7 +792,12 @@ namespace ONITrainerMod
             }
             if (GUILayout.Button(ModL10n.T("删除", "Del"), ModUiTheme.DangerButtonStyle) && ModStorage.Profiles.Count > 1)
             {
-                ModStorage.Profiles.RemoveAt(_selProfileIdx); ModStorage.Save(); LoadProfileIntoEditor(Math.Max(0, _selProfileIdx - 1));
+                string removedName = ModStorage.Profiles[_selProfileIdx].Name;
+                bool removedDefault = string.Equals(removedName, ModStorage.DefaultProfileName, StringComparison.OrdinalIgnoreCase);
+                ModStorage.Profiles.RemoveAt(_selProfileIdx);
+                if (removedDefault && ModStorage.Profiles.Count > 0)
+                    ModStorage.DefaultProfileName = ModStorage.Profiles[0].Name;
+                ModStorage.Save(); LoadProfileIntoEditor(Math.Max(0, _selProfileIdx - 1));
             }
             GUILayout.EndHorizontal();
             if (_editProf != null && GUILayout.Button(ModL10n.T("★ 设为默认方案", "★ Set as Default"), ModUiTheme.ChipOffStyle))

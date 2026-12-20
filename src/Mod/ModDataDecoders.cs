@@ -44,7 +44,6 @@ namespace ONITrainerMod
         public int Lux;
         public float Rads;
         public string BuildingName = "";
-        public string BuildingId = "";
         public string BuildingOp = "";
         public string BuildingPower = "";
         public string[] StorageItems = new string[0];
@@ -79,7 +78,6 @@ namespace ONITrainerMod
             int.TryParse(cols[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out d.Lux);
             float.TryParse(cols[11], NumberStyles.Float, CultureInfo.InvariantCulture, out d.Rads);
             d.BuildingName = cols[12];
-            d.BuildingId = cols[13];
             d.BuildingOp = cols[14];
             d.BuildingPower = cols[15];
             d.StorageItems = string.IsNullOrEmpty(cols[16]) ? new string[0] : cols[16].Split(new char[] { '^' }, StringSplitOptions.RemoveEmptyEntries);
@@ -1049,10 +1047,7 @@ namespace ONITrainerMod
     public sealed class ModTechGraphData
     {
         public string DlcMode = "exp1";
-        public string ActiveTechId = "";
-        public string TargetTechId = "";
         public readonly List<ModTechCategoryRow> Categories = new List<ModTechCategoryRow>();
-        public readonly List<ModResearchTypeInfo> ResearchTypes = new List<ModResearchTypeInfo>();
         public readonly Dictionary<string, ModResearchTypeInfo> ResearchTypesById = new Dictionary<string, ModResearchTypeInfo>(StringComparer.OrdinalIgnoreCase);
         public readonly List<ModTechNodeRow> Nodes = new List<ModTechNodeRow>();
         public readonly Dictionary<string, ModTechNodeRow> ById = new Dictionary<string, ModTechNodeRow>(StringComparer.OrdinalIgnoreCase);
@@ -1075,8 +1070,6 @@ namespace ONITrainerMod
                         string mk = cols[k].Substring(0, eq).Trim();
                         string mv = cols[k].Substring(eq + 1).Trim();
                         if (string.Equals(mk, "dlc", StringComparison.OrdinalIgnoreCase)) g.DlcMode = string.Equals(mv, "base", StringComparison.OrdinalIgnoreCase) ? "base" : "exp1";
-                        else if (string.Equals(mk, "active", StringComparison.OrdinalIgnoreCase)) g.ActiveTechId = mv;
-                        else if (string.Equals(mk, "target", StringComparison.OrdinalIgnoreCase)) g.TargetTechId = mv;
                     }
                 }
                 else if (cols[0] == "RTYPE" && cols.Length >= 4)
@@ -1088,7 +1081,6 @@ namespace ONITrainerMod
                     ModResearchTypeInfo rt = new ModResearchTypeInfo { Id = cols[1].Trim(), Name = cols[2].Trim(), Color = col };
                     if (!string.IsNullOrEmpty(rt.Id) && !g.ResearchTypesById.ContainsKey(rt.Id))
                     {
-                        g.ResearchTypes.Add(rt);
                         g.ResearchTypesById[rt.Id] = rt;
                     }
                 }

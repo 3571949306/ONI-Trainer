@@ -142,6 +142,7 @@ namespace ONITrainer
         static readonly object _syncLock = new object();
         static readonly object _dbLock = new object();
         static readonly object _badFileLock = new object();
+        static readonly object _flushLock = new object();   // 串行化「快照并清脏 → 写盘 → 失败重脏」全过程
         static int _bgPullRunning;
 
         // In-memory shards for instant (< 2 ms) screening index lookups & lock-free worker batch ingestion
@@ -171,6 +172,7 @@ namespace ONITrainer
 
         public const int MaxParallelDownloads = 3;   // 并行下载通道数（2–4，默认 3）
         public const int MaxDownloadRetries = 2;     // 单分片网络失败重试次数（sha 不符另有 1 次额外重试）
+        public const int SupportedSchemaVersion = 1; // 社区数据包当前唯一受支持的 schema 版本（旧数据缺省字段按 v1 兼容）
 
         public static string CacheDir
         {
@@ -1252,79 +1254,101 @@ namespace ONITrainer
 
         public static void FlushPendingToDisk()
         {
-            Dictionary<string, List<CommunitySeedEntry>> locToSave = null;
-            Dictionary<string, List<CommunitySeedEntry>> pendToSave = null;
-            HashSet<string> emptyPendingToDelete = null;
-
-            lock (_dbLock)
+            // 整个「取快照并清脏 → 写盘 → 失败重脏」过程由 _flushLock 串行化：
+            // 并发 flush 不会再同时写同一文件；失败项重新标脏，等下一次 flush 重试，绝不静默丢更新。
+            lock (_flushLock)
             {
-                if (_dirtyLocalPrefixes.Count > 0)
-                {
-                    locToSave = new Dictionary<string, List<CommunitySeedEntry>>(StringComparer.OrdinalIgnoreCase);
-                    foreach (string pref in _dirtyLocalPrefixes)
-                    {
-                        Dictionary<string, CommunitySeedEntry> m;
-                        if (_localMem.TryGetValue(pref, out m))
-                        {
-                            List<CommunitySeedEntry> list = new List<CommunitySeedEntry>(m.Values);
-                            list.Sort((a, b) => a.Seed.CompareTo(b.Seed));
-                            locToSave[pref] = list;
-                        }
-                    }
-                    _dirtyLocalPrefixes.Clear();
-                }
-                if (_dirtyPendingPrefixes.Count > 0)
-                {
-                    pendToSave = new Dictionary<string, List<CommunitySeedEntry>>(StringComparer.OrdinalIgnoreCase);
-                    emptyPendingToDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (string pref in _dirtyPendingPrefixes)
-                    {
-                        Dictionary<string, CommunitySeedEntry> m;
-                        if (_pendingMem.TryGetValue(pref, out m) && m.Count > 0)
-                        {
-                            List<CommunitySeedEntry> list = new List<CommunitySeedEntry>(m.Values);
-                            list.Sort((a, b) => a.Seed.CompareTo(b.Seed));
-                            pendToSave[pref] = list;
-                        }
-                        else
-                        {
-                            emptyPendingToDelete.Add(pref);
-                        }
-                    }
-                    _dirtyPendingPrefixes.Clear();
-                }
-            }
+                Dictionary<string, List<CommunitySeedEntry>> locToSave = null;
+                Dictionary<string, List<CommunitySeedEntry>> pendToSave = null;
+                HashSet<string> emptyPendingToDelete = null;
 
-            try
-            {
+                lock (_dbLock)
+                {
+                    if (_dirtyLocalPrefixes.Count > 0)
+                    {
+                        locToSave = new Dictionary<string, List<CommunitySeedEntry>>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string pref in _dirtyLocalPrefixes)
+                        {
+                            Dictionary<string, CommunitySeedEntry> m;
+                            if (_localMem.TryGetValue(pref, out m))
+                            {
+                                List<CommunitySeedEntry> list = new List<CommunitySeedEntry>(m.Values);
+                                list.Sort((a, b) => a.Seed.CompareTo(b.Seed));
+                                locToSave[pref] = list;
+                            }
+                        }
+                        _dirtyLocalPrefixes.Clear();
+                    }
+                    if (_dirtyPendingPrefixes.Count > 0)
+                    {
+                        pendToSave = new Dictionary<string, List<CommunitySeedEntry>>(StringComparer.OrdinalIgnoreCase);
+                        emptyPendingToDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string pref in _dirtyPendingPrefixes)
+                        {
+                            Dictionary<string, CommunitySeedEntry> m;
+                            if (_pendingMem.TryGetValue(pref, out m) && m.Count > 0)
+                            {
+                                List<CommunitySeedEntry> list = new List<CommunitySeedEntry>(m.Values);
+                                list.Sort((a, b) => a.Seed.CompareTo(b.Seed));
+                                pendToSave[pref] = list;
+                            }
+                            else
+                            {
+                                emptyPendingToDelete.Add(pref);
+                            }
+                        }
+                        _dirtyPendingPrefixes.Clear();
+                    }
+                }
+
                 if (locToSave != null)
                 {
-                    Directory.CreateDirectory(LocalRecordedDir);
                     foreach (KeyValuePair<string, List<CommunitySeedEntry>> kv in locToSave)
                     {
-                        string p = Path.Combine(LocalRecordedDir, kv.Key + ".json");
-                        WriteBytesAtomic(p, Encoding.UTF8.GetBytes(SerializeClusterDocCompact(kv.Key, kv.Value)));
+                        try
+                        {
+                            Directory.CreateDirectory(LocalRecordedDir);
+                            string p = Path.Combine(LocalRecordedDir, kv.Key + ".json");
+                            WriteBytesAtomic(p, Encoding.UTF8.GetBytes(SerializeClusterDocCompact(kv.Key, kv.Value)));
+                        }
+                        catch
+                        {
+                            lock (_dbLock) { _dirtyLocalPrefixes.Add(kv.Key); }
+                        }
                     }
                 }
                 if (pendToSave != null)
                 {
-                    Directory.CreateDirectory(PendingUploadDir);
                     foreach (KeyValuePair<string, List<CommunitySeedEntry>> kv in pendToSave)
                     {
-                        string p = Path.Combine(PendingUploadDir, kv.Key + ".json");
-                        WriteBytesAtomic(p, Encoding.UTF8.GetBytes(SerializeClusterDocCompact(kv.Key, kv.Value)));
+                        try
+                        {
+                            Directory.CreateDirectory(PendingUploadDir);
+                            string p = Path.Combine(PendingUploadDir, kv.Key + ".json");
+                            WriteBytesAtomic(p, Encoding.UTF8.GetBytes(SerializeClusterDocCompact(kv.Key, kv.Value)));
+                        }
+                        catch
+                        {
+                            lock (_dbLock) { _dirtyPendingPrefixes.Add(kv.Key); }
+                        }
                     }
                 }
                 if (emptyPendingToDelete != null)
                 {
                     foreach (string pref in emptyPendingToDelete)
                     {
-                        string p = Path.Combine(PendingUploadDir, pref + ".json");
-                        if (File.Exists(p)) File.Delete(p);
+                        try
+                        {
+                            string p = Path.Combine(PendingUploadDir, pref + ".json");
+                            if (File.Exists(p)) File.Delete(p);
+                        }
+                        catch
+                        {
+                            lock (_dbLock) { _dirtyPendingPrefixes.Add(pref); }
+                        }
                     }
                 }
             }
-            catch { }
             NotifyStateChanged();
         }
 
@@ -2330,6 +2354,21 @@ namespace ONITrainer
             }
         }
 
+        // 早期失败（仓库配置 / manifest 下载 / 解析）同样广播终态与 StateChanged，
+        // 避免已切到「取消同步」的 UI 卡在 Syncing（SA-05）。
+        static void FailSyncEarly(CommunitySyncResult res, string error, Action<CommunitySyncProgress> onProgress)
+        {
+            res.Success = false;
+            res.Error = error ?? "";
+            res.State = CommunitySyncState.Error;
+            SetSyncState(CommunitySyncState.Error, res.Error);
+            CommunitySyncProgress ep = new CommunitySyncProgress();
+            ep.State = CommunitySyncState.Error;
+            ep.Stage = res.Error;
+            PublishProgress(ep, onProgress);
+            NotifyStateChanged();
+        }
+
         static CommunitySyncResult SyncInternalLocked(string targetClusterPrefix, bool syncAllClusters, bool forceAll,
             Action<CommunitySyncProgress> onProgress, CancellationToken cancellationToken)
         {
@@ -2347,9 +2386,7 @@ namespace ONITrainer
                 string mirror = (TrainerSettings.SeedDbMirror ?? "").Trim();
                 if (!IsValidRepoSlug(repo))
                 {
-                    res.Error = "仓库地址格式无效，请使用 owner/repo 格式（例如 3571949306/ONI-Seed-DB）。";
-                    res.State = CommunitySyncState.Error;
-                    SetSyncState(CommunitySyncState.Error, res.Error);
+                    FailSyncEarly(res, "仓库地址格式无效，请使用 owner/repo 格式（例如 3571949306/ONI-Seed-DB）。", onProgress);
                     return res;
                 }
                 if (string.IsNullOrEmpty(branch)) branch = "main";
@@ -2377,9 +2414,7 @@ namespace ONITrainer
                 if (!DownloadManifestFile(ctx, out manifestBytes, out usedSource, out manifestErr, out manifestNotModified,
                     out manifestETag, out manifestLastMod))
                 {
-                    res.Error = string.IsNullOrEmpty(manifestErr) ? "无法连接社区仓库获取索引。" : manifestErr;
-                    res.State = CommunitySyncState.Error;
-                    SetSyncState(CommunitySyncState.Error, res.Error);
+                    FailSyncEarly(res, string.IsNullOrEmpty(manifestErr) ? "无法连接社区仓库获取索引。" : manifestErr, onProgress);
                     return res;
                 }
 
@@ -2390,9 +2425,7 @@ namespace ONITrainer
                 }
                 catch (Exception ex)
                 {
-                    res.Error = "解析 manifest.json 失败：" + ex.Message;
-                    res.State = CommunitySyncState.Error;
-                    SetSyncState(CommunitySyncState.Error, res.Error);
+                    FailSyncEarly(res, "解析 manifest.json 失败：" + ex.Message, onProgress);
                     return res;
                 }
 
@@ -2420,6 +2453,7 @@ namespace ONITrainer
                         fp.State = CommunitySyncState.Error;
                         fp.Stage = ctx.FatalError;
                         PublishProgress(fp, onProgress);
+                        NotifyStateChanged();
                         try { CleanupStalePartFiles(CacheDir, 0); } catch { }
                         return res;
                     }
@@ -3048,23 +3082,35 @@ namespace ONITrainer
             }
             return urls;
         }
-
         static void ReplaceFileAtomic(string sourcePath, string targetPath)
         {
             string dir = Path.GetDirectoryName(targetPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
-            if (File.Exists(targetPath))
+            if (!File.Exists(targetPath))
             {
-                try
-                {
-                    File.Replace(sourcePath, targetPath, null);
-                    return;
-                }
-                catch { }
-                try { File.Delete(targetPath); } catch { }
+                File.Move(sourcePath, targetPath);
+                return;
             }
-            File.Move(sourcePath, targetPath);
+            try
+            {
+                File.Replace(sourcePath, targetPath, null, true);
+                return;
+            }
+            catch { }
+            // 保留旧目标直到新文件就位；失败时回滚，不先删除目标。
+            string bak = targetPath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".bak";
+            File.Move(targetPath, bak);
+            try
+            {
+                File.Move(sourcePath, targetPath);
+            }
+            catch
+            {
+                try { if (File.Exists(bak) && !File.Exists(targetPath)) File.Move(bak, targetPath); } catch { }
+                throw;
+            }
+            try { if (File.Exists(bak)) File.Delete(bak); } catch { }
         }
 
         static void CancellableSleep(CancellationToken token, int milliseconds)
@@ -3106,11 +3152,44 @@ namespace ONITrainer
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
             string tmp = targetPath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
-            File.WriteAllBytes(tmp, data);
-            if (File.Exists(targetPath)) File.Delete(targetPath);
-            File.Move(tmp, targetPath);
+            try
+            {
+                using (FileStream fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+                if (!File.Exists(targetPath))
+                {
+                    File.Move(tmp, targetPath);
+                    return;
+                }
+                try
+                {
+                    File.Replace(tmp, targetPath, null, true);
+                    return;
+                }
+                catch { }
+                // 某些文件系统不支持 File.Replace：先把旧目标改名为 .bak（不删除），新文件就位失败则回滚。
+                string bak = targetPath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".bak";
+                File.Move(targetPath, bak);
+                try
+                {
+                    File.Move(tmp, targetPath);
+                }
+                catch
+                {
+                    try { if (File.Exists(bak) && !File.Exists(targetPath)) File.Move(bak, targetPath); } catch { }
+                    throw;
+                }
+                try { if (File.Exists(bak)) File.Delete(bak); } catch { }
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
         }
-
         static string ExtractPayloadJsonText(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return "";
@@ -3946,35 +4025,64 @@ namespace ONITrainer
             }
         }
 
+        // schemaVersion 门禁：缺失字段仅用于兼容旧数据（视为 v1）；显式给出时必须为受支持的整数版本 1。
+        static bool TryGetSupportedSchemaVersion(JsonVal obj, out int version)
+        {
+            version = 1;
+            if (obj == null) return false;
+            JsonVal v = obj.Get("schemaVersion");
+            if (v == null || v.Kind == JsonKind.Null) return true;
+            if (v.Kind == JsonKind.Number)
+            {
+                double d = v.Num;
+                if (double.IsNaN(d) || double.IsInfinity(d) || d != Math.Floor(d)) return false;
+                if (d < int.MinValue || d > int.MaxValue) return false;
+                version = (int)d;
+                return version == SupportedSchemaVersion;
+            }
+            if (v.Kind == JsonKind.String)
+            {
+                int iv;
+                if (!int.TryParse(v.Str ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out iv)) return false;
+                version = iv;
+                return version == SupportedSchemaVersion;
+            }
+            return false;
+        }
+
         static CommunityManifest ParseManifestJson(string raw)
         {
-            CommunityManifest m = new CommunityManifest();
             JsonVal root = JsonVal.Parse(raw);
-            if (root == null || root.Kind != JsonKind.Object) return m;
-            m.SchemaVersion = root.GetInt("schemaVersion", 1);
+            if (root == null || root.Kind != JsonKind.Object)
+                throw new FormatException("manifest.json 根节点不是 JSON 对象");
+            int schemaVersion;
+            if (!TryGetSupportedSchemaVersion(root, out schemaVersion))
+                throw new FormatException("manifest.json 的 schemaVersion 不受支持（当前仅支持 " + SupportedSchemaVersion + "）");
+            JsonVal cls = root.Get("clusters");
+            if (cls == null || cls.Kind != JsonKind.Array)
+                throw new FormatException("manifest.json 缺少 clusters 数组");
+
+            CommunityManifest m = new CommunityManifest();
+            m.SchemaVersion = schemaVersion;
             m.UpdatedAt = root.GetStr("updatedAt");
             m.TotalSeeds = root.GetInt("totalSeeds", 0);
-            JsonVal cls = root.Get("clusters");
-            if (cls != null && cls.Kind == JsonKind.Array)
+            for (int i = 0; i < cls.Arr.Count; i++)
             {
-                for (int i = 0; i < cls.Arr.Count; i++)
+                JsonVal item = cls.Arr[i];
+                if (item == null || item.Kind != JsonKind.Object) continue;
+                m.Clusters.Add(new CommunityManifestItem
                 {
-                    JsonVal item = cls.Arr[i];
-                    if (item.Kind != JsonKind.Object) continue;
-                    m.Clusters.Add(new CommunityManifestItem
-                    {
-                        ClusterPrefix = item.GetStr("clusterPrefix").ToUpperInvariant(),
-                        File = item.GetStr("file"),
-                        Count = item.GetInt("count", 0),
-                        Sha256 = item.GetStr("sha256"),
-                        GzipFile = item.GetStr("gzipFile"),
-                        GzipSha256 = item.GetStr("gzipSha256"),
-                        GzipBytes = item.GetLong("gzipBytes", 0),
-                        BadFile = item.GetStr("badFile"),
-                        BadCount = item.GetInt("badCount", 0),
-                        BadSha256 = item.GetStr("badSha256")
-                    });
-                }
+                    ClusterPrefix = item.GetStr("clusterPrefix").ToUpperInvariant(),
+                    File = item.GetStr("file"),
+                    Count = item.GetInt("count", 0),
+                    Sha256 = item.GetStr("sha256"),
+                    GzipFile = item.GetStr("gzipFile"),
+                    GzipSha256 = item.GetStr("gzipSha256"),
+                    GzipBytes = item.GetLong("gzipBytes", 0),
+                    BadFile = item.GetStr("badFile"),
+                    BadCount = item.GetInt("badCount", 0),
+                    BadSha256 = item.GetStr("badSha256")
+                });
             }
             return m;
         }
@@ -3982,9 +4090,11 @@ namespace ONITrainer
         static CommunitySeedEntry ParseSeedEntry(JsonVal obj)
         {
             if (obj == null || obj.Kind != JsonKind.Object) return null;
+            int schemaVersion;
+            if (!TryGetSupportedSchemaVersion(obj, out schemaVersion)) return null;
             CommunitySeedEntry e = new CommunitySeedEntry
             {
-                SchemaVersion = obj.GetInt("schemaVersion", 1),
+                SchemaVersion = schemaVersion,
                 ClusterPrefix = obj.GetStr("clusterPrefix").ToUpperInvariant(),
                 ClusterPath = obj.GetStr("clusterPath"),
                 ClusterName = obj.GetStr("clusterName"),

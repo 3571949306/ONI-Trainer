@@ -129,6 +129,22 @@ namespace ONITrainerMod
             return rawName;
         }
 
+        public static string ResearchPlanDisplayName(string rawName)
+        {
+            if (!IsEnglish || string.IsNullOrEmpty(rawName)) return rawName ?? "";
+            if (rawName == "眼冒金星 · 推荐开局") return "Spaced Out · Recommended Start";
+            if (rawName == "本体 · 经典开局") return "Base · Classic Start";
+            return rawName;
+        }
+
+        public static string SnapshotNoteDisplayName(string rawName)
+        {
+            if (!IsEnglish || string.IsNullOrEmpty(rawName)) return rawName ?? "";
+            if (rawName == "关键节点") return "Key Milestone";
+            if (rawName == "手动快照") return "Manual Snapshot";
+            return rawName;
+        }
+
         public static string GeyserCategoryName(string cat)
         {
             if (string.Equals(cat, "water_geyser", StringComparison.OrdinalIgnoreCase)) return T("水源/液体泉", "Water & Liquid");

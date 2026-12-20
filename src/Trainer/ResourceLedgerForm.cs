@@ -174,7 +174,7 @@ namespace ONITrainer
             Panel bottom = new Panel { Dock = DockStyle.Bottom, Size = new Size(1120, 40), BackColor = C(CARD) };
             bottom.Controls.Add(new Label
             {
-                Text = "说明：仅统计已扫描小行星；可通过「整星群总览」扫描其余星球。盐水/浓盐水按脱盐折算；储油石按注水 1.0 kg/s 送炼油估算。",
+                Text = "说明：仅统计已扫描小行星；可通过「整星群总览」扫描其余星球。盐水/浓盐水按脱盐折算；储油石按注水 1.0 kg/s 送炼油估算，油井注水已从净水与人口估算中扣除。",
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Dock = DockStyle.Fill,
@@ -248,7 +248,7 @@ namespace ONITrainer
             _lv.EndUpdate();
             _lblCoverage.Text = string.Format("扫描：{0}/{1} 星 · {2} 处来源", _report.ScannedWorlds, _report.TotalWorlds, _report.SourceCount);
             _lblCoverage.ForeColor = _report.ScannedWorlds == _report.TotalWorlds ? C(ACC) : C(WARN);
-            _lblWater.Text = string.Format(CultureInfo.InvariantCulture, "等效纯水：{0:0.##} kg/s（原始 {1:0.##}）", _report.EquivalentWaterKgPerSec, _report.RawWaterKgPerSec);
+            _lblWater.Text = string.Format(CultureInfo.InvariantCulture, "净水：{0:0.##} kg/s（毛值 {1:0.##}，油井 −{2:0.##}）", _report.NetEquivalentWaterKgPerSec, _report.EquivalentWaterKgPerSec, _report.OilWellWaterKgPerSec);
             _lblPower.Text = string.Format(CultureInfo.InvariantCulture, "发电潜能：{0:0.#} kW（含油气水）", _report.PowerWatts / 1000f);
             _lblMetal.Text = string.Format(CultureInfo.InvariantCulture, "可再生金属：{0:0.#} g/s（{1} 处）", _report.MetalGramsPerSec, _report.MetalVolcanoCount);
             _lblMetal.ForeColor = _report.MetalVolcanoCount > 0 ? C(ACC) : C(SUB);
@@ -262,7 +262,7 @@ namespace ONITrainer
             if (profile == null) profile = ResourceProfile.Defaults()[0];
             _estimate = _report.EstimatePopulation(profile, (float)_numReserve.Value / 100f);
             _lblPopulation.Text = string.Format(CultureInfo.InvariantCulture,
-                "理论人口承载力（{0}）：保守 {1} 人  ·  极限 {2} 人（计入发电机副产水）",
+                "理论人口承载力（{0}）：保守 {1} 人  ·  极限 {2} 人（按净水计；极限另计发电机副产水）",
                 profile.Name, _estimate.ConservativeDupes, _estimate.ExtremeDupes);
             _lblPopulation.ForeColor = C(ACC);
             _lblFormula.Text = _estimate.FormulaText;

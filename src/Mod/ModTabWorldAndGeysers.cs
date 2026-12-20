@@ -54,7 +54,7 @@ namespace ONITrainerMod
         bool _elemOnlyFav;
         string _elemFilter = "";
         int _selElemHash = -1528777920; // Oxygen default
-        string _selElemName = "氧气";
+        string _selElemName = "";
         int _selElemState = 1;
         float _selElemLowC = -183f;
         float _selElemHighC = 9999f;
@@ -83,6 +83,7 @@ namespace ONITrainerMod
             _tabWorldScroll = GUILayout.BeginScrollView(_tabWorldScroll);
             GUI.enabled = _inSave;
             EnsureElementsLoaded();
+            if (string.IsNullOrEmpty(_selElemName)) _selElemName = ModL10n.T("氧气", "Oxygen");
 
             // Card 1: 目标格元素写入
             ModUiTheme.BeginCard(ModL10n.T("目标格元素写入（支持气体 / 液体 / 任意自然固体块）", "Tile Element Brush (Gas / Liquid / Natural Solid Tile)"));
@@ -571,6 +572,21 @@ namespace ONITrainerMod
                     HighTempC = hiK - 273.15f,
                     Name = c[6]
                 });
+            }
+            if (_elements.Count > 0)
+            {
+                for (int i = 0; i < _elements.Count; i++)
+                {
+                    if (_elements[i].Hash == _selElemHash &&
+                        (string.IsNullOrEmpty(_selElemName) || _selElemName == "氧气" || _selElemName == "Oxygen"))
+                    {
+                        _selElemName = _elements[i].Name;
+                        _selElemState = _elements[i].State;
+                        _selElemLowC = _elements[i].LowTempC;
+                        _selElemHighC = _elements[i].HighTempC;
+                        break;
+                    }
+                }
             }
         }
 

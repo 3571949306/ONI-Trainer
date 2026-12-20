@@ -14,6 +14,9 @@ namespace ONITrainer
         public string ClusterName;
         public string StoryCode;
         public string MixingCode;
+        // SA-01：记录完整环境快照（旧 favorites.tsv 无这两列时读为空串，按旧行为降级）。
+        public string DlcFlags;
+        public string StoryIdsCsv;
         public string TraitSummary;
         public string PoiSummary;
         public string Note;
@@ -29,6 +32,8 @@ namespace ONITrainer
                 ClusterName = ClusterName ?? "",
                 StoryCode = StoryCode ?? "",
                 MixingCode = MixingCode ?? "",
+                DlcFlags = DlcFlags ?? "",
+                StoryIdsCsv = StoryIdsCsv ?? "",
                 TraitSummary = TraitSummary ?? "",
                 PoiSummary = PoiSummary ?? "",
                 Note = Note ?? "",
@@ -418,7 +423,9 @@ namespace ONITrainer
                         TraitSummary = Unescape(cols.Length > 6 ? cols[6] : ""),
                         PoiSummary = Unescape(cols.Length > 7 ? cols[7] : ""),
                         Note = Unescape(cols.Length > 8 ? cols[8] : ""),
-                        Timestamp = Unescape(cols.Length > 9 ? cols[9] : "")
+                        Timestamp = Unescape(cols.Length > 9 ? cols[9] : ""),
+                        DlcFlags = Unescape(cols.Length > 10 ? cols[10] : ""),
+                        StoryIdsCsv = Unescape(cols.Length > 11 ? cols[11] : "")
                     });
                 }
             }
@@ -447,7 +454,9 @@ namespace ONITrainer
                       .Append(Escape(r.TraitSummary)).Append('\t')
                       .Append(Escape(r.PoiSummary)).Append('\t')
                       .Append(Escape(r.Note)).Append('\t')
-                      .AppendLine(Escape(r.Timestamp));
+                      .Append(Escape(r.Timestamp)).Append('\t')
+                      .Append(Escape(r.DlcFlags)).Append('\t')
+                      .AppendLine(Escape(r.StoryIdsCsv));
                 }
                 File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
             }

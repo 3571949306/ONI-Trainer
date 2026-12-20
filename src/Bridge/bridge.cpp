@@ -858,9 +858,9 @@ static volatile float g_stress_cap = -1.f;
     static volatile int g_printpod_lock = 0;   // -1 = disabled
 static volatile int g_survival_mask = 0;     // bitmask for TickMainThread
 static volatile int g_logistics_mask = 0;    // bitmask for M2 logistics (512 | 1024)
-static char g_hcmd_in[2048] = {0};
+static char g_hcmd_in[65536] = {0};
 static char g_hcmd_out[65536] = {0};
-static char g_prev_in[2048] = {0};
+static char g_prev_in[65536] = {0};
 static char g_prev_out[2048] = {0};
 static int g_frame = 0;
 static int set_stress_cap(float cap);
@@ -2897,7 +2897,9 @@ static void proc_cmd(char* buf, char* out, int outsz) {
         g_hcmd_out[0] = 0;
         QcCmd c; memset(&c, 0, sizeof(c)); c.type = QC_HELPER_CMD;
         int res = 0;
-        int st = qc_run_sync(c, 5000, &res);
+        // 复核 BR-04/PB-01：客户端 RunHelperCmd 最长等到 25s（TECHICONS 等），服务端必须
+        // 不先于客户端超时，否则会误报失败且迟到任务继续执行/覆盖共享 g_hcmd_in。
+        int st = qc_run_sync(c, 30000, &res);
         if (st == 1) {
             strncpy(out, g_hcmd_out, outsz - 1);
             out[outsz - 1] = 0;
@@ -3452,7 +3454,9 @@ static DWORD WINAPI pipe_thread(void* p) {
             continue;
         }
         for (;;) {
-            char buf[2048];
+            // 复核 BR-03：消息模式管道按消息返回；原先 2048 字节缓冲会把 >2047 字节的
+            // PREVIEW/BATCHPOI 等负载当作断线。与客户端 64K 读写缓冲对齐。
+            char buf[65536];
             DWORD n = 0;
             if (!ReadFile(h, buf, sizeof(buf) - 1, &n, 0) || n == 0) break;
             buf[n] = 0;
@@ -3461,12 +3465,21 @@ static DWORD WINAPI pipe_thread(void* p) {
             DWORD w = 0;
             if (!WriteFile(h, out, (DWORD)strlen(out) + 1, &w, 0)) break;
         }
-        // 修改器断开（关闭/崩溃）时立刻停止每帧校准并把 Helper 状态清零，避免镜头被永久锁死
+        // 修改器断开（关闭/崩溃）时立刻停止每帧校准并把 Helper 状态清零，避免镜头/倍速/物流被永久锁死
+        g_survival_mask = 0;
+        g_logistics_mask = 0;
+        g_printpod_lock = 0;
+        g_stress_cap = -1.f;
         if (g_runtime_mode == 2) {
             if (g_coreclr_dispatch) {
                 char tmp[256];
                 coreclr_call("__CLIENT_DISCONNECTED__", tmp, sizeof(tmp));
             }
+        } else if (g_game_update_tramp && game_instance()) {
+            // Mono：在本进程下一帧主线程恢复速度/士气/helper 状态（不可在 pipe_thread 调 Unity/Mono）
+            QcCmd cc; memset(&cc, 0, sizeof(cc)); cc.type = QC_CLEANUP;
+            cc.i1 = 1; cc.i2 = 1; cc.f1 = 1.f; cc.f2 = 1.f;
+            qc_enqueue(cc);
         }
         DisconnectNamedPipe(h);
     }

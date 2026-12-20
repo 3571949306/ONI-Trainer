@@ -389,6 +389,7 @@ namespace ONITrainerMod
             else
             {
                 _pendingRestoreToggles = false;
+                _moraleRestoreRetry = false;
                 _colonyInfoText = ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
                 Log(ModL10n.T("[状态] 已回到主菜单（地图预览与种子筛选仍可用）",
                     "[Status] Returned to main menu (Seed Explorer remains active)"), false);
@@ -486,7 +487,20 @@ namespace ONITrainerMod
             List<string> restored = new List<string>();
             string p, e;
 
-            if (ModStorage.SavedStressCap >= 0f && !_moraleRestoreRetry)
+            // The scheduled retry pass exists ONLY for MORALEALL's done:0 retry. The other five
+            // toggles are independent and were already attempted in the first pass.
+            if (_moraleRestoreRetry)
+            {
+                RestoreSavedMoraleToggle(restored);
+                if (restored.Count > 0)
+                {
+                    Log(ModL10n.T("[自动恢复] 已启用上次保存的功能：", "[Restored] Re-enabled saved settings: ") +
+                        string.Join(", ", restored.ToArray()), false);
+                }
+                return;
+            }
+
+            if (ModStorage.SavedStressCap >= 0f)
             {
                 if (ExecOk("STRESS " + ModStorage.SavedStressCap.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
@@ -495,25 +509,7 @@ namespace ONITrainerMod
                     restored.Add(ModL10n.T("压力≤", "Stress<=") + _stressCapActive.ToString("0.#", CultureInfo.InvariantCulture) + "%");
                 }
             }
-            if (ModStorage.SavedMoraleBoost >= 0)
-            {
-                if (ExecOk("HELPERCMD MORALEALL " + ModStorage.SavedMoraleBoost.ToString(CultureInfo.InvariantCulture), out p, out e))
-                {
-                    _moraleBoostActive = ModStorage.SavedMoraleBoost;
-                    _moraleInput = _moraleBoostActive.ToString(CultureInfo.InvariantCulture);
-                    if (p != null && p.IndexOf("done:0", StringComparison.OrdinalIgnoreCase) >= 0 && !_moraleRestoreRetry)
-                    {
-                        _moraleRestoreRetry = true;
-                        _pendingRestoreToggles = true;
-                        _restoreTogglesAt = Time.unscaledTime + 1.8f;
-                    }
-                    else
-                    {
-                        restored.Add(ModL10n.T("士气+", "Morale+") + _moraleBoostActive);
-                    }
-                }
-            }
-            if (ModStorage.SavedMoraleExp >= 0f && !_moraleRestoreRetry)
+            if (ModStorage.SavedMoraleExp >= 0f)
             {
                 if (ExecOk("MORALEEXP " + ModStorage.SavedMoraleExp.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
@@ -522,7 +518,7 @@ namespace ONITrainerMod
                     restored.Add(ModL10n.T("需求≤", "Need<=") + _moraleExpActive.ToString("0.#", CultureInfo.InvariantCulture));
                 }
             }
-            if (ModStorage.SavedWorkSpeed > 0f && !_moraleRestoreRetry)
+            if (ModStorage.SavedWorkSpeed > 0f)
             {
                 if (ExecOk("HELPERCMD WORKSPEED " + ModStorage.SavedWorkSpeed.ToString("0.#", CultureInfo.InvariantCulture), out p, out e))
                 {
@@ -531,7 +527,7 @@ namespace ONITrainerMod
                     restored.Add(ModL10n.T("效率+", "Work+") + _workSpeedActive.ToString("0.#", CultureInfo.InvariantCulture));
                 }
             }
-            if (ModStorage.SavedSurvivalMask != 0 && !_moraleRestoreRetry)
+            if (ModStorage.SavedSurvivalMask != 0)
             {
                 if (ExecOk("SURVIVAL " + ModStorage.SavedSurvivalMask.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
@@ -539,7 +535,7 @@ namespace ONITrainerMod
                     restored.Add(ModL10n.T("生存锁", "VitalLocks"));
                 }
             }
-            if (ModStorage.SavedPrintPodLock && !_moraleRestoreRetry)
+            if (ModStorage.SavedPrintPodLock)
             {
                 if (ExecOk("PRINTPODLOCK 1", out p, out e))
                 {
@@ -548,11 +544,42 @@ namespace ONITrainerMod
                 }
             }
 
+            RestoreSavedMoraleToggle(restored);
+
             if (restored.Count > 0)
             {
                 Log(ModL10n.T("[自动恢复] 已启用上次保存的功能：", "[Restored] Re-enabled saved settings: ") +
                     string.Join(", ", restored.ToArray()), false);
             }
+        }
+
+        void RestoreSavedMoraleToggle(List<string> restored)
+        {
+            if (ModStorage.SavedMoraleBoost < 0) return;
+            string p, e;
+            if (!ExecOk("HELPERCMD MORALEALL " + ModStorage.SavedMoraleBoost.ToString(CultureInfo.InvariantCulture), out p, out e))
+                return;
+            bool doneZero = p != null && p.IndexOf("done:0", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (doneZero)
+            {
+                if (!_moraleRestoreRetry)
+                {
+                    _moraleRestoreRetry = true;
+                    _pendingRestoreToggles = true;
+                    _restoreTogglesAt = Time.unscaledTime + 1.8f;
+                }
+                else
+                {
+                    _moraleRestoreRetry = false;
+                    Log(ModL10n.T("[提示] 士气恢复仍未找到可作用的复制人（done:0），已停止重试，不再标记为已恢复。",
+                        "[Note] Morale restore still found no affected duplicants (done:0); stopped retrying and did not mark it as restored."), false);
+                }
+                return;
+            }
+            _moraleRestoreRetry = false;
+            _moraleBoostActive = ModStorage.SavedMoraleBoost;
+            _moraleInput = _moraleBoostActive.ToString(CultureInfo.InvariantCulture);
+            restored.Add(ModL10n.T("士气+", "Morale+") + _moraleBoostActive);
         }
 
         void RefreshSaveIdentity()
@@ -650,7 +677,7 @@ namespace ONITrainerMod
             }
             else if (string.Equals(main, "ALLDONE", StringComparison.OrdinalIgnoreCase))
             {
-                _researchStatusText = ModL10n.F("方案已全部完成：{0}", "Completed: {0}", plan != null ? plan.Name : "");
+                _researchStatusText = ModL10n.F("方案已全部完成：{0}", "Completed: {0}", plan != null ? ModL10n.ResearchPlanDisplayName(plan.Name) : "");
             }
             else if (main.StartsWith("NONE", StringComparison.OrdinalIgnoreCase))
             {

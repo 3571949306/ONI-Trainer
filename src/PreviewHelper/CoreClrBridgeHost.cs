@@ -380,6 +380,19 @@ namespace ONIPreviewHelper
             }
             if (string.Equals(buf, "__CLIENT_DISCONNECTED__", StringComparison.OrdinalIgnoreCase))
             {
+                // 复核 BR-01：修改器崩溃/关闭后立刻清桥接状态；若仍在存档内，在主线程恢复
+                // 速度/士气/压力并清 helper 状态（不能停留在空操作）。
+                s_moonoSurvivalMask = 0;
+                s_moonoLogisticsMask = 0;
+                s_moonoPrintPodLock = false;
+                s_moonoStressCap = -1f;
+                try
+                {
+                    if (IsWorldPresent())
+                        RunOnMainThreadSync(() => DispatchCoreClrCommand("CLEANUP 1 1 1 1"), 4000);
+                }
+                catch { }
+                try { s_moonoMoraleApplied.Clear(); } catch { }
                 return "OK";
             }
             if (string.Equals(buf, "PING", StringComparison.OrdinalIgnoreCase))
@@ -551,12 +564,17 @@ namespace ONIPreviewHelper
             {
                 if (!IsWorldPresent()) return "ERR not-in-save";
                 string args = buf.Substring(10).Trim();
-                return RunOnMainThreadSync(() => ExecMainThread(args), 6000);
+                // 复核 BR-04/PB-01：客户端 RunHelperCmd 最长等 25s，服务端不得先 6s 超时
+                return RunOnMainThreadSync(() => ExecMainThread(args), 30000);
             }
             if (buf.StartsWith("MENUCMD ", StringComparison.OrdinalIgnoreCase))
             {
                 if (IsWorldPresent()) return "ERR in-save";
                 string args = buf.Substring(8).Trim();
+                // 复核 PA-01：TECHICONS 等菜单命令会走 Unity 渲染 API，必须回主线程执行；
+                // 主菜单也存在 PlayerLoop hook。无 hook 时退回旧路径。
+                if (EnsureMoonoLoopHook())
+                    return RunOnMainThreadSync(() => ExecMenuThread(args), 40000);
                 return ExecMenuThread(args);
             }
             if (buf.StartsWith("PREVIEW ", StringComparison.OrdinalIgnoreCase))

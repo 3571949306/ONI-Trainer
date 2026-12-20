@@ -537,6 +537,8 @@ namespace ONITrainer
                 ClusterName = !string.IsNullOrEmpty(ent.ClusterName) ? ent.ClusterName : (_cluster != null ? _cluster.DisplayName : ""),
                 StoryCode = ent.StoryCode,
                 MixingCode = ent.MixingCode,
+                DlcFlags = ent.DlcFlags ?? "",
+                StoryIdsCsv = "",
                 TraitSummary = ent.TraitSummary,
                 PoiSummary = ent.PoiSummary,
                 Note = ent.Note

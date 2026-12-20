@@ -1298,6 +1298,16 @@ namespace ONITrainer
 
         void ResetToggleBadges()
         {
+            if (_bridge != null)
+            {
+                // 复核 L-02/BR-01：离档/重连时清掉 helper 的生存锁、物流、士气、压力等全部状态；
+                // 随后 RestoreSavedTogglesOnConnect 会按当前设置重新下发（含 0），不会沿用上一个存档的 mask。
+                try { _bridge.Cmd("CLEANUP 1 1 1 1", 200, 400); } catch { }
+            }
+            if (_survivalMask != 0 && _bridge != null)
+            {
+                try { _bridge.Cmd("SURVIVAL 0", 200, 500); } catch { }
+            }
             if (_printPodLockActive && _bridge != null)
             {
                 try { _bridge.Cmd("PRINTPODLOCK 0", 200, 500); } catch { }
@@ -1318,6 +1328,21 @@ namespace ONITrainer
             SyncSavedToggleBadgesDisconnected();
             RefreshSnapshotList();
             if (_featurePage != null) _featurePage.OnDisconnected();
+        }
+
+        // 复核 TC-01：检测到新进程处于沙盒/启动器/无权限/未就绪时，必须丢弃旧连接状态，
+        // 不能把上一个存档的 _bridge/_inSave 当成当前已就绪。
+        void ClearStaleConnectionState()
+        {
+            _pid = 0;
+            _runtimeKind = GameRuntimeKind.None;
+            _bridge = null;
+            _info = null;
+            _inSave = false;
+            _lastGamePtr = 0;
+            _timeScale = IntPtr.Zero;
+            Mem.Detach();
+            ResetToggleBadges();
         }
 
         void SyncSavedToggleBadgesDisconnected()
@@ -2118,6 +2143,7 @@ namespace ONITrainer
         void AutoWatchLoop()
         {
             int failedPid = 0;
+            int failedAt = 0;
             int warnedPid = 0;
             int connectRetries = 0;
             int queryFails = 0;
@@ -2160,6 +2186,16 @@ namespace ONITrainer
                         }
                         _stopWatch.Wait(1200);
                         continue;
+                    }
+
+                    if ((gp.IsSandboxed || gp.IsLauncherOnly || gp.AccessDenied || gp.Runtime == GameRuntimeKind.None)
+                        && (_bridge != null || _inSave || _pid != 0))
+                    {
+                        ClearStaleConnectionState();
+                        failedPid = 0;
+                        warnedPid = 0;
+                        connectRetries = 0;
+                        queryFails = 0;
                     }
 
                     if (gp.IsSandboxed)
@@ -2224,13 +2260,19 @@ namespace ONITrainer
                     {
                         if (failedPid == _pid)
                         {
-                            _stopWatch.Wait(2500);
-                            continue;
+                            if (unchecked(Environment.TickCount - failedAt) < 10000)
+                            {
+                                _stopWatch.Wait(2500);
+                                continue;
+                            }
+                            failedPid = 0;
+                            failedAt = 0;
+                            connectRetries = 0;
                         }
 
                         if (_runtimeKind == GameRuntimeKind.Mono && !Mem.Attach(_pid))
                         {
-                            failedPid = _pid;
+                            failedPid = _pid; failedAt = Environment.TickCount;
                             SetStatus(ConnPhase.Error, "● 权限不足，请以管理员运行", ERR, "Mem.Attach failed：无法访问游戏进程，可能权限不足");
                             Log("[失败] 无法访问游戏进程，请右键以管理员身份运行修改器");
                             _stopWatch.Wait(2500);
@@ -2241,7 +2283,7 @@ namespace ONITrainer
                         string dllPath = Bridge.EnsureBridgeDll(out dllErr);
                         if (dllPath == null)
                         {
-                            failedPid = _pid;
+                            failedPid = _pid; failedAt = Environment.TickCount;
                             SetStatus(ConnPhase.Error, "● 启动组件异常", ERR, dllErr);
                             Log("[失败] " + dllErr);
                             _stopWatch.Wait(2500);
@@ -2257,7 +2299,7 @@ namespace ONITrainer
                             bool fatal = connErr != null && (connErr.Contains("管理员") || connErr.Contains("缺少"));
                             if (fatal || connectRetries >= 3)
                             {
-                                failedPid = _pid;
+                                failedPid = _pid; failedAt = Environment.TickCount;
                                 SetStatus(ConnPhase.Error, "● 连接游戏失败", ERR, connErr);
                                 Log("[失败] " + (connErr ?? "连接游戏失败"));
                             }
@@ -2272,7 +2314,7 @@ namespace ONITrainer
                                 connectRetries++;
                                 if (connectRetries >= 3)
                                 {
-                                    failedPid = _pid;
+                                    failedPid = _pid; failedAt = Environment.TickCount;
                                     SetStatus(ConnPhase.Error, "● 连接游戏失败", ERR, helpErr);
                                     Log("[失败] " + (helpErr ?? "连接游戏失败"));
                                 }
@@ -4127,7 +4169,8 @@ namespace ONITrainer
             bool needStress = _stressActive;
             bool needMorale = _moraleActive;
             bool needMoraleExp = _moraleExpActive;
-            bool needHelperCleanup = _workSpeedActive || _survivalMask != 0 || _printPodLockActive;
+            // 复核 BR-02/L-01：只要桥仍存在就发 CLEANUP，避免仅开启物流或其它未列状态时漏清理。
+            bool needHelperCleanup = _bridge != null;
             Bridge br = _bridge;
             int pid = _pid;
             IntPtr ts = _timeScale;

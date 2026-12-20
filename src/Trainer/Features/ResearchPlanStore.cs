@@ -452,6 +452,8 @@ namespace ONITrainer.Features
                             _plans.Add(mp);
                             _defaultPlanName = mp.Name;
                             _activePlanName = mp.Name;
+                            // FC-09：旧队列已迁移为普通预案，清空旧键并停止往返写回，避免以后 CountPresetsLocked()==0 时旧队列复生
+                            try { FeatureSettings.SetResearchQueue(new string[0]); } catch { }
                         }
                     }
                 }
@@ -952,6 +954,12 @@ namespace ONITrainer.Features
                                 break;
                             }
                         }
+                        // 与 DeletePlan 一致：清除所有指向被删预案的存档绑定，防止同名新建后被旧绑定静默命中
+                        foreach (KeyValuePair<string, SavePlanBinding> kv in _saveBindings)
+                        {
+                            if (kv.Value != null && string.Equals(kv.Value.PresetName, item.Name, StringComparison.OrdinalIgnoreCase))
+                                kv.Value.PresetName = "";
+                        }
                     }
                 }
 
@@ -1066,9 +1074,16 @@ namespace ONITrainer.Features
 
         public static void AddTechWithPrereqs(TechGraphData graph, List<string> planList, string techId)
         {
+            AddTechWithPrereqs(graph, planList, techId, true);
+        }
+
+        // skipCompletedPrereqs=false 用于共享预案：即使当前只是实时科技树视图（Complete 标记来自某个存档），
+        // 也必须把已完成的前置一并纳入预案，避免预案在其他存档缺前置；存档模式保持 true 以跳过已完成项。
+        public static void AddTechWithPrereqs(TechGraphData graph, List<string> planList, string techId, bool skipCompletedPrereqs)
+        {
             if (planList == null || string.IsNullOrEmpty(techId)) return;
             HashSet<string> visiting = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            InsertWithPrereqsDfs(graph, planList, techId, visiting);
+            InsertWithPrereqsDfs(graph, planList, techId, visiting, skipCompletedPrereqs);
             EnforceTopologicalOrder(graph, planList);
         }
 
@@ -1223,7 +1238,7 @@ namespace ONITrainer.Features
             EnforceTopologicalOrder(graph, planList);
         }
 
-        static void InsertWithPrereqsDfs(TechGraphData graph, List<string> planList, string techId, HashSet<string> visiting)
+        static void InsertWithPrereqsDfs(TechGraphData graph, List<string> planList, string techId, HashSet<string> visiting, bool skipCompletedPrereqs)
         {
             if (ContainsIgnoreCase(planList, techId) || visiting.Contains(techId)) return;
             visiting.Add(techId);
@@ -1236,8 +1251,8 @@ namespace ONITrainer.Features
                     {
                         string req = node.RequiredIds[i];
                         TechNodeInfo rn;
-                        if (graph.ById.TryGetValue(req, out rn) && rn != null && rn.Complete) continue;
-                        InsertWithPrereqsDfs(graph, planList, req, visiting);
+                        if (skipCompletedPrereqs && graph.ById.TryGetValue(req, out rn) && rn != null && rn.Complete) continue;
+                        InsertWithPrereqsDfs(graph, planList, req, visiting, skipCompletedPrereqs);
                     }
                 }
             }
