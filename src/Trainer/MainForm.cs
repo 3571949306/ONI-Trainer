@@ -271,7 +271,7 @@ namespace ONITrainer
         volatile bool _busy;
         volatile bool _closing;
         volatile bool _inSave;
-        bool _speedApplied, _stressActive, _moraleActive, _moraleExpActive, _workSpeedActive, _printPodLockActive;
+        bool _speedApplied, _gamePaused, _stressActive, _moraleActive, _moraleExpActive, _workSpeedActive, _printPodLockActive;
         int _survivalMask;
         float _currentSpeed = 1f;
         int _workSpeedBonus;
@@ -285,13 +285,16 @@ namespace ONITrainer
         Label _status;
         Label _lblGameState;
         System.Windows.Forms.Timer _gameStateTimer;
+        System.Windows.Forms.Timer _speedSyncTimer;
         int _gameStatePolling;
+        int _speedSyncPolling;
+        IMessageFilter _speedKeyFilter;
         RichTextBox _log;
         NumericUpDown _numStress, _numMorale, _numMoraleExp, _numMass, _numTemp;
         UiStepSlider _sldSpeed;
         Elem _curElem;
         List<Elem> _allElems = new List<Elem>();
-        Button _btnOverlayToggle, _btnPickElem, _btnTech, _btnTechPath, _btnSkillAdd, _btnSkillAll, _btnDupe, _btnSpawn, _btnReveal, _btnStudyAll;
+        Button _btnPause, _btnOverlayToggle, _btnPickElem, _btnTech, _btnTechPath, _btnSkillAdd, _btnSkillAll, _btnDupe, _btnSpawn, _btnReveal, _btnStudyAll;
         Label _lblElem, _lblPhaseHint, _lblSpeedState;
         Label _lblStressState, _lblMoraleState, _lblMoraleExpState, _lblWorkState, _lblLogHdr;
         Button _btnClearLog, _btnGeyserEdit;
@@ -344,6 +347,13 @@ namespace ONITrainer
             _gameStateTimer.Tick += (s, e) => PollGameState();
             _gameStateTimer.Start();
 
+            _speedSyncTimer = new System.Windows.Forms.Timer { Interval = 450 };
+            _speedSyncTimer.Tick += (s, e) => PollSpeedStatus();
+            _speedSyncTimer.Start();
+
+            _speedKeyFilter = new TrainerSpeedKeyFilter(this);
+            Application.AddMessageFilter(_speedKeyFilter);
+
             _settingsChangedHandler = OnGlobalSettingsChanged;
             TrainerSettings.SettingsChanged += _settingsChangedHandler;
             _languageChangedHandler = OnGlobalLanguageChanged;
@@ -374,7 +384,20 @@ namespace ONITrainer
                     if (_closing || IsDisposed || !IsHandleCreated) return;
                     int cycle = 0, dupes = 0;
                     double pct = 0, stress = -1, morale = -1;
-                    if (!string.IsNullOrEmpty(resp)) ParseColonyInfo(resp, ref cycle, ref pct, ref dupes, ref stress, ref morale);
+                    if (!string.IsNullOrEmpty(resp))
+                    {
+                        ParseColonyInfo(resp, ref cycle, ref pct, ref dupes, ref stress, ref morale);
+                        bool hasSpd, pFlag;
+                        float spdVal;
+                        ParseSpeedStatus(resp, out hasSpd, out pFlag, out spdVal);
+                        if (hasSpd)
+                        {
+                            _gamePaused = pFlag;
+                            _currentSpeed = spdVal;
+                            _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
+                            UpdateSpeedUiState();
+                        }
+                    }
                     string text;
                     if (cycle > 0)
                     {
@@ -579,11 +602,13 @@ namespace ONITrainer
             gTechSpeed.Controls.Add(_btnTechPath);
             gTechSpeed.Controls.Add(Lbl("解锁后自动刷新建造菜单，无需重进", 542, 30, 244, SUB));
 
-            gTechSpeed.Controls.Add(Lbl("游戏倍速", 16, 76, 68, TXT));
+            _btnPause = B("⏸ 暂停", 16, 73, 74, 28, false);
+            _btnPause.Click += (s, e) => TogglePauseFromUi();
+            gTechSpeed.Controls.Add(_btnPause);
             _sldSpeed = new UiStepSlider
             {
-                Location = new Point(88, 64),
-                Size = new Size(452, 54),
+                Location = new Point(94, 64),
+                Size = new Size(442, 54),
                 BackColor = C(CARD),
                 ForeColor = C(TXT)
             };
@@ -591,11 +616,11 @@ namespace ONITrainer
             {
                 string fmt = UiStepSlider.FormatSpeed(v);
                 SetToggleBadge(_lblSpeedState, Math.Abs(v - 1f) > 0.01f,
-                    Math.Abs(v - 1f) > 0.01f ? ("拖动：" + fmt + "x（松开生效）") : "当前：1x（退出自动恢复）");
+                    Math.Abs(v - 1f) > 0.01f ? ("拖动：" + fmt + "x（松开生效）") : "当前：1x（空格暂停 / Tab切速）");
             };
             _sldSpeed.StepCommitted += v => ApplySpeed(v);
             gTechSpeed.Controls.Add(_sldSpeed);
-            _lblSpeedState = StateLbl(548, 74, 236, "当前：1x（退出自动恢复）");
+            _lblSpeedState = StateLbl(542, 74, 242, "当前：1x（空格暂停 / Tab切速）");
             gTechSpeed.Controls.Add(_lblSpeedState);
 
             GroupBox gBasicDupePod = Card("复制人技能与打印舱", 16, 150, 800, 114);
@@ -1278,6 +1303,7 @@ namespace ONITrainer
                 try { _bridge.Cmd("PRINTPODLOCK 0", 200, 500); } catch { }
             }
             _speedApplied = false;
+            _gamePaused = false;
             _stressActive = false;
             _moraleActive = false;
             _moraleExpActive = false;
@@ -1287,8 +1313,7 @@ namespace ONITrainer
             _workSpeedBonus = 0;
             _printPodLockActive = false;
             _backupDoneForPtr = 0;
-            SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(1f); });
-            SetToggleBadge(_lblSpeedState, false, "当前：1x（退出自动恢复）");
+            UpdateSpeedUiState();
             SetToggleBadge(_lblUndoState, false, "暂无可撤销操作");
             SyncSavedToggleBadgesDisconnected();
             RefreshSnapshotList();
@@ -1547,6 +1572,7 @@ namespace ONITrainer
                 IsReady = () => _inSave && _bridge != null,
                 GetStatusText = () => _phase == ConnPhase.Ready ? "已连接" : (_pid == 0 ? "等待游戏" : "等待存档"),
                 GetCurrentSpeed = () => _currentSpeed,
+                GetGamePaused = () => _gamePaused,
                 GetCurrentElement = () => _curElem != null ? _curElem.Name : "未选择",
                 GetStressActive = () => _stressActive,
                 GetMoraleActive = () => _moraleActive,
@@ -1556,6 +1582,7 @@ namespace ONITrainer
                 GetPrintPodLock = () => _printPodLockActive,
                 IsWorkshopFeatureOn = fid => _featurePage != null && _featurePage.IsFeatureRunningOrEnabled(fid),
                 ApplySpeed = v => { float nv = UiStepSlider.NormalizeStop(v); SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(nv); }); ApplySpeed(nv); },
+                TogglePause = TogglePauseFromUi,
                 ToggleStress = ToggleStressFromOverlay,
                 ToggleMorale = ToggleMoraleFromOverlay,
                 ToggleMoraleExp = ToggleMoraleExpFromOverlay,
@@ -3330,34 +3357,238 @@ namespace ONITrainer
             });
         }
 
-        // ---------- Speed ----------
+        // ---------- Speed & Pause ----------
+        sealed class TrainerSpeedKeyFilter : IMessageFilter
+        {
+            const int WM_KEYDOWN = 0x0100;
+            readonly MainForm _owner;
+
+            public TrainerSpeedKeyFilter(MainForm owner)
+            {
+                _owner = owner;
+            }
+
+            static bool IsTextInputControl(Control ctl)
+            {
+                Control cur = ctl;
+                while (cur != null)
+                {
+                    if (cur is TextBoxBase || cur is UpDownBase || cur is NumericUpDown) return true;
+                    ComboBox cb = cur as ComboBox;
+                    if (cb != null && cb.DropDownStyle != ComboBoxStyle.DropDownList) return true;
+                    cur = cur.Parent;
+                }
+                return false;
+            }
+
+            public bool PreFilterMessage(ref Message m)
+            {
+                if (m.Msg != WM_KEYDOWN) return false;
+                if (_owner == null || _owner._closing || _owner.IsDisposed) return false;
+                if (!_owner._inSave || _owner._bridge == null) return false;
+                if (Control.ModifierKeys != Keys.None) return false;
+
+                Keys key = (Keys)((int)m.WParam & (int)Keys.KeyCode);
+                if (key != Keys.Space && key != Keys.Tab) return false;
+
+                Control ctl = Control.FromHandle(m.HWnd);
+                if (IsTextInputControl(ctl)) return false;
+
+                // Ignore key auto-repeat while holding Space/Tab down.
+                if (((long)m.LParam & 0x40000000L) != 0) return true;
+
+                if (key == Keys.Space)
+                    _owner.TogglePauseFromUi();
+                else
+                    _owner.CycleSpeedFromUi();
+                return true;
+            }
+        }
+
+        static void ParseSpeedStatus(string resp, out bool hasSpeed, out bool paused, out float spd)
+        {
+            hasSpeed = false;
+            paused = false;
+            spd = 1f;
+            if (string.IsNullOrEmpty(resp)) return;
+            bool gotP = false, gotS = false;
+            string[] parts = resp.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i].Trim();
+                if (part.StartsWith("OK ", StringComparison.OrdinalIgnoreCase))
+                    part = part.Substring(3).Trim();
+                int idx = part.IndexOf(':');
+                if (idx <= 0) continue;
+                string k = part.Substring(0, idx).Trim();
+                string v = part.Substring(idx + 1).Trim();
+                if (k == "paused") { paused = (v == "1"); gotP = true; }
+                else if (k == "speed")
+                {
+                    float sv;
+                    if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out sv) && sv > 0.05f)
+                    {
+                        spd = sv;
+                        gotS = true;
+                    }
+                }
+            }
+            hasSpeed = gotP || gotS;
+        }
+
+        void UpdateSpeedUiState()
+        {
+            SetUi(() =>
+            {
+                if (_closing || IsDisposed) return;
+                if (_sldSpeed != null) _sldSpeed.SetValueSilently(_currentSpeed);
+                string fmt = UiStepSlider.FormatSpeed(_currentSpeed);
+                if (_btnPause != null)
+                {
+                    _btnPause.Text = _gamePaused
+                        ? TrainerL10n.T("▶ 继续", "▶ Play")
+                        : TrainerL10n.T("⏸ 暂停", "⏸ Pause");
+                    _btnPause.BackColor = C(_gamePaused ? ACC : BTN);
+                    _btnPause.ForeColor = C(_gamePaused ? BG : TXT);
+                }
+                if (_gamePaused)
+                    SetToggleBadge(_lblSpeedState, true, "已暂停 · 预设 " + fmt + "x（空格继续）");
+                else
+                    SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + fmt + "x") : "当前：1x（空格暂停 / Tab切速）");
+            });
+        }
+
+        void PollSpeedStatus()
+        {
+            if (_closing || IsDisposed || _busy || !_inSave || _bridge == null) return;
+            if (Interlocked.CompareExchange(ref _speedSyncPolling, 1, 0) != 0) return;
+            Bridge br = _bridge;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string err;
+                    string resp = br.RunHelperCmd("SPEEDCTL status", out err, 1200);
+                    if (_closing || IsDisposed || !IsHandleCreated) return;
+                    bool hasSpd, pFlag;
+                    float spdVal;
+                    ParseSpeedStatus(resp, out hasSpd, out pFlag, out spdVal);
+                    if (hasSpd && (pFlag != _gamePaused || Math.Abs(spdVal - _currentSpeed) > 0.02f))
+                    {
+                        _gamePaused = pFlag;
+                        _currentSpeed = spdVal;
+                        _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
+                        UpdateSpeedUiState();
+                    }
+                }
+                catch { }
+                finally { Interlocked.Exchange(ref _speedSyncPolling, 0); }
+            });
+        }
+
+        void TogglePauseFromUi()
+        {
+            if (_closing || IsDisposed || !_inSave || _bridge == null) return;
+            Bridge br = _bridge;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string err;
+                    string resp = br.RunHelperCmd("SPEEDCTL toggle_pause", out err, 2000);
+                    bool hasSpd, pFlag;
+                    float spdVal;
+                    ParseSpeedStatus(resp, out hasSpd, out pFlag, out spdVal);
+                    if (hasSpd)
+                    {
+                        _gamePaused = pFlag;
+                        _currentSpeed = spdVal;
+                        _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
+                        UpdateSpeedUiState();
+                        string fmt = UiStepSlider.FormatSpeed(spdVal);
+                        Log(pFlag ? "[完成] 游戏已暂停" : "[完成] 游戏已继续（" + fmt + "x）");
+                        NotifyInGame(pFlag ? "已暂停" : ("继续 " + fmt + "x"));
+                    }
+                    else if (!string.IsNullOrEmpty(err))
+                    {
+                        Log("[失败] 切换暂停：" + ErrReason(err));
+                    }
+                }
+                catch { }
+            });
+        }
+
+        void CycleSpeedFromUi()
+        {
+            if (_closing || IsDisposed || !_inSave || _bridge == null) return;
+            Bridge br = _bridge;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string err;
+                    string resp = br.RunHelperCmd("SPEEDCTL cycle", out err, 2000);
+                    bool hasSpd, pFlag;
+                    float spdVal;
+                    ParseSpeedStatus(resp, out hasSpd, out pFlag, out spdVal);
+                    if (hasSpd)
+                    {
+                        _gamePaused = pFlag;
+                        _currentSpeed = spdVal;
+                        _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
+                        UpdateSpeedUiState();
+                        string fmt = UiStepSlider.FormatSpeed(spdVal);
+                        Log("[完成] 游戏倍速已设为 " + fmt + "x");
+                        NotifyInGame("倍速 " + fmt + "x");
+                    }
+                    else if (!string.IsNullOrEmpty(err))
+                    {
+                        Log("[失败] 循环切速：" + ErrReason(err));
+                    }
+                }
+                catch { }
+            });
+        }
+
         void ApplySpeed(float v)
         {
             float spd = Math.Max(0.5f, Math.Min(7f, v));
             string fmt = UiStepSlider.FormatSpeed(spd);
             if (!EnsureReady())
             {
-                SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(_currentSpeed); });
-                string curFmt = UiStepSlider.FormatSpeed(_currentSpeed);
-                SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + curFmt + "x") : "当前：1x（退出自动恢复）");
+                UpdateSpeedUiState();
                 return;
             }
             RunBg("设置游戏倍速", () =>
             {
+                string err;
+                string hResp = _bridge.RunHelperCmd("SPEEDCTL set:" + fmt, out err, 3000);
+                bool hasSpd, pFlag;
+                float spdVal;
+                ParseSpeedStatus(hResp, out hasSpd, out pFlag, out spdVal);
+                if (hasSpd)
+                {
+                    _gamePaused = pFlag;
+                    _currentSpeed = spdVal;
+                    _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
+                    UpdateSpeedUiState();
+                    Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + fmt + "x");
+                    NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + fmt + "x"));
+                    return;
+                }
                 string resp = _bridge.Cmd("SPEED " + fmt, 1000, 4000);
                 int res;
                 if (ParseDone(resp, out res))
                 {
                     _currentSpeed = spd;
                     _speedApplied = (Math.Abs(spd - 1f) > 0.01f);
-                    SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(spd); });
-                    SetToggleBadge(_lblSpeedState, _speedApplied, _speedApplied ? ("已开启：" + fmt + "x") : "当前：1x（退出自动恢复）");
+                    UpdateSpeedUiState();
                     Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + fmt + "x");
                     NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + fmt + "x"));
                 }
                 else
                 {
-                    SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(_currentSpeed); });
+                    UpdateSpeedUiState();
                     Log("[失败] 设置倍速：" + ErrReason(resp));
                 }
             });
@@ -3881,6 +4112,8 @@ namespace ONITrainer
         {
             _closing = true;
             try { _stopWatch.Set(); } catch { }
+            try { if (_speedKeyFilter != null) Application.RemoveMessageFilter(_speedKeyFilter); } catch { }
+            try { if (_speedSyncTimer != null) { _speedSyncTimer.Stop(); _speedSyncTimer.Dispose(); } } catch { }
             if (_overlayForm != null && !_overlayForm.IsDisposed)
                 _overlayForm.Close();
             if (_settingsChangedHandler != null)

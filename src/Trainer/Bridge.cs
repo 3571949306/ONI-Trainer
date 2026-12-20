@@ -569,6 +569,22 @@ namespace ONITrainer
             return path;
         }
 
+        static string ToSafeMonoPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            bool hasNonAscii = false;
+            for (int i = 0; i < path.Length; i++)
+            {
+                if (path[i] > 127) { hasNonAscii = true; break; }
+            }
+            if (!hasNonAscii) return path;
+            string dir = Path.GetDirectoryName(path);
+            string fn = Path.GetFileName(path);
+            if (string.IsNullOrEmpty(dir)) return path;
+            string sdir = ToShortPath(dir);
+            return string.IsNullOrEmpty(fn) ? sdir : Path.Combine(sdir, fn);
+        }
+
         public bool EnsureHelperLoaded(out string err)
         {
             err = null;
@@ -583,7 +599,7 @@ namespace ONITrainer
             }
             else
             {
-                req = "LOADHELPER " + ToShortPath(path);
+                req = "LOADHELPER " + ToSafeMonoPath(path);
             }
             string resp = Cmd(req, 2500, 12000);
             if (resp != null && resp.StartsWith("OK"))

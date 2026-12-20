@@ -61,6 +61,14 @@ namespace ONITrainerMod
 
         void DrawInfoCardWindow(int id)
         {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("鼠标悬停增强信息卡", "Enhanced Hover Info Card"),
+                ModL10n.T("只读浮层 · 4Hz 实时采样", "Read-only · 4Hz live"),
+                false, ref _infoShaded, out closed);
+            if (closed) { ModStorage.ShowInfoCard = false; ModStorage.Save(); return; }
+            if (_infoShaded) return;
+
             if (Time.unscaledTime >= _nextInfoPollAt)
             {
                 _nextInfoPollAt = Time.unscaledTime + 0.25f;
@@ -69,11 +77,6 @@ namespace ONITrainerMod
                 if (parsed != null) { _infoCard = parsed; _infoErr = ""; }
                 else _infoErr = raw;
             }
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("鼠标悬停增强信息卡", "Enhanced Hover Info Card"), ModUiTheme.BoldLabelStyle, GUILayout.ExpandWidth(true));
-            if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(24f))) { ModStorage.ShowInfoCard = false; ModStorage.Save(); }
-            GUILayout.EndHorizontal();
 
             if (_infoCard == null)
             {
@@ -101,11 +104,18 @@ namespace ONITrainerMod
                 if (_infoCard.Entities.Length > 0)
                     GUILayout.Label(ModL10n.T("实体：", "Entities: ") + string.Join(", ", _infoCard.Entities), ModUiTheme.SubLabelStyle);
             }
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
         }
 
         void DrawGeyserTrackerWindow(int id)
         {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("间歇泉倒计时提示", "Geyser Timer Overlay"),
+                ModL10n.T("镜头附近 / 选定泉", "Nearby / Selected"),
+                false, ref _geyserShaded, out closed);
+            if (closed) { ModStorage.ShowGeyserTracker = false; ModStorage.Save(); return; }
+            if (_geyserShaded) return;
+
             if (Time.unscaledTime >= _nextGeyserPollAt)
             {
                 _nextGeyserPollAt = Time.unscaledTime + 1.0f;
@@ -117,11 +127,6 @@ namespace ONITrainerMod
                 else
                     _geyserLive = new GeyserLiveRow { NotFound = (e ?? "").Contains("none"), Error = e ?? "" };
             }
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("镜头附近 / 选定间歇泉倒计时", "Nearby / Selected Geyser Timer"), ModUiTheme.BoldLabelStyle, GUILayout.ExpandWidth(true));
-            if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(24f))) { ModStorage.ShowGeyserTracker = false; ModStorage.Save(); }
-            GUILayout.EndHorizontal();
 
             if (_geyserLive.Ok)
             {
@@ -154,11 +159,18 @@ namespace ONITrainerMod
                 }
             }
             GUILayout.EndScrollView();
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
         }
 
         void DrawGasOverlayWindow(int id)
         {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("气体分布视图", "Gas Distribution Map"),
+                ModL10n.T("元素 / 气压 / 温度 / 氧气", "Element / Pressure / Temp / O2"),
+                false, ref _gasShaded, out closed);
+            if (closed) { ModStorage.ShowGasOverlay = false; ModStorage.Save(); return; }
+            if (_gasShaded) return;
+
             if (Time.unscaledTime >= _nextGasPollAt)
             {
                 _nextGasPollAt = Time.unscaledTime + 1.2f;
@@ -172,7 +184,6 @@ namespace ONITrainerMod
             if (ModUiTheme.ToggleButton(ModL10n.T("氧气", "Oxygen"), _gasMode == ModGasViewMode.ByOxygen)) { _gasMode = ModGasViewMode.ByOxygen; RenderGas(); }
             if (GUILayout.Button(ModL10n.T("重置视角", "Reset View"), ModUiTheme.ChipOffStyle)) _gasCanvas.Reset();
             if (GUILayout.Button(ModL10n.T("导出PNG", "Export PNG"), ModUiTheme.ChipOffStyle)) ExportOverlayTexture(_gasTex, "gas");
-            if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(24f))) { ModStorage.ShowGasOverlay = false; ModStorage.Save(); }
             GUILayout.EndHorizontal();
 
             if (_gasSnap != null && _gasSnap.Worlds.Count > 1)
@@ -270,11 +281,20 @@ namespace ONITrainerMod
             }
             else GUILayout.Label(ModL10n.T("滚轮缩放 · 左键拖拽平移 · 双击地图格跳转游戏镜头", "Wheel: Zoom · Drag: Pan · Double-click: Jump Camera"), ModUiTheme.SubLabelStyle);
 
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
+            if (ModUiTheme.DrawResizeGrip(ref _gasRect, WIN_GAS, 440f, 320f, 1180f, 820f))
+                _rectsDirty = true;
         }
 
         void DrawMapOverlayWindow(int id)
         {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("实时元素地图", "Live Element Map"),
+                ModL10n.T("缩放小地图 · 透视迷雾 · 跳转", "Zoomable minimap · Reveal Fog"),
+                false, ref _mapShaded, out closed);
+            if (closed) { ModStorage.ShowMapOverlay = false; ModStorage.Save(); return; }
+            if (_mapShaded) return;
+
             if (Time.unscaledTime >= _nextMapPollAt)
             {
                 _nextMapPollAt = Time.unscaledTime + 1.5f;
@@ -285,11 +305,10 @@ namespace ONITrainerMod
             if (ModUiTheme.ToggleButton(ModL10n.T("元素色", "Elements"), _mapMode == ModMapViewMode.ElementColor)) { _mapMode = ModMapViewMode.ElementColor; RenderMap(); }
             if (ModUiTheme.ToggleButton(ModL10n.T("温度热图", "Temp Heatmap"), _mapMode == ModMapViewMode.Temperature)) { _mapMode = ModMapViewMode.Temperature; RenderMap(); }
             if (ModUiTheme.ToggleButton(ModL10n.T("透视迷雾", "Reveal Fog"), _mapMode == ModMapViewMode.RevealFog)) { _mapMode = ModMapViewMode.RevealFog; RenderMap(); }
-            bool sd = GUILayout.Toggle(_mapShowDupes, ModL10n.T("复制人", "Dupes"));
-            bool sg = GUILayout.Toggle(_mapShowGeysers, ModL10n.T("间歇泉", "Geysers"));
+            bool sd = ModUiTheme.DrawCheck(_mapShowDupes, ModL10n.T("复制人", "Dupes"), GUILayout.Width(74f));
+            bool sg = ModUiTheme.DrawCheck(_mapShowGeysers, ModL10n.T("间歇泉", "Geysers"), GUILayout.Width(78f));
             if (sd != _mapShowDupes || sg != _mapShowGeysers) { _mapShowDupes = sd; _mapShowGeysers = sg; RenderMap(); }
             if (GUILayout.Button(ModL10n.T("导出", "Export"), ModUiTheme.ChipOffStyle)) ExportOverlayTexture(_mapTex, "map");
-            if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(24f))) { ModStorage.ShowMapOverlay = false; ModStorage.Save(); }
             GUILayout.EndHorizontal();
 
             if (_mapSnap != null && _mapSnap.Worlds.Count > 1)
@@ -336,11 +355,20 @@ namespace ONITrainerMod
                 GUILayout.Label(info, ModUiTheme.SubLabelStyle);
             }
 
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
+            if (ModUiTheme.DrawResizeGrip(ref _mapRect, WIN_MAP, 460f, 320f, 1280f, 860f))
+                _rectsDirty = true;
         }
 
         void DrawAutoOverlayWindow(int id)
         {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("自动化信号视图", "Automation Signal Map"),
+                ModL10n.T("红绿网络 · 异常诊断 · 点击定位", "Signal nets · Anomalies · Focus"),
+                false, ref _autoShaded, out closed);
+            if (closed) { ModStorage.ShowAutoOverlay = false; ModStorage.Save(); return; }
+            if (_autoShaded) return;
+
             if (Time.unscaledTime >= _nextAutoPollAt)
             {
                 _nextAutoPollAt = Time.unscaledTime + 1.0f;
@@ -348,10 +376,9 @@ namespace ONITrainerMod
             }
 
             GUILayout.BeginHorizontal();
-            bool oa = GUILayout.Toggle(_autoOnlyAnomalies, ModL10n.T("仅看异常信号网络", "Issues Only"));
+            bool oa = ModUiTheme.DrawCheck(_autoOnlyAnomalies, ModL10n.T("仅看异常信号网络", "Issues Only"), GUILayout.Width(144f));
             if (oa != _autoOnlyAnomalies) { _autoOnlyAnomalies = oa; RenderAuto(); }
             if (GUILayout.Button(ModL10n.T("重置视角", "Reset View"), ModUiTheme.ChipOffStyle)) _autoCanvas.Reset();
-            if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(24f))) { ModStorage.ShowAutoOverlay = false; ModStorage.Save(); }
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
@@ -397,7 +424,8 @@ namespace ONITrainerMod
             GUILayout.EndVertical();
             GUILayout.EndHorizontal();
 
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
+            if (ModUiTheme.DrawResizeGrip(ref _autoRect, WIN_AUTO, 460f, 320f, 1280f, 860f))
+                _rectsDirty = true;
         }
 
         void RefreshGasSnapshot()

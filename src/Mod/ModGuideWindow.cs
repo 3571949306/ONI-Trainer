@@ -31,14 +31,13 @@ namespace ONITrainerMod
 
         void DrawGuideWindow(int id)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("欢迎使用 ONI-Trainer 游戏助手", "Welcome to ONI-Trainer"), ModUiTheme.TitleStyle, GUILayout.ExpandWidth(true));
-            GUILayout.Label(string.Format(CultureInfo.InvariantCulture, "{0} / {1}", _guidePage + 1, GUIDE_PAGE_COUNT),
-                ModUiTheme.BadgeOkStyle);
-            if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(26f), GUILayout.Height(24f)))
-                _showGuide = false;
-            GUILayout.EndHorizontal();
-            GUILayout.Space(6f);
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("欢迎使用 ONI-Trainer 游戏助手", "Welcome to ONI-Trainer"),
+                string.Format(CultureInfo.InvariantCulture, "{0} / {1}", _guidePage + 1, GUIDE_PAGE_COUNT),
+                false, ref _guideShaded, out closed);
+            if (closed) { _showGuide = false; return; }
+            if (_guideShaded) return;
 
             _guideScroll = GUILayout.BeginScrollView(_guideScroll, GUILayout.ExpandHeight(true));
             DrawGuidePageBody(_guidePage);
@@ -71,8 +70,6 @@ namespace ONITrainerMod
                 _showGuide = false;
             }
             GUILayout.EndHorizontal();
-
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 28f));
         }
 
         void DrawGuidePageBody(int page)
@@ -80,17 +77,17 @@ namespace ONITrainerMod
             switch (page)
             {
                 case 0:
-                    ModUiTheme.BeginCard(ModL10n.T("1 / 5 · 快速上手与操作方式", "1 / 5 · Quick Start & Window Controls"));
-                    DrawGuideLine(ModL10n.T("• 顶部悬浮条：游戏启动后始终停靠在上方，可随时查看殖民地周期、人数、压力与士气，并一键切换 0.5× / 1× / 3× / 5× / 7× 速度。",
-                        "• Top Quick Bar: Shows colony cycle, Duplicant count, stress, morale, and lets you toggle 0.5x / 1x / 3x / 5x / 7x speed at any time."));
-                    DrawGuideLine(ModL10n.T("• 自由拖动与记忆：按住任意窗口标题栏或悬浮条左侧「⋮⋮」即可拖动位置，松手即自动保存，即使强关游戏也会记住上次位置。",
-                        "• Drag & Remember Anywhere: Drag any window title bar or the left '⋮⋮' grip on the top bar. Positions save immediately and survive force-closing."));
-                    DrawGuideLine(ModL10n.T("• 鼠标隔离：指针停在助手窗口上方时会自动屏蔽背后游戏点击与镜头缩放，不用担心误触建造或拆砖。",
-                        "• Click-Through Protection: Hovering over any assistant window blocks clicks, scrolls, and hotkeys from hitting the game behind it."));
-                    DrawGuideLine(ModL10n.T("• 常用快捷键：Alt+~ 或 F11 开关主面板，Alt+Z 展开快捷条，Alt+1/2/3 切倍速，F5 全科技，F6 技能点 +1，F7 技能全满，F8 光标刷资源。",
-                        "• Default Hotkeys: Alt+~ or F11 toggles the main panel, Alt+Z expands the quick bar, Alt+1/2/3 sets speed, F5 unlocks research, F6/F7 edits skills, F8 spawns element."));
-                    DrawGuideLine(ModL10n.T("• 成就与存档保护：使用修改不会破坏 Steam 成就；首次修改当前存档前会自动额外保存一份保护备份。",
-                        "• Safe & Achievement-Friendly: Does not disable Steam achievements and automatically creates a colony backup before your first edit."));
+                    ModUiTheme.BeginCard(ModL10n.T("1 / 5 · 全新桌面级悬浮窗与快捷条", "1 / 5 · EXE-Style Floating Shell & Quick Bar"));
+                    DrawGuideLine(ModL10n.T("• 顶部小信息条：只显示当前存档状态（周期、人数、压力、士气）并提供「打开主窗口」按钮，暂停与倍速请在主窗口「常用基础」页或用 Space 暂停、Tab 循环切速（与游戏左上角速度条双向同步）。",
+                        "• Compact Status Bar: Shows only the current colony status (cycle, Dupes, stress, morale) with an Open Panel button. Use the General tab for pause/speed, or Space to pause and Tab to cycle speed (synced with the game's top-left speed bar)."));
+                    DrawGuideLine(ModL10n.T("• 五页签主面板与执行记录：采用与 EXE 版一致的五大分区（常用基础 / 复制人 / 物质与世界 / 工具与存档 / 实用辅助），底部带可折叠实时执行记录（支持导出与清空）。",
+                        "• 5-Tab Main Window & Log Bar: Mirrors the EXE layout (Common / Dupes / World / Tools / Utility) with a collapsible bottom activity log (export & clear supported)."));
+                    DrawGuideLine(ModL10n.T("• 拖动、卷起 [−] 与缩放 [◢]：所有悬浮窗支持标题栏拖动、右上角 [−] 卷起成标题条（下方自动点击穿透），主窗/科技树/种子筛选/地图浮窗支持右下角自由缩放。",
+                        "• Drag, Shade [−] & Resize [◢]: Drag any title bar, roll windows up to a thin bar with [−] (click-through below), and resize main, tech tree, seed finder, and map overlays."));
+                    DrawGuideLine(ModL10n.T("• 自定义快捷键与鼠标隔离：默认 F11/Alt+~ 开关主窗，F5 全科技，F6/F7 技能，F8 刷元素，F9 选中科技，F10 单人技能；全部可在右上「设置」自由改键。",
+                        "• Custom Hotkeys & Input Guard: Default F11/Alt+~ toggles main window, F5 tech, F6/F7 skills, F8 spawn, F9 selected tech, F10 Dupe skills — all rebindable in Settings."));
+                    DrawGuideLine(ModL10n.T("• 双运行时与存档保护：兼容原版 Unity Mono 与 OniMoono (.NET 10)，首次修改前自动备份存档（注：启用 Mod 会禁用成就；如需保留成就请使用独立 EXE 版）。",
+                        "• Dual-Runtime & Auto-Backup: Works on Unity Mono and OniMoono (.NET 10) with auto colony backup (Note: enabling Mods disables achievements; use standalone EXE to keep achievements)."));
                     ModUiTheme.EndCard();
                     break;
 
@@ -125,17 +122,17 @@ namespace ONITrainerMod
                     break;
 
                 case 3:
-                    ModUiTheme.BeginCard(ModL10n.T("4 / 5 · 实时悬浮视窗与效率规则", "4 / 5 · Live Overlays & Logistics Rules"));
-                    DrawGuideLine(ModL10n.T("• 5 个可独立开启与拖动的小视窗：增强悬停信息卡（物质/房间/病菌/辐射/逻辑信号/库存）、间歇泉周期提示、实时气体分布图、元素地图与自动化信号网视图。",
-                        "• 5 Movable HUD Overlays: Enhanced Hover Info Card, Geyser Countdown, Live Gas Map, Element Map, and Automation Signal Map."));
-                    DrawGuideLine(ModL10n.T("• 视窗交互：气体/地图/信号浮窗支持滚轮缩放、左键拖动画布、悬停读取详细温压与元件，双击直接定位游戏镜头，支持导出高清 PNG 图片。",
-                        "• Interactive Maps: Zoom with wheel, drag to pan, inspect per-tile temperature/pressure/elements, double-click to focus camera, and export PNGs."));
-                    DrawGuideLine(ModL10n.T("• 禁止手动搬运（智能机械臂专属）：可按建筑分类或全选限制仅允许自动清扫器供料，并保护紧急建筑或取消现存手工搬运任务。",
-                        "• No Manual Delivery: Restrict selected buildings to Auto-Sweeper delivery only, with urgent-priority override and active errand cleanup."));
-                    DrawGuideLine(ModL10n.T("• 高效补给阈值：自定义再补给占比与优先度加成，合并重复小额搬运，减少复制人频繁跑零工。",
-                        "• Efficient Supply: Configure refill thresholds, hysteresis, priority boosts, and merge small duplicate errands."));
-                    DrawGuideLine(ModL10n.T("• 研究队列：支持互动科技树规划多套研发方案，开启后进入新存档自动按计划推进。",
-                        "• Research Queue: Design multiple plans on the interactive tech tree and auto-advance them on new saves."));
+                    ModUiTheme.BeginCard(ModL10n.T("4 / 5 · 10 项实用辅助独立悬浮窗", "4 / 5 · 10 Pop-Out Utility Windows"));
+                    DrawGuideLine(ModL10n.T("• 科研与喷泉：研究计划（互动科技树 + 路线管理双视图、预案/存档隔离后台推进）与喷泉倒计时提示窗。",
+                        "• Research & Geysers: Visual tech tree + route manager (preset or per-save auto-queue) and live geyser countdown overlay."));
+                    DrawGuideLine(ModL10n.T("• 高效补给 v2 与魔改瞬补：内置「省腿防断料 / 高效物流 / 超级后勤 / 魔改瞬补」四档一键方案、清扫器与搬运负重强化、缺料雷达及可选的传送/瞬补模式。",
+                        "• Efficient Supply v2 & Magic Mode: 4 one-click logistics modes (Eco / Fast / Super / Magic), Auto-Sweeper & carry boosts, shortage radar, and optional teleport/spawn refill."));
+                    DrawGuideLine(ModL10n.T("• 禁止人力运送与打印舱：41 种预设建筑白名单/黑名单、开舱自动套用模板（支持属性范围随机）及三步隔离重抽候选小人/补给包。",
+                        "• No Manual Delivery & Printing Pod: 41 preset buildings with allowlist/blocklist, auto-apply Dupe templates (with Min-Max rolls), and 3-step staged reroll."));
+                    DrawGuideLine(ModL10n.T("• 4 大只读地图浮窗：增强悬停信息卡、气体分布视图（元素/气压/温度/氧气）、实时元素地图（透视迷雾/复制人/泉标）与自动化信号视图。",
+                        "• 4 Live Read-Only Overlays: Hover Info Card, Gas Distribution Map (element/pressure/temp/O2), Live Element Map (fog reveal & markers), and Automation Signal Map."));
+                    DrawGuideLine(ModL10n.T("• 互动体验：地图与信号浮窗支持滚轮缩放、左键平移、双击定位镜头、导出高清 PNG 及右下角自由拉伸窗口大小。",
+                        "• Interactive Controls: Wheel zoom, drag pan, double-click camera jump, PNG export, and resizable window corners."));
                     ModUiTheme.EndCard();
                     break;
 

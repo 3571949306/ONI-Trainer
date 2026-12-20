@@ -14,6 +14,7 @@ namespace ONITrainer
         public Func<bool> IsReady { get; set; }
         public Func<string> GetStatusText { get; set; }
         public Func<float> GetCurrentSpeed { get; set; }
+        public Func<bool> GetGamePaused { get; set; }
         public Func<string> GetCurrentElement { get; set; }
         public Func<bool> GetStressActive { get; set; }
         public Func<bool> GetMoraleActive { get; set; }
@@ -24,6 +25,7 @@ namespace ONITrainer
         public Func<FeatureId, bool> IsWorkshopFeatureOn { get; set; }
 
         public Action<float> ApplySpeed { get; set; }
+        public Action TogglePause { get; set; }
         public Action ToggleStress { get; set; }
         public Action ToggleMorale { get; set; }
         public Action ToggleMoraleExp { get; set; }
@@ -55,14 +57,11 @@ namespace ONITrainer
         const int BG = 0x111318, CARD = 0x1B1F28, INPUT = 0x252B36, ACC = 0x36D6A4;
         const int TXT = 0xF2F5F8, SUB = 0x99A3B2, BORDER = 0x343C4A, WARN = 0xF2C45B, ERR = 0xF0747B;
 
-        static readonly int[] OpacityPresets = { 20, 35, 50, 70, 85 };
-
         readonly OverlayHostContext _ctx;
         readonly Font _fontCap = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Bold);
         readonly Font _fontSm = new Font("Microsoft YaHei UI", 8F);
         readonly Font _fontChip = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold);
         readonly Timer _refreshTimer;
-        readonly Timer _fadeTimer;
         readonly OverlayTopMostGuard _topGuard;
 
         Panel _capsuleRoot;
@@ -74,14 +73,15 @@ namespace ONITrainer
         Panel _expHeader;
         Panel _expDot;
         Label _lblExpTitle;
-        OverlayChipButton _btnAlpha, _btnClickThrough, _btnCollapse, _btnHide;
+        OverlayChipButton _btnClickThrough, _btnCollapse, _btnHide;
 
         readonly OverlayChipButton[] _tabBtns = new OverlayChipButton[4];
         readonly Panel[] _tabPages = new Panel[4];
 
         // Tab 0: 常用
-        readonly OverlayChipButton[] _btnSpeeds = new OverlayChipButton[5];
-        readonly float[] _speedVals = { 0.5f, 1f, 3f, 5f, 7f };
+        OverlayChipButton _btnPause;
+        readonly OverlayChipButton[] _btnSpeeds = new OverlayChipButton[6];
+        readonly float[] _speedVals = { 0.5f, 1f, 2f, 3f, 5f, 7f };
         OverlayChipButton _btnStress, _btnMorale, _btnMoraleExp, _btnWork50;
 
         // Tab 1: 复制
@@ -104,10 +104,8 @@ namespace ONITrainer
         bool _clickThrough;
         int _activeTab;
         bool _initialPositioned;
-        bool _menuOpen;
         bool _closing;
         Action _langHandler;
-        int _leaveTicks;
         DateTime _toastUntilUtc = DateTime.MinValue;
         bool _toastErr;
         string _toastText = "";
@@ -130,7 +128,7 @@ namespace ONITrainer
             BackColor = C(CARD);
             ForeColor = C(TXT);
             Font = _fontSm;
-            Opacity = Math.Max(0.15, Math.Min(0.95, TrainerSettings.OverlayIdleOpacity / 100.0));
+            Opacity = 0.96;
 
             BuildUI();
             DpiHelper.ScaleLayout(this);
@@ -152,10 +150,6 @@ namespace ONITrainer
             _refreshTimer = new Timer { Interval = 400 };
             _refreshTimer.Tick += (s, e) => RefreshState();
             _refreshTimer.Start();
-
-            _fadeTimer = new Timer { Interval = 60 };
-            _fadeTimer.Tick += (s, e) => StepFade();
-            _fadeTimer.Start();
 
             PlaceInitial();
             OverlayWin32.ApplyRoundedRegion(this, _capsuleRadius);
@@ -183,7 +177,6 @@ namespace ONITrainer
             BuildCapsule();
             BuildExpandedDrawer();
             BuildContextMenu();
-            WireWheelRecursive(this);
         }
 
         void BuildCapsule()
@@ -256,16 +249,12 @@ namespace ONITrainer
                 BackColor = Color.Transparent,
                 Font = _fontCap,
                 Location = new Point(19, 3),
-                Size = new Size(102, 20),
+                Size = new Size(148, 20),
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 Cursor = Cursors.SizeAll
             };
             _expHeader.Controls.Add(_lblExpTitle);
-
-            _btnAlpha = MakeChip("透" + TrainerSettings.OverlayIdleOpacity + "%", 124, 3, 44, 20);
-            _btnAlpha.Click += (s, e) => CycleIdleOpacity();
-            _expHeader.Controls.Add(_btnAlpha);
 
             _btnClickThrough = MakeChip("穿透", 171, 3, 40, 20);
             _btnClickThrough.Click += (s, e) => ToggleClickThrough();
@@ -321,7 +310,7 @@ namespace ONITrainer
             // 底栏微状态条 (y=192, h=20)
             _lblToast = new Label
             {
-                Text = "Alt+~ 显隐 · 滚轮调透明度 · Ctrl+Alt+~ 穿透",
+                Text = "Alt+~ 显隐 · 空格暂停 · Tab切速 · Ctrl+Alt+~ 穿透",
                 ForeColor = C(SUB),
                 BackColor = C(CARD),
                 Font = _fontSm,
@@ -338,14 +327,21 @@ namespace ONITrainer
 
         void BuildTabCommon(Panel page)
         {
-            // Row 1: 倍速
+            // Row 1: 暂停 + 6 档倍速 (2 + 34 + 2 + 38 + 2 + 5*37 - 2 = 261 => fit inside 260)
+            _btnPause = MakeChip("⏸", 2, 4, 34, 26);
+            _btnPause.Click += (s, e) => RunAction(_ctx.TogglePause);
+            page.Controls.Add(_btnPause);
+
+            int sx = 38;
             for (int i = 0; i < _speedVals.Length; i++)
             {
                 float spd = _speedVals[i];
-                OverlayChipButton b = MakeChip(spd.ToString("0.##", CultureInfo.InvariantCulture) + "x", 2 + i * 52, 4, 49, 26);
+                int bw = (i == 0) ? 38 : 35;
+                OverlayChipButton b = MakeChip(spd.ToString("0.##", CultureInfo.InvariantCulture) + "x", sx, 4, bw, 26);
                 b.Click += (s, e) => RunAction(() => { if (_ctx.ApplySpeed != null) _ctx.ApplySpeed(spd); });
                 _btnSpeeds[i] = b;
                 page.Controls.Add(b);
+                sx += bw + 2;
             }
 
             // Row 2: 状态切换芯片
@@ -567,10 +563,8 @@ namespace ONITrainer
         void BuildContextMenu()
         {
             _ctxMenu = new ContextMenuStrip();
-            _ctxMenu.Opened += (s, e) => _menuOpen = true;
             _ctxMenu.Closed += (s, e) =>
             {
-                _menuOpen = false;
                 if (_topGuard != null) _topGuard.EnsureTopMostNow();
             };
 
@@ -578,31 +572,13 @@ namespace ONITrainer
             miExpand.Click += (s, e) => ToggleExpanded(false);
             _ctxMenu.Items.Add(miExpand);
 
-            ToolStripMenuItem miAlpha = new ToolStripMenuItem("待机透明度");
-            int[] menuAlphas = { 20, 35, 55, 75 };
-            for (int i = 0; i < menuAlphas.Length; i++)
-            {
-                int pct = menuAlphas[i];
-                ToolStripMenuItem sub = new ToolStripMenuItem(pct + "%");
-                sub.Click += (s, e) => SetIdleOpacity(pct);
-                miAlpha.DropDownItems.Add(sub);
-            }
-            _ctxMenu.Items.Add(miAlpha);
-
             ToolStripMenuItem miClickThrough = new ToolStripMenuItem("切换鼠标穿透 (Ctrl+Alt+~)");
             miClickThrough.Click += (s, e) => ToggleClickThrough();
             _ctxMenu.Items.Add(miClickThrough);
 
-            ToolStripMenuItem miAutoFade = new ToolStripMenuItem("离开后自动淡出") { Checked = TrainerSettings.OverlayAutoFade, CheckOnClick = true };
-            miAutoFade.CheckedChanged += (s, e) =>
-                TrainerSettings.SetOverlayAppearance(TrainerSettings.OverlayIdleOpacity, TrainerSettings.OverlayHoverOpacity,
-                    miAutoFade.Checked, TrainerSettings.OverlayAutoCollapse, TrainerSettings.OverlayHideOutsideGame);
-            _ctxMenu.Items.Add(miAutoFade);
-
             ToolStripMenuItem miAutoCollapse = new ToolStripMenuItem("操作后自动收起为胶囊") { Checked = TrainerSettings.OverlayAutoCollapse, CheckOnClick = true };
             miAutoCollapse.CheckedChanged += (s, e) =>
-                TrainerSettings.SetOverlayAppearance(TrainerSettings.OverlayIdleOpacity, TrainerSettings.OverlayHoverOpacity,
-                    TrainerSettings.OverlayAutoFade, miAutoCollapse.Checked, TrainerSettings.OverlayHideOutsideGame);
+                TrainerSettings.SetOverlayAppearance(96, 96, false, miAutoCollapse.Checked, TrainerSettings.OverlayHideOutsideGame);
             _ctxMenu.Items.Add(miAutoCollapse);
 
             _ctxMenu.Items.Add(new ToolStripSeparator());
@@ -635,48 +611,6 @@ namespace ONITrainer
                 TrainerSettings.SetOverlayPosition(Location.X, Location.Y);
                 if (_topGuard != null) _topGuard.EnsureTopMostNow();
             });
-        }
-
-        void WireWheelRecursive(Control c)
-        {
-            if (c == null) return;
-            c.MouseWheel += OnOverlayMouseWheel;
-            for (int i = 0; i < c.Controls.Count; i++)
-                WireWheelRecursive(c.Controls[i]);
-        }
-
-        void OnOverlayMouseWheel(object sender, MouseEventArgs e)
-        {
-            if (_clickThrough || e.Delta == 0) return;
-            int step = e.Delta > 0 ? 5 : -5;
-            int next = Math.Max(15, Math.Min(90, TrainerSettings.OverlayIdleOpacity + step));
-            SetIdleOpacity(next);
-        }
-
-        void CycleIdleOpacity()
-        {
-            int cur = TrainerSettings.OverlayIdleOpacity;
-            int next = OpacityPresets[0];
-            for (int i = 0; i < OpacityPresets.Length; i++)
-            {
-                if (OpacityPresets[i] > cur + 2)
-                {
-                    next = OpacityPresets[i];
-                    break;
-                }
-            }
-            SetIdleOpacity(next);
-        }
-
-        void SetIdleOpacity(int pct)
-        {
-            int clamped = Math.Max(15, Math.Min(90, pct));
-            int hover = Math.Max(clamped, TrainerSettings.OverlayHoverOpacity);
-            TrainerSettings.SetOverlayAppearance(clamped, hover,
-                TrainerSettings.OverlayAutoFade, TrainerSettings.OverlayAutoCollapse, TrainerSettings.OverlayHideOutsideGame);
-            if (_btnAlpha != null) _btnAlpha.Text = TrainerL10n.T("透", "Op") + clamped + "%";
-            Opacity = clamped / 100.0;
-            ShowStatusToast(TrainerL10n.F("待机透明度已设为 {0}%", "Idle opacity set to {0}%", clamped), false);
         }
 
         void RunAction(Action action, bool allowAutoCollapse = true)
@@ -731,6 +665,7 @@ namespace ONITrainer
         {
             _clickThrough = enabled;
             OverlayWin32.SetClickThrough(this, enabled);
+            Opacity = enabled ? 0.35 : 0.96;
             if (_btnClickThrough != null)
             {
                 _btnClickThrough.Active = enabled;
@@ -784,10 +719,7 @@ namespace ONITrainer
         public void ReloadAppearanceFromSettings()
         {
             if (_closing || IsDisposed) return;
-            if (_btnAlpha != null)
-                _btnAlpha.Text = TrainerL10n.T("透", "Op") + TrainerSettings.OverlayIdleOpacity + "%";
-            if (!IsHovering())
-                Opacity = TrainerSettings.OverlayIdleOpacity / 100.0;
+            Opacity = _clickThrough ? 0.35 : 0.96;
         }
 
         void OnLanguageChanged()
@@ -817,60 +749,10 @@ namespace ONITrainer
             else
             {
                 _lblToast.Text = TrainerL10n.T(
-                    "Alt+~ 显隐 · 滚轮调透明度 · Ctrl+Alt+~ 穿透",
-                    "Alt+~ Toggle · Wheel Opacity · Ctrl+Alt+~ Pass");
+                    "Alt+~ 显隐 · 空格暂停 · Tab切速 · Ctrl+Alt+~ 穿透",
+                    "Alt+~ Toggle · Space Pause · Tab Speed · Ctrl+Alt+~ Pass");
                 _lblToast.ForeColor = C(SUB);
             }
-        }
-
-        bool IsHovering()
-        {
-            if (!Visible || _clickThrough) return false;
-            try { return Bounds.Contains(Cursor.Position); }
-            catch { return false; }
-        }
-
-        void StepFade()
-        {
-            if (_closing || IsDisposed || !IsHandleCreated || !Visible) return;
-            double idle = Math.Max(0.15, Math.Min(0.90, TrainerSettings.OverlayIdleOpacity / 100.0));
-            double hover = Math.Max(idle, Math.Min(0.98, TrainerSettings.OverlayHoverOpacity / 100.0));
-            double target;
-            if (_clickThrough)
-            {
-                target = Math.Min(idle, 0.35);
-            }
-            else if (_menuOpen || IsHovering())
-            {
-                _leaveTicks = 0;
-                target = TrainerSettings.OverlayAutoFade ? hover : idle;
-            }
-            else
-            {
-                if (!TrainerSettings.OverlayAutoFade)
-                {
-                    target = idle;
-                }
-                else if (_leaveTicks < 8)
-                {
-                    _leaveTicks++;
-                    return;
-                }
-                else
-                {
-                    target = idle;
-                }
-            }
-
-            double cur = Opacity;
-            double diff = target - cur;
-            if (Math.Abs(diff) < 0.015)
-            {
-                if (Math.Abs(diff) > 0.001) Opacity = target;
-                return;
-            }
-            double step = diff > 0 ? Math.Min(diff, 0.12) : Math.Max(diff, -0.05);
-            Opacity = Math.Max(0.12, Math.Min(0.98, cur + step));
         }
 
         void RefreshState()
@@ -881,30 +763,38 @@ namespace ONITrainer
                 bool ready = _ctx.IsReady != null && _ctx.IsReady();
                 string st = _ctx.GetStatusText != null ? _ctx.GetStatusText() : "未连接";
                 float spd = _ctx.GetCurrentSpeed != null ? _ctx.GetCurrentSpeed() : 1f;
+                bool paused = ready && _ctx.GetGamePaused != null && _ctx.GetGamePaused();
                 string spdText = spd.ToString("0.##", CultureInfo.InvariantCulture);
 
-                Color dotCol = ready ? C(ACC) : (st.Contains("存档") ? C(WARN) : C(SUB));
+                Color dotCol = ready ? (paused ? C(WARN) : C(ACC)) : (st.Contains("存档") ? C(WARN) : C(SUB));
                 if (_capsuleDot != null) { _capsuleDot.Tag = dotCol; _capsuleDot.Invalidate(); }
                 if (_expDot != null) { _expDot.Tag = dotCol; _expDot.Invalidate(); }
 
                 if (_lblCapsule != null)
                 {
-                    _lblCapsule.Text = ready ? ("ONI " + spdText + "x") : ("ONI · " + (st.Contains("存档") ? TrainerL10n.T("待档", "Save") : TrainerL10n.T("待机", "Idle")));
+                    _lblCapsule.Text = ready
+                        ? (paused ? TrainerL10n.T("ONI 暂停", "ONI Pause") : ("ONI " + spdText + "x"))
+                        : ("ONI · " + (st.Contains("存档") ? TrainerL10n.T("待档", "Save") : TrainerL10n.T("待机", "Idle")));
                     _lblCapsule.ForeColor = ready ? C(TXT) : C(SUB);
                 }
                 if (_lblExpTitle != null)
                 {
-                    _lblExpTitle.Text = ready ? ("ONI · " + spdText + "x") : ("ONI · " + TrainerL10n.Translate(st));
-                    _lblExpTitle.ForeColor = ready ? C(ACC) : C(SUB);
+                    _lblExpTitle.Text = ready
+                        ? (paused ? TrainerL10n.F("ONI · 已暂停 ({0}x)", "ONI · Paused ({0}x)", spdText) : ("ONI · " + spdText + "x"))
+                        : ("ONI · " + TrainerL10n.Translate(st));
+                    _lblExpTitle.ForeColor = ready ? (paused ? C(WARN) : C(ACC)) : C(SUB);
                 }
-                if (_btnAlpha != null)
-                    _btnAlpha.Text = TrainerL10n.T("透", "Op") + TrainerSettings.OverlayIdleOpacity + "%";
 
                 if (_expanded)
                 {
                     // Tab 0
+                    if (_btnPause != null)
+                    {
+                        _btnPause.Active = paused;
+                        _btnPause.Text = paused ? "▶" : "⏸";
+                    }
                     for (int i = 0; i < _speedVals.Length; i++)
-                        if (_btnSpeeds[i] != null) _btnSpeeds[i].Active = ready && Math.Abs(spd - _speedVals[i]) < 0.01f;
+                        if (_btnSpeeds[i] != null) _btnSpeeds[i].Active = ready && !paused && Math.Abs(spd - _speedVals[i]) < 0.03f;
                     if (_btnStress != null) _btnStress.Active = ready && _ctx.GetStressActive != null && _ctx.GetStressActive();
                     if (_btnMorale != null) _btnMorale.Active = ready && _ctx.GetMoraleActive != null && _ctx.GetMoraleActive();
                     if (_btnMoraleExp != null) _btnMoraleExp.Active = ready && _ctx.GetMoraleExpActive != null && _ctx.GetMoraleExpActive();
@@ -1014,7 +904,6 @@ namespace ONITrainer
             _closing = true;
             if (_langHandler != null) TrainerSettings.LanguageChanged -= _langHandler;
             try { _refreshTimer.Stop(); _refreshTimer.Dispose(); } catch { }
-            try { _fadeTimer.Stop(); _fadeTimer.Dispose(); } catch { }
             try { if (_topGuard != null) _topGuard.Dispose(); } catch { }
             try { if (_ctxMenu != null) _ctxMenu.Dispose(); } catch { }
             base.OnFormClosing(e);

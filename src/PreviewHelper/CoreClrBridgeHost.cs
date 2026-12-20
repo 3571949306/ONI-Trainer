@@ -254,6 +254,7 @@ namespace ONIPreviewHelper
             if (curGame == null) return;
             try
             {
+                SyncSpeedControlFrame();
                 unchecked { s_moonoFrame++; }
                 if ((s_moonoFrame & 31) == 0)
                 {
@@ -1203,69 +1204,7 @@ namespace ONIPreviewHelper
         {
             if (speed < 0.1f) speed = 0.1f;
             if (speed > 100f) speed = 100f;
-            bool isPaused = false;
-            try
-            {
-                Type tScs = s_asmCs.GetType("SpeedControlScreen", false);
-                if (tScs != null)
-                {
-                    MethodInfo mGetInst = tScs.GetMethod("get_Instance", ALL, null, Type.EmptyTypes, null);
-                    MethodInfo mSetSpd = tScs.GetMethod("SetSpeed", ALL, null, new Type[] { typeof(int) }, null);
-                    MethodInfo mOnChanged = tScs.GetMethod("OnChanged", ALL, null, Type.EmptyTypes, null);
-                    MethodInfo mIsPaused = tScs.GetMethod("get_IsPaused", ALL, null, Type.EmptyTypes, null);
-                    object inst = mGetInst != null ? mGetInst.Invoke(null, null) : null;
-                    if (IsUnityAlive(inst))
-                    {
-                        FieldInfo fNorm = tScs.GetField("normalSpeed", ALL);
-                        FieldInfo fFast = tScs.GetField("fastSpeed", ALL);
-                        FieldInfo fUltra = tScs.GetField("ultraSpeed", ALL);
-                        int slot;
-                        if (Math.Abs(speed - 1f) < 0.01f)
-                        {
-                            if (fNorm != null) fNorm.SetValue(inst, 1f);
-                            if (fFast != null) fFast.SetValue(inst, 2f);
-                            if (fUltra != null) fUltra.SetValue(inst, 3f);
-                            slot = 0;
-                        }
-                        else if (speed <= 1f)
-                        {
-                            if (fNorm != null) fNorm.SetValue(inst, speed);
-                            slot = 0;
-                        }
-                        else if (speed <= 3f)
-                        {
-                            if (fFast != null) fFast.SetValue(inst, speed);
-                            slot = 1;
-                        }
-                        else
-                        {
-                            if (fUltra != null) fUltra.SetValue(inst, speed);
-                            slot = 2;
-                        }
-                        if (mSetSpd != null) mSetSpd.Invoke(inst, new object[] { slot });
-                        if (mOnChanged != null) mOnChanged.Invoke(inst, null);
-                        if (mIsPaused != null)
-                        {
-                            object pv = mIsPaused.Invoke(inst, null);
-                            if (pv is bool) isPaused = (bool)pv;
-                        }
-                    }
-                }
-            }
-            catch { }
-            if (!isPaused)
-            {
-                try
-                {
-                    Type tTime = ResolveUnityType("UnityEngine.Time");
-                    if (tTime != null)
-                    {
-                        PropertyInfo pTs = tTime.GetProperty("timeScale", ALL);
-                        if (pTs != null) pTs.SetValue(null, speed, null);
-                    }
-                }
-                catch { }
-            }
+            ApplyManagedGameSpeed(speed);
             return (int)Math.Round(speed * 100f);
         }
 

@@ -579,6 +579,11 @@ namespace ONITrainer.Ui
             A("倍", "x");
             A("应用", "Apply");
             A("当前：1x（退出自动恢复）", "Now: 1x (resets on exit)");
+            A("当前：1x（空格暂停 / Tab切速）", "Now: 1x (Space: Pause / Tab: Cycle)");
+            A("⏸ 暂停", "⏸ Pause");
+            A("▶ 继续", "▶ Play");
+            A("启用游戏内迷你快捷浮窗（Alt+~ 显隐，Alt+Z 展开，Ctrl+Alt+~ 穿透）", "Enable in-game quick mini overlay (Alt+~ toggle, Alt+Z expand, Ctrl+Alt+~ pass-through)");
+            A("切出游戏时自动隐藏浮窗", "Auto-hide overlay when game loses focus");
 
             A("复制人技能与打印舱", "Duplicant Skills & Printing Pod");
             A("全体技能点 +1  [F6]", "All Dupes +1 Skill Pt  [F6]");
@@ -1213,6 +1218,32 @@ namespace ONITrainer.Ui
             A("网络与异常诊断清单（双击跳镜头）", "Logic Networks & Faults (double-click to jump)");
             A("定位游戏镜头到选中网络", "Jump Camera to Selected Network");
             A("按钮", "Button");
+
+            A("高效补给 · 智能后勤与可选魔改", "Efficient Supply · Smart Logistics & Magic");
+            A("料仓扩容、负重/清扫器增强、断料插队与可选瞬补", "Capacity, carry/sweeper boosts, urgent jump & optional refill");
+            A("未开启 · 设备按游戏原版逻辑运行", "Disabled · Machines use vanilla supply logic");
+            A("开启并应用", "Enable & Apply");
+            A("停用并还原", "Disable & Restore");
+            A("一键选择后勤模式（点一下自动配好全部参数）", "One-Click Logistics Modes");
+            A("通俗参数微调（想改哪里调哪里）", "Simple Tuning Options");
+            A("全图缺料雷达 · 实时监控", "Shortage Radar · Live Monitor");
+            A("机器料仓扩容", "Machine Cap");
+            A("小人搬运负重", "Dupe Carry");
+            A("自动清扫器", "Auto-Sweeper");
+            A("快断料自动插队", "Urgent Jump-Queue");
+            A("仅插队关键设备（发电 / 供氧 / 净水 / 食物 / 畜牧）", "Critical only (Power / O2 / Water / Food / Ranch)");
+            A("合并同一台机器的重复待领单（减少小人白跑）", "Merge duplicate idle fetch chores");
+            A("每次补货尽量一趟补满（治好小人零碎送一点）", "Fill to full capacity on each delivery");
+            A("📡 全图缺料雷达", "📡 Shortage Radar");
+            A("📋 优化记录", "📋 Activity Log");
+            A("🎯 飞过去", "🎯 Locate");
+            A("⚡ 立刻补满", "⚡ Refill Now");
+            A("🚫 跳过此类", "🚫 Skip Type");
+            A("🔄 刷新", "🔄 Refresh");
+            A("省腿模式", "Eco");
+            A("高效物流", "Fast");
+            A("超级后勤", "Super");
+            A("魔改瞬补", "Magic");
         }
     }
 }

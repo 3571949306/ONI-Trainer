@@ -11,7 +11,9 @@ namespace ONITrainerMod
     {
         public string Name = "全能开局";
         public string Model = "standard"; // standard | bionic
+        public bool UseRange;
         public readonly Dictionary<string, int> Attrs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, int> AttrMax = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> Aptitudes = new List<string>();
         public readonly List<string> Traits = new List<string>();
         public string StressTrait = "";
@@ -19,14 +21,30 @@ namespace ONITrainerMod
 
         public string EncodePayloadBase64()
         {
+            return RollPayloadBase64(null);
+        }
+
+        public string RollPayloadBase64(System.Random rng)
+        {
             StringBuilder sb = new StringBuilder();
             sb.Append("m=").Append(string.Equals(Model, "bionic", StringComparison.OrdinalIgnoreCase) ? "bionic" : "standard").Append('\n');
             StringBuilder aSb = new StringBuilder();
-            foreach (KeyValuePair<string, int> kv in Attrs)
+            for (int i = 0; i < ModStorage.DupeAttrDefs.GetLength(0); i++)
             {
-                int val = Math.Max(0, Math.Min(99, kv.Value));
+                string key = ModStorage.DupeAttrDefs[i, 0];
+                int lo = 0;
+                Attrs.TryGetValue(key, out lo);
+                int val = lo;
+                if (UseRange && rng != null)
+                {
+                    int hi = lo;
+                    if (!AttrMax.TryGetValue(key, out hi)) hi = lo;
+                    if (hi < lo) { int tmp = lo; lo = hi; hi = tmp; }
+                    val = rng.Next(lo, hi + 1);
+                }
+                val = Math.Max(0, Math.Min(99, val));
                 if (aSb.Length > 0) aSb.Append(',');
-                aSb.Append(kv.Key).Append(':').Append(val.ToString(CultureInfo.InvariantCulture));
+                aSb.Append(key).Append(':').Append(val.ToString(CultureInfo.InvariantCulture));
             }
             sb.Append("a=").Append(aSb.ToString()).Append('\n');
             if (Aptitudes.Count > 0) sb.Append("p=").Append(string.Join(",", Aptitudes.ToArray())).Append('\n');
@@ -42,13 +60,34 @@ namespace ONITrainerMod
             {
                 Name = Name,
                 Model = Model,
+                UseRange = UseRange,
                 StressTrait = StressTrait,
                 JoyTrait = JoyTrait
             };
             foreach (KeyValuePair<string, int> kv in Attrs) c.Attrs[kv.Key] = kv.Value;
+            foreach (KeyValuePair<string, int> kv in AttrMax) c.AttrMax[kv.Key] = kv.Value;
             c.Aptitudes.AddRange(Aptitudes);
             c.Traits.AddRange(Traits);
             return c;
+        }
+    }
+
+    public sealed class ModPresetBuilding
+    {
+        public string PrefabId;
+        public string DisplayNameZh;
+        public string DisplayNameEn;
+
+        public ModPresetBuilding(string prefabId, string zh, string en)
+        {
+            PrefabId = prefabId;
+            DisplayNameZh = zh;
+            DisplayNameEn = en;
+        }
+
+        public string DisplayName
+        {
+            get { return ModL10n.T(DisplayNameZh, DisplayNameEn); }
         }
     }
 
@@ -117,15 +156,69 @@ namespace ONITrainerMod
         static string s_exportsDir;
         static bool s_loaded;
 
+        public static readonly ModPresetBuilding[] PresetLogisticsBuildings = new ModPresetBuilding[]
+        {
+            new ModPresetBuilding("StorageLocker", "存储箱", "Storage Bin"),
+            new ModPresetBuilding("StorageLockerSmart", "智能存储箱", "Smart Storage Bin"),
+            new ModPresetBuilding("RationBox", "口粮箱", "Ration Box"),
+            new ModPresetBuilding("Refrigerator", "冰箱", "Refrigerator"),
+            new ModPresetBuilding("SolidConduitInbox", "运输装载器", "Conveyor Loader"),
+            new ModPresetBuilding("ObjectDispenser", "自动分配器", "Automatic Dispenser"),
+            new ModPresetBuilding("Generator", "煤炭发电机", "Coal Generator"),
+            new ModPresetBuilding("WoodGasGenerator", "木材发电机", "Wood Burner"),
+            new ModPresetBuilding("PeatGenerator", "泥煤发电机", "Peat Burner"),
+            new ModPresetBuilding("MineralDeoxidizer", "氧气扩散器", "Oxygen Diffuser"),
+            new ModPresetBuilding("SublimationStation", "升华站", "Sublimation Station"),
+            new ModPresetBuilding("RustDeoxidizer", "铁锈脱氧机", "Rust Deoxidizer"),
+            new ModPresetBuilding("AlgaeHabitat", "藻类盆栽", "Algae Terrarium"),
+            new ModPresetBuilding("WaterPurifier", "净水器", "Water Sieve"),
+            new ModPresetBuilding("Desalinator", "脱盐器", "Desalinator"),
+            new ModPresetBuilding("Kiln", "窑炉", "Kiln"),
+            new ModPresetBuilding("MetalRefinery", "金属精炼器", "Metal Refinery"),
+            new ModPresetBuilding("GlassForge", "玻璃熔炉", "Glass Forge"),
+            new ModPresetBuilding("RockCrusher", "碎石机", "Rock Crusher"),
+            new ModPresetBuilding("Polymerizer", "聚合物压塑器", "Polymer Press"),
+            new ModPresetBuilding("OxyliteRefinery", "氧石精炼炉", "Oxylite Refinery"),
+            new ModPresetBuilding("SupermaterialRefinery", "分子熔炉", "Molecular Forge"),
+            new ModPresetBuilding("DiamondPress", "钻石压机", "Diamond Press"),
+            new ModPresetBuilding("CookingStation", "电动烤炉", "Electric Grill"),
+            new ModPresetBuilding("GourmetCookingStation", "燃气灶", "Gas Range"),
+            new ModPresetBuilding("MicrobeMusher", "食物压制器", "Microbe Musher"),
+            new ModPresetBuilding("Apothecary", "配药桌", "Apothecary"),
+            new ModPresetBuilding("SuitFabricator", "太空服锻造台", "Exosuit Forge"),
+            new ModPresetBuilding("ClothingFabricator", "纺织机", "Textile Loom"),
+            new ModPresetBuilding("CraftingTable", "工作台", "Crafting Station"),
+            new ModPresetBuilding("AdvancedCraftingTable", "超级工作台", "Super Crafting Station"),
+            new ModPresetBuilding("CreatureFeeder", "喂食器", "Critter Feeder"),
+            new ModPresetBuilding("FishFeeder", "喂鱼器", "Fish Feeder"),
+            new ModPresetBuilding("EggIncubator", "孵化器", "Incubator"),
+            new ModPresetBuilding("PlanterBox", "种植箱", "Planter Box"),
+            new ModPresetBuilding("FarmTile", "土培砖", "Farm Tile"),
+            new ModPresetBuilding("HydroponicFarm", "液培砖", "Hydroponic Farm"),
+            new ModPresetBuilding("Outhouse", "户外厕所", "Outhouse"),
+            new ModPresetBuilding("WashBasin", "洗手盆", "Wash Basin"),
+            new ModPresetBuilding("ResearchCenter", "研究站", "Research Station"),
+            new ModPresetBuilding("SuperComputer", "超级计算机", "Super Computer")
+        };
+
+        public static int LanguageMode; // 0=auto, 1=zh, 2=en
+        public static bool ShowCapsule = true;
+        public static bool AutoBackupEnabled = true;
+        public static bool MainAutoFade;
+        public static bool LogBarCollapsed;
+        public static bool ProfileAutoApply;
+
         public static float UiScale = 0f; // 0 = auto
         public static float IdleOpacity = 0.42f;
-        public static float HoverOpacity = 0.92f;
+        public static float HoverOpacity = 0.94f;
         public static bool PopFxEnabled = true;
         public static bool HotkeysEnabled = true;
         public static float CapsuleX = -1f;
         public static float CapsuleY = 8f;
         public static float MainX = 56f;
         public static float MainY = 54f;
+        public static float MainW = 860f;
+        public static float MainH = 656f;
         public static float InfoX = -1f;
         public static float InfoY = 90f;
         public static float GeyserX = -1f;
@@ -138,9 +231,50 @@ namespace ONITrainerMod
         public static float AutoY = 104f;
         public static float TechTreeX = 80f;
         public static float TechTreeY = 48f;
+        public static float EffSupplyX = 96f;
+        public static float EffSupplyY = 56f;
+        public static float NoManualX = 104f;
+        public static float NoManualY = 62f;
+        public static float ImmRerollX = 112f;
+        public static float ImmRerollY = 68f;
+        public static float DupeProfX = 88f;
+        public static float DupeProfY = 52f;
+        public static float DupeEditX = 120f;
+        public static float DupeEditY = 70f;
+        public static float DupeSkillX = 180f;
+        public static float DupeSkillY = 110f;
+        public static float GeyserEditX = 96f;
+        public static float GeyserEditY = 58f;
+        public static float DiagX = 92f;
+        public static float DiagY = 58f;
+        public static float SeedX = 76f;
+        public static float SeedY = 46f;
+        public static float ElemPickX = 210f;
+        public static float ElemPickY = 82f;
+        public static float SettingsX = 180f;
+        public static float SettingsY = 74f;
         public static bool GuideDismissed;
         public static float GuideX = -1f;
         public static float GuideY = -1f;
+
+        public static KeyCode HkToggleMain = KeyCode.F11;
+        public static KeyCode HkResearchAll = KeyCode.F5;
+        public static KeyCode HkSkillAdd = KeyCode.F6;
+        public static KeyCode HkSkillMax = KeyCode.F7;
+        public static KeyCode HkSpawnCursor = KeyCode.F8;
+        public static KeyCode HkResearchPath = KeyCode.F9;
+        public static KeyCode HkDupeSkill = KeyCode.F10;
+
+        public static void ResetDefaultHotkeys()
+        {
+            HkToggleMain = KeyCode.F11;
+            HkResearchAll = KeyCode.F5;
+            HkSkillAdd = KeyCode.F6;
+            HkSkillMax = KeyCode.F7;
+            HkSpawnCursor = KeyCode.F8;
+            HkResearchPath = KeyCode.F9;
+            HkDupeSkill = KeyCode.F10;
+        }
 
         public static bool ShowGeyserTracker;
         public static bool ShowInfoCard;
@@ -174,12 +308,57 @@ namespace ONITrainerMod
         public static readonly HashSet<string> NoManualWhitelist = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static bool EffSupplyEnabled;
-        public static int EffRefillPct = 30;
+        public static string EffPreset = "fast"; // eco | fast | super | magic | custom
+        public static int EffCapMult = 2;
+        public static int EffRefillPct = 25;
+        public static bool EffFillFull = true;
+        public static int EffCarryBonusKg = 800;
+        public static int EffArmRangeBonus = 2;
+        public static int EffArmWeightMult = 2;
+        public static int EffArmSpeedPct = 150;
+        public static bool EffUrgentBoost = true;
+        public static int EffUrgentPct = 20;
+        public static int EffUrgentPri = 9;
+        public static bool EffUrgentCriticalOnly;
+        public static int EffMagicMode; // 0=off, 1=teleport real stock, 2=teleport+spawn element
         public static int EffLowPct = 15;
         public static int EffHystPct = 10;
         public static int EffPriorityBoost = 15;
         public static bool EffMergeDup = true;
         public static readonly HashSet<string> EffExcluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public static void ApplyEffPreset(string presetKey)
+        {
+            string p = (presetKey ?? "fast").Trim().ToLowerInvariant();
+            if (p == "eco")
+            {
+                EffPreset = "eco"; EffCapMult = 1; EffRefillPct = 20; EffFillFull = true;
+                EffCarryBonusKg = 0; EffArmRangeBonus = 0; EffArmWeightMult = 1; EffArmSpeedPct = 100;
+                EffUrgentBoost = true; EffUrgentPct = 15; EffUrgentPri = 8; EffUrgentCriticalOnly = false;
+                EffMergeDup = true; EffMagicMode = 0;
+            }
+            else if (p == "super")
+            {
+                EffPreset = "super"; EffCapMult = 4; EffRefillPct = 30; EffFillFull = true;
+                EffCarryBonusKg = 2000; EffArmRangeBonus = 4; EffArmWeightMult = 4; EffArmSpeedPct = 200;
+                EffUrgentBoost = true; EffUrgentPct = 25; EffUrgentPri = 9; EffUrgentCriticalOnly = false;
+                EffMergeDup = true; EffMagicMode = 0;
+            }
+            else if (p == "magic")
+            {
+                EffPreset = "magic"; EffCapMult = 3; EffRefillPct = 40; EffFillFull = true;
+                EffCarryBonusKg = 2000; EffArmRangeBonus = 4; EffArmWeightMult = 4; EffArmSpeedPct = 200;
+                EffUrgentBoost = true; EffUrgentPct = 25; EffUrgentPri = 9; EffUrgentCriticalOnly = false;
+                EffMergeDup = true; EffMagicMode = 1;
+            }
+            else
+            {
+                EffPreset = "fast"; EffCapMult = 2; EffRefillPct = 25; EffFillFull = true;
+                EffCarryBonusKg = 800; EffArmRangeBonus = 2; EffArmWeightMult = 2; EffArmSpeedPct = 150;
+                EffUrgentBoost = true; EffUrgentPct = 20; EffUrgentPri = 9; EffUrgentCriticalOnly = false;
+                EffMergeDup = true; EffMagicMode = 0;
+            }
+        }
 
         public static readonly HashSet<string> FavoriteElements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public static readonly List<ModDupeProfile> Profiles = new List<ModDupeProfile>();
@@ -518,6 +697,12 @@ namespace ONITrainerMod
                     string v = ln.Substring(eq + 1).Trim();
 
                     if (string.Equals(k, "UiScale", StringComparison.OrdinalIgnoreCase)) UiScale = ParseFloat(v, UiScale, 0f, 1.8f);
+                    else if (string.Equals(k, "LanguageMode", StringComparison.OrdinalIgnoreCase)) { LanguageMode = ParseInt(v, 0, 0, 2); ModL10n.LanguageOverride = LanguageMode; }
+                    else if (string.Equals(k, "ShowCapsule", StringComparison.OrdinalIgnoreCase)) ShowCapsule = v == "1";
+                    else if (string.Equals(k, "AutoBackupEnabled", StringComparison.OrdinalIgnoreCase)) AutoBackupEnabled = v == "1";
+                    else if (string.Equals(k, "MainAutoFade", StringComparison.OrdinalIgnoreCase)) MainAutoFade = v == "1";
+                    else if (string.Equals(k, "LogBarCollapsed", StringComparison.OrdinalIgnoreCase)) LogBarCollapsed = v == "1";
+                    else if (string.Equals(k, "ProfileAutoApply", StringComparison.OrdinalIgnoreCase)) ProfileAutoApply = v == "1";
                     else if (string.Equals(k, "IdleOpacity", StringComparison.OrdinalIgnoreCase)) IdleOpacity = ParseFloat(v, IdleOpacity, 0.15f, 1f);
                     else if (string.Equals(k, "HoverOpacity", StringComparison.OrdinalIgnoreCase)) HoverOpacity = ParseFloat(v, HoverOpacity, 0.3f, 1f);
                     else if (string.Equals(k, "PopFxEnabled", StringComparison.OrdinalIgnoreCase)) PopFxEnabled = v == "1";
@@ -526,6 +711,8 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "CapsuleY", StringComparison.OrdinalIgnoreCase)) CapsuleY = ParseFloat(v, CapsuleY, -2000f, 10000f);
                     else if (string.Equals(k, "MainX", StringComparison.OrdinalIgnoreCase)) MainX = ParseFloat(v, MainX, -2000f, 10000f);
                     else if (string.Equals(k, "MainY", StringComparison.OrdinalIgnoreCase)) MainY = ParseFloat(v, MainY, -2000f, 10000f);
+                    else if (string.Equals(k, "MainW", StringComparison.OrdinalIgnoreCase)) MainW = ParseFloat(v, MainW, 740f, 1900f);
+                    else if (string.Equals(k, "MainH", StringComparison.OrdinalIgnoreCase)) MainH = ParseFloat(v, MainH, 520f, 1200f);
                     else if (string.Equals(k, "InfoX", StringComparison.OrdinalIgnoreCase)) InfoX = ParseFloat(v, InfoX, -2000f, 10000f);
                     else if (string.Equals(k, "InfoY", StringComparison.OrdinalIgnoreCase)) InfoY = ParseFloat(v, InfoY, -2000f, 10000f);
                     else if (string.Equals(k, "GeyserX", StringComparison.OrdinalIgnoreCase)) GeyserX = ParseFloat(v, GeyserX, -2000f, 10000f);
@@ -538,6 +725,35 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "AutoY", StringComparison.OrdinalIgnoreCase)) AutoY = ParseFloat(v, AutoY, -2000f, 10000f);
                     else if (string.Equals(k, "TechTreeX", StringComparison.OrdinalIgnoreCase)) TechTreeX = ParseFloat(v, TechTreeX, -2000f, 10000f);
                     else if (string.Equals(k, "TechTreeY", StringComparison.OrdinalIgnoreCase)) TechTreeY = ParseFloat(v, TechTreeY, -2000f, 10000f);
+                    else if (string.Equals(k, "EffSupplyX", StringComparison.OrdinalIgnoreCase)) EffSupplyX = ParseFloat(v, EffSupplyX, -2000f, 10000f);
+                    else if (string.Equals(k, "EffSupplyY", StringComparison.OrdinalIgnoreCase)) EffSupplyY = ParseFloat(v, EffSupplyY, -2000f, 10000f);
+                    else if (string.Equals(k, "NoManualX", StringComparison.OrdinalIgnoreCase)) NoManualX = ParseFloat(v, NoManualX, -2000f, 10000f);
+                    else if (string.Equals(k, "NoManualY", StringComparison.OrdinalIgnoreCase)) NoManualY = ParseFloat(v, NoManualY, -2000f, 10000f);
+                    else if (string.Equals(k, "ImmRerollX", StringComparison.OrdinalIgnoreCase)) ImmRerollX = ParseFloat(v, ImmRerollX, -2000f, 10000f);
+                    else if (string.Equals(k, "ImmRerollY", StringComparison.OrdinalIgnoreCase)) ImmRerollY = ParseFloat(v, ImmRerollY, -2000f, 10000f);
+                    else if (string.Equals(k, "DupeProfX", StringComparison.OrdinalIgnoreCase)) DupeProfX = ParseFloat(v, DupeProfX, -2000f, 10000f);
+                    else if (string.Equals(k, "DupeProfY", StringComparison.OrdinalIgnoreCase)) DupeProfY = ParseFloat(v, DupeProfY, -2000f, 10000f);
+                    else if (string.Equals(k, "DupeEditX", StringComparison.OrdinalIgnoreCase)) DupeEditX = ParseFloat(v, DupeEditX, -2000f, 10000f);
+                    else if (string.Equals(k, "DupeEditY", StringComparison.OrdinalIgnoreCase)) DupeEditY = ParseFloat(v, DupeEditY, -2000f, 10000f);
+                    else if (string.Equals(k, "DupeSkillX", StringComparison.OrdinalIgnoreCase)) DupeSkillX = ParseFloat(v, DupeSkillX, -2000f, 10000f);
+                    else if (string.Equals(k, "DupeSkillY", StringComparison.OrdinalIgnoreCase)) DupeSkillY = ParseFloat(v, DupeSkillY, -2000f, 10000f);
+                    else if (string.Equals(k, "GeyserEditX", StringComparison.OrdinalIgnoreCase)) GeyserEditX = ParseFloat(v, GeyserEditX, -2000f, 10000f);
+                    else if (string.Equals(k, "GeyserEditY", StringComparison.OrdinalIgnoreCase)) GeyserEditY = ParseFloat(v, GeyserEditY, -2000f, 10000f);
+                    else if (string.Equals(k, "DiagX", StringComparison.OrdinalIgnoreCase)) DiagX = ParseFloat(v, DiagX, -2000f, 10000f);
+                    else if (string.Equals(k, "DiagY", StringComparison.OrdinalIgnoreCase)) DiagY = ParseFloat(v, DiagY, -2000f, 10000f);
+                    else if (string.Equals(k, "SeedX", StringComparison.OrdinalIgnoreCase)) SeedX = ParseFloat(v, SeedX, -2000f, 10000f);
+                    else if (string.Equals(k, "SeedY", StringComparison.OrdinalIgnoreCase)) SeedY = ParseFloat(v, SeedY, -2000f, 10000f);
+                    else if (string.Equals(k, "ElemPickX", StringComparison.OrdinalIgnoreCase)) ElemPickX = ParseFloat(v, ElemPickX, -2000f, 10000f);
+                    else if (string.Equals(k, "ElemPickY", StringComparison.OrdinalIgnoreCase)) ElemPickY = ParseFloat(v, ElemPickY, -2000f, 10000f);
+                    else if (string.Equals(k, "SettingsX", StringComparison.OrdinalIgnoreCase)) SettingsX = ParseFloat(v, SettingsX, -2000f, 10000f);
+                    else if (string.Equals(k, "SettingsY", StringComparison.OrdinalIgnoreCase)) SettingsY = ParseFloat(v, SettingsY, -2000f, 10000f);
+                    else if (string.Equals(k, "HkToggleMain", StringComparison.OrdinalIgnoreCase)) HkToggleMain = ParseKeyCode(v, HkToggleMain);
+                    else if (string.Equals(k, "HkResearchAll", StringComparison.OrdinalIgnoreCase)) HkResearchAll = ParseKeyCode(v, HkResearchAll);
+                    else if (string.Equals(k, "HkSkillAdd", StringComparison.OrdinalIgnoreCase)) HkSkillAdd = ParseKeyCode(v, HkSkillAdd);
+                    else if (string.Equals(k, "HkSkillMax", StringComparison.OrdinalIgnoreCase)) HkSkillMax = ParseKeyCode(v, HkSkillMax);
+                    else if (string.Equals(k, "HkSpawnCursor", StringComparison.OrdinalIgnoreCase)) HkSpawnCursor = ParseKeyCode(v, HkSpawnCursor);
+                    else if (string.Equals(k, "HkResearchPath", StringComparison.OrdinalIgnoreCase)) HkResearchPath = ParseKeyCode(v, HkResearchPath);
+                    else if (string.Equals(k, "HkDupeSkill", StringComparison.OrdinalIgnoreCase)) HkDupeSkill = ParseKeyCode(v, HkDupeSkill);
                     else if (string.Equals(k, "SavedStressCap", StringComparison.OrdinalIgnoreCase)) SavedStressCap = ParseFloat(v, -1f, -1f, 100f);
                     else if (string.Equals(k, "SavedMoraleBoost", StringComparison.OrdinalIgnoreCase)) SavedMoraleBoost = ParseInt(v, -1, -1, 100);
                     else if (string.Equals(k, "SavedMoraleExp", StringComparison.OrdinalIgnoreCase)) SavedMoraleExp = ParseFloat(v, -1f, -1f, 100f);
@@ -565,7 +781,19 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "NoManualBlocked", StringComparison.OrdinalIgnoreCase)) ParseCsv(v, NoManualBlocked);
                     else if (string.Equals(k, "NoManualWhitelist", StringComparison.OrdinalIgnoreCase)) ParseCsv(v, NoManualWhitelist);
                     else if (string.Equals(k, "EffSupplyEnabled", StringComparison.OrdinalIgnoreCase)) EffSupplyEnabled = v == "1";
+                    else if (string.Equals(k, "EffPreset", StringComparison.OrdinalIgnoreCase)) EffPreset = string.IsNullOrEmpty(v) ? "fast" : v.Trim().ToLowerInvariant();
+                    else if (string.Equals(k, "EffCapMult", StringComparison.OrdinalIgnoreCase)) EffCapMult = ParseInt(v, EffCapMult, 1, 5);
                     else if (string.Equals(k, "EffRefillPct", StringComparison.OrdinalIgnoreCase)) EffRefillPct = ParseInt(v, EffRefillPct, 5, 80);
+                    else if (string.Equals(k, "EffFillFull", StringComparison.OrdinalIgnoreCase)) EffFillFull = v == "1";
+                    else if (string.Equals(k, "EffCarryBonusKg", StringComparison.OrdinalIgnoreCase)) EffCarryBonusKg = ParseInt(v, EffCarryBonusKg, 0, 5000);
+                    else if (string.Equals(k, "EffArmRangeBonus", StringComparison.OrdinalIgnoreCase)) EffArmRangeBonus = ParseInt(v, EffArmRangeBonus, 0, 6);
+                    else if (string.Equals(k, "EffArmWeightMult", StringComparison.OrdinalIgnoreCase)) EffArmWeightMult = ParseInt(v, EffArmWeightMult, 1, 5);
+                    else if (string.Equals(k, "EffArmSpeedPct", StringComparison.OrdinalIgnoreCase)) EffArmSpeedPct = ParseInt(v, EffArmSpeedPct, 100, 300);
+                    else if (string.Equals(k, "EffUrgentBoost", StringComparison.OrdinalIgnoreCase)) EffUrgentBoost = v == "1";
+                    else if (string.Equals(k, "EffUrgentPct", StringComparison.OrdinalIgnoreCase)) EffUrgentPct = ParseInt(v, EffUrgentPct, 5, 50);
+                    else if (string.Equals(k, "EffUrgentPri", StringComparison.OrdinalIgnoreCase)) EffUrgentPri = ParseInt(v, EffUrgentPri, 6, 9);
+                    else if (string.Equals(k, "EffUrgentCriticalOnly", StringComparison.OrdinalIgnoreCase)) EffUrgentCriticalOnly = v == "1";
+                    else if (string.Equals(k, "EffMagicMode", StringComparison.OrdinalIgnoreCase)) EffMagicMode = ParseInt(v, EffMagicMode, 0, 2);
                     else if (string.Equals(k, "EffLowPct", StringComparison.OrdinalIgnoreCase)) EffLowPct = ParseInt(v, EffLowPct, 5, 50);
                     else if (string.Equals(k, "EffHystPct", StringComparison.OrdinalIgnoreCase)) EffHystPct = ParseInt(v, EffHystPct, 5, 30);
                     else if (string.Equals(k, "EffPriorityBoost", StringComparison.OrdinalIgnoreCase)) EffPriorityBoost = ParseInt(v, EffPriorityBoost, 5, 50);
@@ -587,6 +815,12 @@ namespace ONITrainerMod
                 string path = Path.Combine(DataRoot, "settings.ini");
                 StringBuilder sb = new StringBuilder(2048);
                 sb.AppendLine("UiScale=" + UiScale.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("LanguageMode=" + LanguageMode.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("ShowCapsule=" + (ShowCapsule ? "1" : "0"));
+                sb.AppendLine("AutoBackupEnabled=" + (AutoBackupEnabled ? "1" : "0"));
+                sb.AppendLine("MainAutoFade=" + (MainAutoFade ? "1" : "0"));
+                sb.AppendLine("LogBarCollapsed=" + (LogBarCollapsed ? "1" : "0"));
+                sb.AppendLine("ProfileAutoApply=" + (ProfileAutoApply ? "1" : "0"));
                 sb.AppendLine("IdleOpacity=" + IdleOpacity.ToString("0.##", CultureInfo.InvariantCulture));
                 sb.AppendLine("HoverOpacity=" + HoverOpacity.ToString("0.##", CultureInfo.InvariantCulture));
                 sb.AppendLine("PopFxEnabled=" + (PopFxEnabled ? "1" : "0"));
@@ -595,6 +829,8 @@ namespace ONITrainerMod
                 sb.AppendLine("CapsuleY=" + CapsuleY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("MainX=" + MainX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("MainY=" + MainY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("MainW=" + MainW.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("MainH=" + MainH.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("InfoX=" + InfoX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("InfoY=" + InfoY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("GeyserX=" + GeyserX.ToString("0.#", CultureInfo.InvariantCulture));
@@ -607,6 +843,35 @@ namespace ONITrainerMod
                 sb.AppendLine("AutoY=" + AutoY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("TechTreeX=" + TechTreeX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("TechTreeY=" + TechTreeY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("EffSupplyX=" + EffSupplyX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("EffSupplyY=" + EffSupplyY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("NoManualX=" + NoManualX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("NoManualY=" + NoManualY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ImmRerollX=" + ImmRerollX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ImmRerollY=" + ImmRerollY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DupeProfX=" + DupeProfX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DupeProfY=" + DupeProfY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DupeEditX=" + DupeEditX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DupeEditY=" + DupeEditY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DupeSkillX=" + DupeSkillX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DupeSkillY=" + DupeSkillY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("GeyserEditX=" + GeyserEditX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("GeyserEditY=" + GeyserEditY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DiagX=" + DiagX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DiagY=" + DiagY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SeedX=" + SeedX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SeedY=" + SeedY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ElemPickX=" + ElemPickX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ElemPickY=" + ElemPickY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SettingsX=" + SettingsX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SettingsY=" + SettingsY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("HkToggleMain=" + HkToggleMain.ToString());
+                sb.AppendLine("HkResearchAll=" + HkResearchAll.ToString());
+                sb.AppendLine("HkSkillAdd=" + HkSkillAdd.ToString());
+                sb.AppendLine("HkSkillMax=" + HkSkillMax.ToString());
+                sb.AppendLine("HkSpawnCursor=" + HkSpawnCursor.ToString());
+                sb.AppendLine("HkResearchPath=" + HkResearchPath.ToString());
+                sb.AppendLine("HkDupeSkill=" + HkDupeSkill.ToString());
                 sb.AppendLine("SavedStressCap=" + SavedStressCap.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("SavedMoraleBoost=" + SavedMoraleBoost.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("SavedMoraleExp=" + SavedMoraleExp.ToString("0.#", CultureInfo.InvariantCulture));
@@ -636,7 +901,19 @@ namespace ONITrainerMod
                 sb.AppendLine("NoManualWhitelist=" + JoinSet(NoManualWhitelist));
 
                 sb.AppendLine("EffSupplyEnabled=" + (EffSupplyEnabled ? "1" : "0"));
+                sb.AppendLine("EffPreset=" + (string.IsNullOrEmpty(EffPreset) ? "fast" : EffPreset));
+                sb.AppendLine("EffCapMult=" + EffCapMult.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("EffRefillPct=" + EffRefillPct.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffFillFull=" + (EffFillFull ? "1" : "0"));
+                sb.AppendLine("EffCarryBonusKg=" + EffCarryBonusKg.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffArmRangeBonus=" + EffArmRangeBonus.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffArmWeightMult=" + EffArmWeightMult.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffArmSpeedPct=" + EffArmSpeedPct.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffUrgentBoost=" + (EffUrgentBoost ? "1" : "0"));
+                sb.AppendLine("EffUrgentPct=" + EffUrgentPct.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffUrgentPri=" + EffUrgentPri.ToString(CultureInfo.InvariantCulture));
+                sb.AppendLine("EffUrgentCriticalOnly=" + (EffUrgentCriticalOnly ? "1" : "0"));
+                sb.AppendLine("EffMagicMode=" + EffMagicMode.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("EffLowPct=" + EffLowPct.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("EffHystPct=" + EffHystPct.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("EffPriorityBoost=" + EffPriorityBoost.ToString(CultureInfo.InvariantCulture));
@@ -701,11 +978,20 @@ namespace ONITrainerMod
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("enabled=" + (enabled ? "1" : "0"));
+            sb.AppendLine("preset=" + (string.IsNullOrEmpty(EffPreset) ? "fast" : EffPreset));
+            sb.AppendLine("capMult=" + Math.Max(1, Math.Min(5, EffCapMult)).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("refillPct=" + Math.Max(5, Math.Min(80, EffRefillPct)).ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("lowPct=" + Math.Max(5, Math.Min(50, EffLowPct)).ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("hystPct=" + Math.Max(5, Math.Min(30, EffHystPct)).ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("boost=" + Math.Max(5, Math.Min(50, EffPriorityBoost)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("fillFull=" + (EffFillFull ? "1" : "0"));
+            sb.AppendLine("carryKg=" + Math.Max(0, Math.Min(5000, EffCarryBonusKg)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("armRange=" + Math.Max(0, Math.Min(6, EffArmRangeBonus)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("armWeight=" + Math.Max(1, Math.Min(5, EffArmWeightMult)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("armSpeed=" + Math.Max(100, Math.Min(300, EffArmSpeedPct)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("urgentBoost=" + (EffUrgentBoost ? "1" : "0"));
+            sb.AppendLine("urgentPct=" + Math.Max(5, Math.Min(50, EffUrgentPct)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("urgentPri=" + Math.Max(6, Math.Min(9, EffUrgentPri)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("urgentCrit=" + (EffUrgentCriticalOnly ? "1" : "0"));
             sb.AppendLine("mergeDup=" + (EffMergeDup ? "1" : "0"));
+            sb.AppendLine("magicMode=" + Math.Max(0, Math.Min(2, EffMagicMode)).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("excluded=" + JoinSet(EffExcluded));
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(sb.ToString()));
         }
@@ -892,6 +1178,17 @@ namespace ONITrainerMod
             catch { return ""; }
         }
 
+        static KeyCode ParseKeyCode(string s, KeyCode fallback)
+        {
+            if (string.IsNullOrEmpty(s)) return fallback;
+            try
+            {
+                KeyCode k = (KeyCode)Enum.Parse(typeof(KeyCode), s.Trim(), true);
+                return k;
+            }
+            catch { return fallback; }
+        }
+
         static string SaveProfilesB64()
         {
             StringBuilder sb = new StringBuilder();
@@ -905,10 +1202,17 @@ namespace ONITrainerMod
                     if (a.Length > 0) a.Append(',');
                     a.Append(kv.Key).Append(':').Append(kv.Value.ToString(CultureInfo.InvariantCulture));
                 }
+                StringBuilder am = new StringBuilder();
+                foreach (KeyValuePair<string, int> kv in p.AttrMax)
+                {
+                    if (am.Length > 0) am.Append(',');
+                    am.Append(kv.Key).Append(':').Append(kv.Value.ToString(CultureInfo.InvariantCulture));
+                }
                 sb.AppendLine(p.Name.Replace('|', '/') + "|" + (p.Model ?? "standard") + "|" + a.ToString() + "|"
                     + string.Join(",", p.Aptitudes.ToArray()) + "|"
                     + string.Join(",", p.Traits.ToArray()) + "|"
-                    + (p.StressTrait ?? "") + "|" + (p.JoyTrait ?? ""));
+                    + (p.StressTrait ?? "") + "|" + (p.JoyTrait ?? "") + "|"
+                    + (p.UseRange ? "1" : "0") + "|" + am.ToString());
             }
             return ToB64(sb.ToString());
         }
@@ -928,7 +1232,8 @@ namespace ONITrainerMod
                     Name = cols[0].Trim(),
                     Model = string.IsNullOrEmpty(cols[1].Trim()) ? "standard" : cols[1].Trim(),
                     StressTrait = cols.Length > 5 ? cols[5].Trim() : "",
-                    JoyTrait = cols.Length > 6 ? cols[6].Trim() : ""
+                    JoyTrait = cols.Length > 6 ? cols[6].Trim() : "",
+                    UseRange = cols.Length > 7 && cols[7].Trim() == "1"
                 };
                 string[] attrParts = cols[2].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int a = 0; a < attrParts.Length; a++)
@@ -938,6 +1243,18 @@ namespace ONITrainerMod
                     int val;
                     if (int.TryParse(attrParts[a].Substring(col + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out val))
                         p.Attrs[attrParts[a].Substring(0, col).Trim()] = val;
+                }
+                if (cols.Length > 8)
+                {
+                    string[] maxParts = cols[8].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int a = 0; a < maxParts.Length; a++)
+                    {
+                        int col = maxParts[a].IndexOf(':');
+                        if (col <= 0) continue;
+                        int val;
+                        if (int.TryParse(maxParts[a].Substring(col + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out val))
+                            p.AttrMax[maxParts[a].Substring(0, col).Trim()] = val;
+                    }
                 }
                 string[] aptParts = cols[3].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int k = 0; k < aptParts.Length; k++) p.Aptitudes.Add(aptParts[k].Trim());

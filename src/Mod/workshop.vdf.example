@@ -6,6 +6,6 @@
 	"previewfile"		"c:\\Users\\ttc\\Desktop\\ONI-Trainer\\dist\\mod\\ONITrainer\\preview.png"
 	"visibility"		"2"
 	"title"		"ONI-Trainer 缺氧修改器 (In-Game Trainer & QoL Mod)"
-	"description"		"缺氧全功能游戏内修改器与辅助工具面板（自动中英文，成就正常）。项目地址 / Project: https://github.com/3571949306/ONI-Trainer | All-in-one in-game trainer & QoL toolkit for ONI (Auto CN/EN, achievement-safe)."
+	"description"		"缺氧全功能游戏内悬浮修改器与辅助工具面板（自动中英文；注：启用 Mod 会禁用成就，需保留成就请用独立 EXE 版）。项目地址 / Project: https://github.com/3571949306/ONI-Trainer | All-in-one in-game floating trainer & QoL toolkit for ONI (Auto CN/EN; enabling Mods disables achievements — use standalone EXE for achievements)."
 	"changenote"		"v2.4.0: 合并为统一中英双语创意工坊条目（根据游戏语言自动切换），附上项目地址 https://github.com/3571949306/ONI-Trainer。 | Unified into a single bilingual Workshop item (auto CN/EN) with GitHub repo link."
 }

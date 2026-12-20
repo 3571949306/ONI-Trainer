@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 namespace ONITrainerMod
@@ -104,30 +105,45 @@ namespace ONITrainerMod
     {
         public static readonly Color Bg = Hex(0x111318);
         public static readonly Color Card = Hex(0x1B1F28);
+        public static readonly Color Card2 = Hex(0x20242E);
         public static readonly Color CardDark = Hex(0x151921);
         public static readonly Color Input = Hex(0x252B36);
         public static readonly Color Acc = Hex(0x36D6A4);
         public static readonly Color AccHover = Hex(0x59E5B8);
+        public static readonly Color AccBg = Hex(0x173B33);
+        public static readonly Color AccDark = Hex(0x091310);
+        public static readonly Color Magic = Hex(0xB88CFF);
+        public static readonly Color MagicBg = Hex(0x2C2142);
+        public static readonly Color MagicBorder = Hex(0x6F50A6);
+        public static readonly Color MagicText = Hex(0xE2D2FF);
         public static readonly Color Txt = Hex(0xF2F5F8);
         public static readonly Color Sub = Hex(0x99A3B2);
         public static readonly Color Warn = Hex(0xF2C45B);
         public static readonly Color Err = Hex(0xF0747B);
-        public static readonly Color Border = Hex(0x2D3546);
+        public static readonly Color Border = Hex(0x343C4A);
 
         public static bool FontLoadedFromOs { get; private set; }
         static Font s_font;
         static bool s_fontInitAttempted;
         static readonly List<Texture2D> s_ownedTextures = new List<Texture2D>();
         static Texture2D s_whiteTex;
-        static Texture2D s_txBg, s_txBgAlpha, s_txCard, s_txCardHead, s_txInput, s_txInputFocus;
+        static Texture2D s_circleTex;
+        static Texture2D s_txBg, s_txBgAlpha, s_txBgPurple, s_txCard, s_txCardHead, s_txInput, s_txInputFocus;
         static Texture2D s_txBtn, s_txBtnHover, s_txBtnActive;
-        static Texture2D s_txAcc, s_txAccHover, s_txWarn, s_txErr;
+        static Texture2D s_txAcc, s_txAccHover, s_txErr, s_txErrHover;
+        static Texture2D s_txMagic, s_txMagicHover;
+        static Texture2D s_txPillOn, s_txPillOff, s_txPillHover;
+        static Texture2D s_txSwitchOn, s_txSwitchOff, s_txSwitchDim;
+        static Texture2D s_txCheckOn, s_txCheckOff;
+        static Texture2D s_txLogBg, s_txTitleBar;
 
         public static GUIStyle WindowStyle;
         public static GUIStyle FloatingWindowStyle;
+        public static GUIStyle FloatingPurpleWindowStyle;
         public static GUIStyle CapsuleStyle;
         public static GUIStyle CardStyle;
         public static GUIStyle HeaderBarStyle;
+        public static GUIStyle BrandTitleStyle;
         public static GUIStyle LabelStyle;
         public static GUIStyle BoldLabelStyle;
         public static GUIStyle CapsuleLabelStyle;
@@ -137,16 +153,25 @@ namespace ONITrainerMod
         public static GUIStyle ButtonStyle;
         public static GUIStyle AccButtonStyle;
         public static GUIStyle DangerButtonStyle;
+        public static GUIStyle MagicButtonStyle;
         public static GUIStyle ChipOffStyle;
         public static GUIStyle ChipOnStyle;
+        public static GUIStyle PillTabOnStyle;
+        public static GUIStyle PillTabOffStyle;
         public static GUIStyle TextFieldStyle;
+        public static GUIStyle LogBoxStyle;
+        public static GUIStyle BadgeNeutralStyle;
         public static GUIStyle BadgeOkStyle;
         public static GUIStyle BadgeWarnStyle;
         public static GUIStyle BadgeErrStyle;
+        public static GUIStyle BadgeMagicStyle;
         public static GUIStyle ToastOkStyle;
         public static GUIStyle ToastErrStyle;
 
         static bool s_stylesBuilt;
+        static int s_resizeWinId = -1;
+        static Vector2 s_resizeStartMouse;
+        static Vector2 s_resizeStartSize;
 
         public static Color Hex(int rgb)
         {
@@ -179,19 +204,47 @@ namespace ONITrainerMod
             return new Vector2(screenPt.x / s, screenPt.y / s);
         }
 
-        static Texture2D MakeTex(Color fill, Color border)
+        static Texture2D MakeFlatTex(Color fill)
         {
-            Texture2D t = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             t.hideFlags = HideFlags.HideAndDontSave;
-            Color32 f32 = fill;
-            Color32 b32 = border;
-            Color32[] px = new Color32[16];
-            for (int y = 0; y < 4; y++)
+            Color32 c = fill;
+            t.SetPixels32(new Color32[] { c, c, c, c });
+            t.Apply(false, false);
+            s_ownedTextures.Add(t);
+            return t;
+        }
+
+        static Texture2D MakeRoundedTex(int size, float radius, Color fill, Color border, float borderThickness)
+        {
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            t.hideFlags = HideFlags.HideAndDontSave;
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            Color32[] px = new Color32[size * size];
+            float half = size * 0.5f;
+            float bx = half - radius - 0.5f;
+            float by = half - radius - 0.5f;
+
+            for (int y = 0; y < size; y++)
             {
-                for (int x = 0; x < 4; x++)
+                for (int x = 0; x < size; x++)
                 {
-                    bool edge = (x == 0 || y == 0 || x == 3 || y == 3);
-                    px[y * 4 + x] = edge ? b32 : f32;
+                    float dx = Math.Abs(x + 0.5f - half) - bx;
+                    float dy = Math.Abs(y + 0.5f - half) - by;
+                    float ox = Math.Max(dx, 0f);
+                    float oy = Math.Max(dy, 0f);
+                    float dist = (float)Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(dx, dy), 0f) - radius;
+
+                    float outerAlpha = Mathf.Clamp01(0.5f - dist);
+                    Color col = fill;
+                    if (borderThickness > 0.01f)
+                    {
+                        float borderMix = Mathf.Clamp01(dist + borderThickness + 0.5f);
+                        col = Color.Lerp(fill, border, borderMix);
+                    }
+                    col.a *= outerAlpha;
+                    px[y * size + x] = col;
                 }
             }
             t.SetPixels32(px);
@@ -200,12 +253,27 @@ namespace ONITrainerMod
             return t;
         }
 
-        static Texture2D MakeFlatTex(Color fill)
+        static Texture2D MakeCircleTex(int size)
         {
-            Texture2D t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            Texture2D t = new Texture2D(size, size, TextureFormat.RGBA32, false);
             t.hideFlags = HideFlags.HideAndDontSave;
-            Color32 c = fill;
-            t.SetPixels32(new Color32[] { c, c, c, c });
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.filterMode = FilterMode.Bilinear;
+            Color32[] px = new Color32[size * size];
+            float half = size * 0.5f;
+            float r = half - 0.7f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - half;
+                    float dy = y + 0.5f - half;
+                    float d = (float)Math.Sqrt(dx * dx + dy * dy) - r;
+                    float a = Mathf.Clamp01(0.5f - d);
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            t.SetPixels32(px);
             t.Apply(false, false);
             s_ownedTextures.Add(t);
             return t;
@@ -234,62 +302,82 @@ namespace ONITrainerMod
             s_stylesBuilt = true;
 
             Font font = s_font ?? (GUI.skin != null ? GUI.skin.font : null);
+            RectOffset b8 = new RectOffset(8, 8, 8, 8);
+            RectOffset b7 = new RectOffset(7, 7, 7, 7);
 
             s_whiteTex = MakeFlatTex(Color.white);
-            s_txBg = MakeTex(new Color(0.067f, 0.075f, 0.094f, 0.97f), new Color(0.21f, 0.84f, 0.64f, 0.48f));
-            s_txBgAlpha = MakeTex(new Color(0.067f, 0.075f, 0.094f, 0.92f), new Color(0.21f, 0.84f, 0.64f, 0.38f));
-            s_txCard = MakeTex(Card, Border);
-            s_txCardHead = MakeFlatTex(Hex(0x182529));
-            s_txInput = MakeTex(Input, new Color(0.25f, 0.30f, 0.39f, 1f));
-            s_txInputFocus = MakeTex(Hex(0x2B3340), Acc);
-            s_txBtn = MakeTex(Hex(0x232936), new Color(0.28f, 0.34f, 0.45f, 1f));
-            s_txBtnHover = MakeTex(Hex(0x2D3546), new Color(0.21f, 0.84f, 0.64f, 0.8f));
-            s_txBtnActive = MakeTex(Hex(0x1B2029), Acc);
-            s_txAcc = MakeFlatTex(Acc);
-            s_txAccHover = MakeFlatTex(AccHover);
-            s_txWarn = MakeFlatTex(Hex(0x523E18));
-            s_txErr = MakeFlatTex(Hex(0x572227));
+            s_circleTex = MakeCircleTex(24);
+            s_txBg = MakeRoundedTex(24, 7f, new Color(0.067f, 0.075f, 0.094f, 0.96f), new Color(0.21f, 0.84f, 0.64f, 0.52f), 1.2f);
+            s_txBgAlpha = MakeRoundedTex(24, 7f, new Color(0.067f, 0.075f, 0.094f, 0.93f), new Color(0.21f, 0.84f, 0.64f, 0.42f), 1.1f);
+            s_txBgPurple = MakeRoundedTex(24, 7f, new Color(0.072f, 0.068f, 0.105f, 0.95f), new Color(0.72f, 0.55f, 1.0f, 0.60f), 1.2f);
+            s_txCard = MakeRoundedTex(24, 7f, Card, Border, 1.0f);
+            s_txCardHead = MakeRoundedTex(24, 5f, Hex(0x162426), new Color(0.21f, 0.84f, 0.64f, 0.25f), 0.8f);
+            s_txTitleBar = MakeFlatTex(Hex(0x181C24));
+            s_txLogBg = MakeRoundedTex(24, 5f, Bg, Border, 1.0f);
+            s_txInput = MakeRoundedTex(24, 5f, Input, Hex(0x3D4658), 1.0f);
+            s_txInputFocus = MakeRoundedTex(24, 5f, Hex(0x2B3340), Acc, 1.2f);
+            s_txBtn = MakeRoundedTex(24, 5f, Hex(0x2A3140), Border, 1.0f);
+            s_txBtnHover = MakeRoundedTex(24, 5f, Hex(0x363F52), AccHover, 1.1f);
+            s_txBtnActive = MakeRoundedTex(24, 5f, Hex(0x1C212C), Acc, 1.2f);
+            s_txAcc = MakeRoundedTex(24, 5f, Acc, AccHover, 1.0f);
+            s_txAccHover = MakeRoundedTex(24, 5f, AccHover, Color.white, 1.0f);
+            s_txErr = MakeRoundedTex(24, 5f, Hex(0x471E24), Err, 1.0f);
+            s_txErrHover = MakeRoundedTex(24, 5f, Err, Color.white, 1.0f);
+            s_txMagic = MakeRoundedTex(24, 5f, MagicBg, MagicBorder, 1.1f);
+            s_txMagicHover = MakeRoundedTex(24, 5f, Hex(0x3C2D5A), Magic, 1.2f);
+            s_txPillOn = MakeRoundedTex(24, 6f, Hex(0x16241F), Acc, 1.2f);
+            s_txPillOff = MakeRoundedTex(24, 6f, Hex(0x191D24), Hex(0x2A3240), 1.0f);
+            s_txPillHover = MakeRoundedTex(24, 6f, Hex(0x212733), Hex(0x3F4B61), 1.0f);
+            s_txSwitchOn = MakeRoundedTex(20, 9f, Acc, AccHover, 0.8f);
+            s_txSwitchOff = MakeRoundedTex(20, 9f, Hex(0x3A4353), Hex(0x4D586B), 0.8f);
+            s_txSwitchDim = MakeRoundedTex(20, 9f, Hex(0x252B36), Hex(0x343C4A), 0.8f);
+            s_txCheckOn = MakeRoundedTex(16, 4f, Acc, AccHover, 1.0f);
+            s_txCheckOff = MakeRoundedTex(16, 4f, Input, Hex(0x454F61), 1.0f);
 
             WindowStyle = new GUIStyle(GUI.skin.window);
             WindowStyle.font = font;
-            WindowStyle.fontSize = 13;
+            WindowStyle.fontSize = 12;
             WindowStyle.fontStyle = FontStyle.Bold;
             WindowStyle.normal.background = s_txBg;
             WindowStyle.onNormal.background = s_txBg;
             WindowStyle.normal.textColor = Acc;
             WindowStyle.onNormal.textColor = Acc;
-            WindowStyle.border = new RectOffset(2, 2, 2, 2);
-            WindowStyle.padding = new RectOffset(10, 10, 26, 10);
-            WindowStyle.contentOffset = new Vector2(0f, -19f);
+            WindowStyle.border = b8;
+            WindowStyle.padding = new RectOffset(10, 10, 8, 10);
+            WindowStyle.contentOffset = Vector2.zero;
 
             FloatingWindowStyle = new GUIStyle(WindowStyle);
             FloatingWindowStyle.normal.background = s_txBgAlpha;
             FloatingWindowStyle.onNormal.background = s_txBgAlpha;
-            FloatingWindowStyle.padding = new RectOffset(8, 8, 24, 8);
-            FloatingWindowStyle.contentOffset = new Vector2(0f, -17f);
+            FloatingWindowStyle.padding = new RectOffset(10, 10, 8, 10);
+
+            FloatingPurpleWindowStyle = new GUIStyle(FloatingWindowStyle);
+            FloatingPurpleWindowStyle.normal.background = s_txBgPurple;
+            FloatingPurpleWindowStyle.onNormal.background = s_txBgPurple;
 
             CapsuleStyle = new GUIStyle(GUI.skin.box);
             CapsuleStyle.font = font;
             CapsuleStyle.fontSize = 12;
             CapsuleStyle.normal.background = s_txBgAlpha;
             CapsuleStyle.normal.textColor = Txt;
-            CapsuleStyle.border = new RectOffset(2, 2, 2, 2);
+            CapsuleStyle.border = b8;
             CapsuleStyle.padding = new RectOffset(8, 8, 5, 5);
 
             CardStyle = new GUIStyle(GUI.skin.box);
             CardStyle.font = font;
             CardStyle.normal.background = s_txCard;
             CardStyle.normal.textColor = Txt;
-            CardStyle.border = new RectOffset(2, 2, 2, 2);
+            CardStyle.border = b8;
             CardStyle.padding = new RectOffset(10, 10, 8, 8);
-            CardStyle.margin = new RectOffset(4, 4, 4, 6);
+            CardStyle.margin = new RectOffset(3, 3, 3, 5);
 
             HeaderBarStyle = new GUIStyle(GUI.skin.label);
             HeaderBarStyle.font = font;
-            HeaderBarStyle.fontSize = 13;
+            HeaderBarStyle.fontSize = 12;
             HeaderBarStyle.fontStyle = FontStyle.Bold;
             HeaderBarStyle.normal.background = s_txCardHead;
             HeaderBarStyle.normal.textColor = Acc;
+            HeaderBarStyle.border = b7;
             HeaderBarStyle.padding = new RectOffset(8, 8, 4, 4);
 
             LabelStyle = new GUIStyle(GUI.skin.label);
@@ -301,13 +389,22 @@ namespace ONITrainerMod
             BoldLabelStyle = new GUIStyle(LabelStyle);
             BoldLabelStyle.fontStyle = FontStyle.Bold;
 
+            BrandTitleStyle = new GUIStyle(BoldLabelStyle);
+            BrandTitleStyle.fontSize = 15;
+            BrandTitleStyle.wordWrap = false;
+            BrandTitleStyle.normal.textColor = Acc;
+
+            SubLabelStyle = new GUIStyle(LabelStyle);
+            SubLabelStyle.fontSize = 11;
+            SubLabelStyle.normal.textColor = Sub;
+
             CapsuleLabelStyle = new GUIStyle(BoldLabelStyle);
             CapsuleLabelStyle.wordWrap = false;
             CapsuleLabelStyle.alignment = TextAnchor.MiddleLeft;
             CapsuleLabelStyle.clipping = TextClipping.Clip;
             CapsuleLabelStyle.margin = new RectOffset(2, 4, 0, 0);
 
-            DragGripStyle = new GUIStyle(SubLabelStyle != null ? SubLabelStyle : LabelStyle);
+            DragGripStyle = new GUIStyle(SubLabelStyle);
             DragGripStyle.font = font;
             DragGripStyle.wordWrap = false;
             DragGripStyle.alignment = TextAnchor.MiddleCenter;
@@ -315,49 +412,78 @@ namespace ONITrainerMod
             DragGripStyle.normal.textColor = Sub;
             DragGripStyle.margin = new RectOffset(0, 2, 0, 0);
 
-            SubLabelStyle = new GUIStyle(LabelStyle);
-            SubLabelStyle.fontSize = 11;
-            SubLabelStyle.normal.textColor = Sub;
-
             TitleStyle = new GUIStyle(LabelStyle);
             TitleStyle.fontSize = 14;
             TitleStyle.fontStyle = FontStyle.Bold;
+            TitleStyle.wordWrap = false;
             TitleStyle.normal.textColor = Acc;
 
             ButtonStyle = new GUIStyle(GUI.skin.button);
             ButtonStyle.font = font;
             ButtonStyle.fontSize = 12;
+            ButtonStyle.fontStyle = FontStyle.Bold;
             ButtonStyle.normal.background = s_txBtn;
             ButtonStyle.hover.background = s_txBtnHover;
             ButtonStyle.active.background = s_txBtnActive;
             ButtonStyle.normal.textColor = Txt;
             ButtonStyle.hover.textColor = Color.white;
             ButtonStyle.active.textColor = Acc;
-            ButtonStyle.border = new RectOffset(2, 2, 2, 2);
-            ButtonStyle.padding = new RectOffset(8, 8, 4, 4);
+            ButtonStyle.border = b7;
+            ButtonStyle.padding = new RectOffset(9, 9, 4, 4);
 
             AccButtonStyle = new GUIStyle(ButtonStyle);
-            AccButtonStyle.fontStyle = FontStyle.Bold;
             AccButtonStyle.normal.background = s_txAcc;
             AccButtonStyle.hover.background = s_txAccHover;
             AccButtonStyle.active.background = s_txAcc;
-            AccButtonStyle.normal.textColor = Hex(0x091310);
-            AccButtonStyle.hover.textColor = Hex(0x091310);
-            AccButtonStyle.active.textColor = Hex(0x091310);
+            AccButtonStyle.normal.textColor = AccDark;
+            AccButtonStyle.hover.textColor = AccDark;
+            AccButtonStyle.active.textColor = AccDark;
 
             DangerButtonStyle = new GUIStyle(ButtonStyle);
             DangerButtonStyle.normal.background = s_txErr;
-            DangerButtonStyle.hover.background = MakeFlatTex(Err);
+            DangerButtonStyle.hover.background = s_txErrHover;
             DangerButtonStyle.normal.textColor = Txt;
             DangerButtonStyle.hover.textColor = Color.black;
 
+            MagicButtonStyle = new GUIStyle(ButtonStyle);
+            MagicButtonStyle.normal.background = s_txMagic;
+            MagicButtonStyle.hover.background = s_txMagicHover;
+            MagicButtonStyle.active.background = s_txMagic;
+            MagicButtonStyle.normal.textColor = MagicText;
+            MagicButtonStyle.hover.textColor = Color.white;
+            MagicButtonStyle.active.textColor = Magic;
+
             ChipOffStyle = new GUIStyle(ButtonStyle);
             ChipOffStyle.fontSize = 11;
-            ChipOffStyle.padding = new RectOffset(6, 6, 3, 3);
+            ChipOffStyle.fontStyle = FontStyle.Normal;
+            ChipOffStyle.padding = new RectOffset(7, 7, 3, 3);
 
             ChipOnStyle = new GUIStyle(AccButtonStyle);
             ChipOnStyle.fontSize = 11;
-            ChipOnStyle.padding = new RectOffset(6, 6, 3, 3);
+            ChipOnStyle.fontStyle = FontStyle.Bold;
+            ChipOnStyle.padding = new RectOffset(7, 7, 3, 3);
+
+            PillTabOnStyle = new GUIStyle(ButtonStyle);
+            PillTabOnStyle.fontSize = 12;
+            PillTabOnStyle.fontStyle = FontStyle.Bold;
+            PillTabOnStyle.normal.background = s_txPillOn;
+            PillTabOnStyle.hover.background = s_txPillOn;
+            PillTabOnStyle.active.background = s_txPillOn;
+            PillTabOnStyle.normal.textColor = Acc;
+            PillTabOnStyle.hover.textColor = AccHover;
+            PillTabOnStyle.active.textColor = Acc;
+            PillTabOnStyle.border = b7;
+
+            PillTabOffStyle = new GUIStyle(ButtonStyle);
+            PillTabOffStyle.fontSize = 12;
+            PillTabOffStyle.fontStyle = FontStyle.Bold;
+            PillTabOffStyle.normal.background = s_txPillOff;
+            PillTabOffStyle.hover.background = s_txPillHover;
+            PillTabOffStyle.active.background = s_txPillOn;
+            PillTabOffStyle.normal.textColor = Sub;
+            PillTabOffStyle.hover.textColor = Txt;
+            PillTabOffStyle.active.textColor = Acc;
+            PillTabOffStyle.border = b7;
 
             TextFieldStyle = new GUIStyle(GUI.skin.textField);
             TextFieldStyle.font = font;
@@ -367,23 +493,39 @@ namespace ONITrainerMod
             TextFieldStyle.hover.background = s_txInput;
             TextFieldStyle.normal.textColor = Txt;
             TextFieldStyle.focused.textColor = Color.white;
-            TextFieldStyle.border = new RectOffset(2, 2, 2, 2);
+            TextFieldStyle.border = b7;
             TextFieldStyle.padding = new RectOffset(6, 6, 4, 4);
 
-            BadgeOkStyle = new GUIStyle(LabelStyle);
-            BadgeOkStyle.fontSize = 11;
-            BadgeOkStyle.fontStyle = FontStyle.Bold;
-            BadgeOkStyle.normal.background = MakeFlatTex(Hex(0x16382E));
-            BadgeOkStyle.normal.textColor = Acc;
-            BadgeOkStyle.padding = new RectOffset(6, 6, 2, 2);
+            LogBoxStyle = new GUIStyle(GUI.skin.box);
+            LogBoxStyle.normal.background = s_txLogBg;
+            LogBoxStyle.border = b7;
+            LogBoxStyle.padding = new RectOffset(6, 6, 4, 4);
 
-            BadgeWarnStyle = new GUIStyle(BadgeOkStyle);
-            BadgeWarnStyle.normal.background = s_txWarn;
+            BadgeNeutralStyle = new GUIStyle(LabelStyle);
+            BadgeNeutralStyle.fontSize = 11;
+            BadgeNeutralStyle.fontStyle = FontStyle.Bold;
+            BadgeNeutralStyle.wordWrap = false;
+            BadgeNeutralStyle.alignment = TextAnchor.MiddleCenter;
+            BadgeNeutralStyle.normal.background = MakeRoundedTex(20, 5f, Input, Border, 1.0f);
+            BadgeNeutralStyle.normal.textColor = Sub;
+            BadgeNeutralStyle.border = b7;
+            BadgeNeutralStyle.padding = new RectOffset(7, 7, 2, 2);
+
+            BadgeOkStyle = new GUIStyle(BadgeNeutralStyle);
+            BadgeOkStyle.normal.background = MakeRoundedTex(20, 5f, AccBg, Hex(0x2A6B59), 1.0f);
+            BadgeOkStyle.normal.textColor = Acc;
+
+            BadgeWarnStyle = new GUIStyle(BadgeNeutralStyle);
+            BadgeWarnStyle.normal.background = MakeRoundedTex(20, 5f, Hex(0x362D16), Hex(0x7A5F22), 1.0f);
             BadgeWarnStyle.normal.textColor = Warn;
 
-            BadgeErrStyle = new GUIStyle(BadgeOkStyle);
-            BadgeErrStyle.normal.background = s_txErr;
+            BadgeErrStyle = new GUIStyle(BadgeNeutralStyle);
+            BadgeErrStyle.normal.background = MakeRoundedTex(20, 5f, Hex(0x3A1B20), Err, 1.0f);
             BadgeErrStyle.normal.textColor = Err;
+
+            BadgeMagicStyle = new GUIStyle(BadgeNeutralStyle);
+            BadgeMagicStyle.normal.background = MakeRoundedTex(20, 5f, MagicBg, MagicBorder, 1.0f);
+            BadgeMagicStyle.normal.textColor = MagicText;
 
             ToastOkStyle = new GUIStyle(CapsuleStyle);
             ToastOkStyle.normal.textColor = Acc;
@@ -415,9 +557,250 @@ namespace ONITrainerMod
             GUI.color = prev;
         }
 
+        public static void DrawCircle(Rect r, Color c)
+        {
+            Texture2D tx = s_circleTex != null ? s_circleTex : s_whiteTex;
+            if (tx == null) return;
+            Color prev = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(r, tx);
+            GUI.color = prev;
+        }
+
         public static bool ToggleButton(string text, bool active, params GUILayoutOption[] opts)
         {
             return GUILayout.Button(text, active ? ChipOnStyle : ChipOffStyle, opts);
+        }
+
+        public static void DrawBadge(string text, int tone, params GUILayoutOption[] opts)
+        {
+            GUIStyle st = BadgeNeutralStyle;
+            if (tone == 1) st = BadgeOkStyle;
+            else if (tone == 2) st = BadgeWarnStyle;
+            else if (tone == 3) st = BadgeErrStyle;
+            else if (tone == 4) st = BadgeMagicStyle;
+            GUILayout.Label(text ?? "", st, opts);
+        }
+
+        public static int DrawPillTabs(int selected, string[] tabs, float height)
+        {
+            if (tabs == null || tabs.Length == 0) return selected;
+            int next = selected;
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                if (i > 0) GUILayout.Space(4f);
+                if (GUILayout.Button(tabs[i], i == selected ? PillTabOnStyle : PillTabOffStyle, GUILayout.Height(height)))
+                    next = i;
+            }
+            GUILayout.EndHorizontal();
+            return next;
+        }
+
+        public static bool DrawSwitch(bool on, float width, float height)
+        {
+            Rect r = GUILayoutUtility.GetRect(width, height, GUILayout.Width(width), GUILayout.Height(height));
+            Texture2D track = !GUI.enabled ? s_txSwitchDim : (on ? s_txSwitchOn : s_txSwitchOff);
+            if (track != null)
+                GUI.DrawTexture(r, track, ScaleMode.StretchToFill);
+            float knob = Math.Max(8f, height - 6f);
+            float inset = 3f;
+            float kx = on ? (r.xMax - knob - inset) : (r.x + inset);
+            DrawCircle(new Rect(kx, r.y + inset, knob, knob), GUI.enabled ? Hex(0xF7FAFC) : Hex(0xA8B0BC));
+            Event ev = Event.current;
+            if (GUI.enabled && ev != null && ev.type == EventType.MouseDown && ev.button == 0 && r.Contains(ev.mousePosition))
+            {
+                ev.Use();
+                return !on;
+            }
+            return on;
+        }
+
+        public static bool DrawCheck(bool value, string label, params GUILayoutOption[] opts)
+        {
+            GUILayout.BeginHorizontal(opts);
+            Rect boxR = GUILayoutUtility.GetRect(16f, 20f, GUILayout.Width(16f), GUILayout.Height(20f));
+            Rect sq = new Rect(boxR.x, boxR.y + 2f, 16f, 16f);
+            Texture2D tx = value ? s_txCheckOn : s_txCheckOff;
+            if (tx != null) GUI.DrawTexture(sq, tx);
+            if (value)
+            {
+                Color prev = GUI.contentColor;
+                GUI.contentColor = GUI.enabled ? Hex(0x0B221B) : Hex(0x4A5560);
+                GUIStyle ck = new GUIStyle(BoldLabelStyle);
+                ck.fontSize = 11;
+                ck.alignment = TextAnchor.MiddleCenter;
+                ck.wordWrap = false;
+                ck.padding = new RectOffset(0, 0, 0, 0);
+                ck.margin = new RectOffset(0, 0, 0, 0);
+                GUI.Label(sq, "✓", ck);
+                GUI.contentColor = prev;
+            }
+            Rect lblR = GUILayoutUtility.GetRect(new GUIContent(label ?? ""), LabelStyle, GUILayout.ExpandWidth(false), GUILayout.Height(20f));
+            GUI.Label(lblR, label ?? "", LabelStyle);
+            Rect hit = new Rect(sq.x, Math.Min(sq.y, lblR.y), Math.Max(sq.xMax, lblR.xMax) - sq.x, Math.Max(sq.height, lblR.height));
+            GUILayout.EndHorizontal();
+
+            Event ev = Event.current;
+            if (GUI.enabled && ev != null && ev.type == EventType.MouseDown && ev.button == 0 && hit.Contains(ev.mousePosition))
+            {
+                ev.Use();
+                return !value;
+            }
+            return value;
+        }
+
+        public static float DrawFlatSlider(float value, float min, float max, float width)
+        {
+            Rect r = width > 0f
+                ? GUILayoutUtility.GetRect(width, 22f, GUILayout.Width(width), GUILayout.Height(22f))
+                : GUILayoutUtility.GetRect(100f, 22f, GUILayout.ExpandWidth(true), GUILayout.Height(22f));
+            int cid = GUIUtility.GetControlID(FocusType.Passive);
+            float pad = 7f;
+            float trackW = Math.Max(8f, r.width - pad * 2f);
+            float cy = r.y + r.height * 0.5f;
+            float span = Math.Max(1e-5f, max - min);
+            float frac = Mathf.Clamp01((value - min) / span);
+            float thumbX = r.x + pad + frac * trackW;
+
+            DrawSolidRect(new Rect(r.x + pad, cy - 2.5f, trackW, 5f), Hex(0x2E323E));
+            if (frac > 0.001f)
+                DrawSolidRect(new Rect(r.x + pad, cy - 2.5f, Math.Max(2f, thumbX - (r.x + pad)), 5f), GUI.enabled ? Acc : Hex(0x4E5A68));
+            DrawCircle(new Rect(thumbX - 6f, cy - 6f, 12f, 12f), GUI.enabled ? AccHover : Sub);
+
+            Event ev = Event.current;
+            if (GUI.enabled && ev != null)
+            {
+                if (ev.type == EventType.MouseDown && ev.button == 0 && r.Contains(ev.mousePosition))
+                {
+                    GUIUtility.hotControl = cid;
+                    frac = Mathf.Clamp01((ev.mousePosition.x - (r.x + pad)) / trackW);
+                    value = min + frac * span;
+                    ev.Use();
+                }
+                else if (ev.type == EventType.MouseDrag && GUIUtility.hotControl == cid)
+                {
+                    frac = Mathf.Clamp01((ev.mousePosition.x - (r.x + pad)) / trackW);
+                    value = min + frac * span;
+                    ev.Use();
+                }
+                else if (ev.type == EventType.MouseUp && GUIUtility.hotControl == cid)
+                {
+                    GUIUtility.hotControl = 0;
+                    ev.Use();
+                }
+            }
+            return value;
+        }
+
+        public static bool DrawNumStepper(ref string textBuf, float min, float max, float step, string fmt, float fieldW)
+        {
+            bool changed = false;
+            float cur = min;
+            if (!float.TryParse((textBuf ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out cur))
+                cur = min;
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("−", ChipOffStyle, GUILayout.Width(22f), GUILayout.Height(22f)))
+            {
+                float nv = Math.Max(min, Math.Min(max, cur - step));
+                textBuf = nv.ToString(fmt, CultureInfo.InvariantCulture);
+                changed = true;
+            }
+            string edited = GUILayout.TextField(textBuf ?? "", TextFieldStyle, GUILayout.Width(fieldW), GUILayout.Height(22f));
+            if (edited != textBuf)
+            {
+                textBuf = edited;
+                float parsed;
+                if (float.TryParse(edited.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && parsed >= min && parsed <= max)
+                    changed = true;
+            }
+            if (GUILayout.Button("+", ChipOffStyle, GUILayout.Width(22f), GUILayout.Height(22f)))
+            {
+                float nv = Math.Max(min, Math.Min(max, cur + step));
+                textBuf = nv.ToString(fmt, CultureInfo.InvariantCulture);
+                changed = true;
+            }
+            GUILayout.EndHorizontal();
+            return changed;
+        }
+
+        public static void DrawFloatingHeader(string title, string subtitle, bool accentPurple, ref bool shaded, out bool closed)
+        {
+            closed = false;
+            Color accent = accentPurple ? Magic : Acc;
+            Rect bar = GUILayoutUtility.GetRect(100f, 30f, GUILayout.ExpandWidth(true), GUILayout.Height(30f));
+            DrawSolidRect(bar, Hex(0x181C24));
+            DrawSolidRect(new Rect(bar.x, bar.y, 4f, bar.height), accent);
+
+            GUIStyle tStyle = new GUIStyle(BoldLabelStyle);
+            tStyle.fontSize = 13;
+            tStyle.wordWrap = false;
+            tStyle.alignment = TextAnchor.MiddleLeft;
+            tStyle.normal.textColor = accent;
+            float titleW = Math.Min(bar.width - 78f, tStyle.CalcSize(new GUIContent(title ?? "")).x + 8f);
+            GUI.Label(new Rect(bar.x + 12f, bar.y, Math.Max(40f, titleW), bar.height), title ?? "", tStyle);
+
+            if (!string.IsNullOrEmpty(subtitle) && bar.width > titleW + 170f)
+            {
+                GUIStyle sStyle = new GUIStyle(SubLabelStyle);
+                sStyle.wordWrap = false;
+                sStyle.alignment = TextAnchor.MiddleLeft;
+                sStyle.clipping = TextClipping.Clip;
+                GUI.Label(new Rect(bar.x + 14f + titleW, bar.y, Math.Max(20f, bar.width - titleW - 86f), bar.height), subtitle, sStyle);
+            }
+
+            Rect shadeBtn = new Rect(bar.xMax - 56f, bar.y + 4f, 24f, 22f);
+            Rect closeBtn = new Rect(bar.xMax - 28f, bar.y + 4f, 24f, 22f);
+            if (GUI.Button(shadeBtn, shaded ? "□" : "−", ChipOffStyle))
+                shaded = !shaded;
+            if (GUI.Button(closeBtn, "×", DangerButtonStyle))
+                closed = true;
+
+            GUILayout.Space(4f);
+            GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, bar.width - 58f), 32f));
+        }
+
+        public static bool DrawResizeGrip(ref Rect winRect, int winId, float minW, float minH, float maxW, float maxH)
+        {
+            Rect grip = new Rect(winRect.width - 18f, winRect.height - 18f, 16f, 16f);
+            GUIStyle gs = new GUIStyle(SubLabelStyle);
+            gs.alignment = TextAnchor.LowerRight;
+            gs.fontSize = 11;
+            gs.normal.textColor = (s_resizeWinId == winId) ? Acc : Hex(0x616D82);
+            GUI.Label(grip, "◢", gs);
+
+            Event ev = Event.current;
+            bool resized = false;
+            if (ev != null)
+            {
+                Vector2 scr = GUIUtility.GUIToScreenPoint(ev.mousePosition);
+                if (ev.type == EventType.MouseDown && ev.button == 0 && grip.Contains(ev.mousePosition))
+                {
+                    s_resizeWinId = winId;
+                    s_resizeStartMouse = scr;
+                    s_resizeStartSize = new Vector2(winRect.width, winRect.height);
+                    ev.Use();
+                }
+                else if (s_resizeWinId == winId && ev.type == EventType.MouseDrag)
+                {
+                    Vector2 delta = scr - s_resizeStartMouse;
+                    float nw = Mathf.Clamp(s_resizeStartSize.x + delta.x, minW, maxW);
+                    float nh = Mathf.Clamp(s_resizeStartSize.y + delta.y, minH, maxH);
+                    if (Math.Abs(nw - winRect.width) > 0.5f || Math.Abs(nh - winRect.height) > 0.5f)
+                    {
+                        winRect.width = nw;
+                        winRect.height = nh;
+                        resized = true;
+                    }
+                    ev.Use();
+                }
+                else if (s_resizeWinId == winId && ev.type == EventType.MouseUp)
+                {
+                    s_resizeWinId = -1;
+                    ev.Use();
+                }
+            }
+            return resized;
         }
 
         public static string LabeledInput(string label, string value, float labelW, float fieldW)
@@ -448,6 +831,7 @@ namespace ONITrainerMod
             }
             s_ownedTextures.Clear();
             s_whiteTex = null;
+            s_circleTex = null;
             s_stylesBuilt = false;
         }
     }

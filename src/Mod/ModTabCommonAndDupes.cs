@@ -24,6 +24,23 @@ namespace ONITrainerMod
             public string Desc = "";
         }
 
+        sealed class ModSkillGroupItem
+        {
+            public string Id = "";
+            public string Name = "";
+            public bool AllowApt = true;
+        }
+
+        sealed class ModTraitRuleItem
+        {
+            public string Id = "";
+            public string Pool = "";
+            public string ReqDlcs = "";
+            public string ForbDlcs = "";
+            public string MutTraits = "";
+            public string MutApts = "";
+        }
+
         sealed class DupeFullRow
         {
             public int InstId;
@@ -35,8 +52,11 @@ namespace ONITrainerMod
 
         float _speedActive = 1f;
         float _stressCapActive = -1f;
+        string _stressInput = "0";
         float _moraleExpActive = -1f;
+        string _moraleExpInput = "0";
         int _moraleBoostActive = -1;
+        string _moraleInput = "20";
         float _workSpeedActive;
         string _workSpeedInput = "50";
         int _survivalMask;
@@ -49,83 +69,113 @@ namespace ONITrainerMod
         readonly List<DupeSkillRow> _dupesSkill = new List<DupeSkillRow>();
         readonly List<DupeFullRow> _dupesFull = new List<DupeFullRow>();
         readonly List<DupeTraitItem> _traitCatalog = new List<DupeTraitItem>();
+        readonly List<ModSkillGroupItem> _skillGroups = new List<ModSkillGroupItem>();
+        readonly Dictionary<string, ModTraitRuleItem> _traitRules = new Dictionary<string, ModTraitRuleItem>(StringComparer.OrdinalIgnoreCase);
+
         int _selDupeIdx;
-        string _dupeAttrValInput = "20";
-        int _selAttrIdx;
+        readonly string[] _dupeAttrInputs = new string[12];
+        bool _dupeAttrInputsDirty = true;
+        int _selOwnedTraitIdx = -1;
+        int _selCatalogTraitIdx = -1;
+        int _traitCatFilter; // 0=all, 1=pos, 2=neg
         string _traitFilter = "";
-        Vector2 _tabCommonScroll, _tabDupeScroll, _dupeSkillScroll, _dupeTraitScroll;
-        int _dupeSubTab; // 0=技能与生存锁 1=12维属性与特质编辑
+        string _traitDescPreview = "";
+        Vector2 _tabCommonScroll, _tabDupeScroll, _dupeSkillScroll, _dupeOwnedTraitScroll, _dupeTraitScroll;
+
+        // ==================== TAB 1: 常用基础 (EXE MainForm Tab 1 Parity) ====================
 
         void DrawTabCommon()
         {
             _tabCommonScroll = GUILayout.BeginScrollView(_tabCommonScroll);
             GUI.enabled = _inSave;
 
-            ModUiTheme.BeginCard(ModL10n.T("研究与全图", "Research & Exploration"));
+            // Card 1: 科技解锁与游戏倍速
+            GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("全部科技解锁 (F5)", "Unlock All Research (F5)"), ModUiTheme.AccButtonStyle)) DoResearchAll();
-            if (GUILayout.Button(ModL10n.T("解锁当前选中科技及前置 (F9)", "Unlock Selected Tech Path (F9)"), ModUiTheme.ButtonStyle)) DoResearchCurrentPath();
-            if (GUILayout.Button(ModL10n.T("揭开全图迷雾", "Reveal Entire Map"), ModUiTheme.ButtonStyle)) DoRevealMap();
-            if (GUILayout.Button(ModL10n.T("完成全间歇泉分析", "Analyze All Geysers"), ModUiTheme.ButtonStyle))
-            {
-                string p, e;
-                if (ExecOk("HELPERCMD STUDYALL", out p, out e)) Log(ModL10n.T("[完成] 已完成全部间歇泉分析", "[Done] All geysers analyzed"), true);
-                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-            }
+            GUILayout.Label(ModL10n.T("科技解锁与游戏倍速", "Research & Game Speed"), ModUiTheme.HeaderBarStyle, GUILayout.ExpandWidth(true));
+            bool spdOn = Math.Abs(_speedActive - 1f) > 0.01f;
+            string spdFmt = _speedActive.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+            string spdBadge = _gamePaused
+                ? ModL10n.F("已暂停（预设 {0}）", "Paused ({0})", spdFmt)
+                : (spdOn ? ModL10n.F("当前：{0}", "Active: {0}", spdFmt) : ModL10n.T("当前：1×（空格暂停 / Tab切速）", "Active: 1× (Space / Tab)"));
+            ModUiTheme.DrawBadge(spdBadge, _gamePaused ? 2 : (spdOn ? 1 : 0), GUILayout.Width(196f));
             GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
+            GUILayout.Space(6f);
 
-            ModUiTheme.BeginCard(ModL10n.T("游戏倍速（0.5x–7x 滑动挡位，退出自动恢复）", "Game Speed (0.5x–7x Stepped Slider, Auto-restores 1x)"));
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.F("全部科技解锁  [{0}]", "Unlock All Tech  [{0}]", ModStorage.HkResearchAll), ModUiTheme.AccButtonStyle, GUILayout.Height(32f)))
+                DoResearchAll();
+            if (GUILayout.Button(ModL10n.F("选中科技路径  [{0}]", "Selected Tech Path  [{0}]", ModStorage.HkResearchPath), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
+                DoResearchCurrentPath();
+            if (GUILayout.Button(ModL10n.T("研究计划 / 科技树…", "Research Planner…"), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
+                OpenFloatingWindow(WIN_TECHTREE);
+            GUILayout.EndHorizontal();
+            GUILayout.Label(ModL10n.T("解锁后自动刷新建造菜单，无需重进存档；也可用研究计划按路线自动研发。",
+                "Build menu refreshes immediately. Use Research Planner to auto-research in sequence."), ModUiTheme.SubLabelStyle);
+
+            GUILayout.Space(6f);
             DrawModSpeedSlider();
             GUILayout.BeginHorizontal();
+            if (GUILayout.Button(_gamePaused ? ModL10n.T("▶ 继续 (Space)", "▶ Play (Space)") : ModL10n.T("⏸ 暂停 (Space)", "⏸ Pause (Space)"),
+                _gamePaused ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(114f), GUILayout.Height(22f)))
+                ToggleGamePauseMod();
+            if (GUILayout.Button(ModL10n.T("Tab 切速", "Tab Cycle"), ModUiTheme.ChipOffStyle, GUILayout.Width(76f), GUILayout.Height(22f)))
+                CycleGameSpeedMod();
             for (int i = 0; i < ModSpeedStops.Length; i++)
             {
                 float spd = ModSpeedStops[i];
                 string lbl = spd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
-                bool on = Math.Abs(_speedActive - spd) < 0.01f;
+                bool on = !_gamePaused && Math.Abs(_speedActive - spd) < 0.03f;
                 if (GUILayout.Button(lbl, on ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Height(22f)))
                     SetGameSpeed(spd);
             }
             GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
-
-            ModUiTheme.BeginCard(ModL10n.T("打印舱与状态调节", "Printing Pod & Colony Status"));
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("立即刷新打印舱", "Reset Pod Cooldown"), ModUiTheme.AccButtonStyle))
-            {
-                string p, e;
-                if (ExecOk("HELPERCMD PRINTPOD", out p, out e))
-                {
-                    Log(ModL10n.T("[完成] 打印舱已就绪", "[Done] Printing Pod ready"), true);
-                    PopFx(ModL10n.T("打印舱已就绪", "Printing Pod Ready"));
-                }
-                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-            }
-            if (ModUiTheme.ToggleButton(ModL10n.T("打印舱无限立刻就绪", "Keep Pod Always Ready"), _printPodLock))
-            {
-                _printPodLock = !_printPodLock;
-                ModStorage.SavedPrintPodLock = _printPodLock;
-                ModStorage.Save();
-                string p, e;
-                if (ExecOk("PRINTPODLOCK " + (_printPodLock ? "1" : "0"), out p, out e))
-                    Log(_printPodLock ? ModL10n.T("[完成] 打印舱持续锁定：开（已记住）", "[Done] Always-ready Printing Pod: ON (saved)")
-                        : ModL10n.T("[完成] 打印舱持续锁定：关", "[Done] Always-ready Printing Pod: OFF"), true);
-            }
-            if (GUILayout.Button(ModL10n.T("全员状态一键补满", "Restore All Stats Now"), ModUiTheme.ButtonStyle)) DoHealAllNow();
-            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
 
             GUILayout.Space(4f);
+
+            // Card 2: 复制人技能与打印舱
+            GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
-            if (ModUiTheme.ToggleButton(ModL10n.T("压力锁 ≤ 10%", "Cap Stress <= 10%"), _stressCapActive >= 0f && _stressCapActive <= 10f))
-                SetStressCap(_stressCapActive >= 0f ? -1f : 10f);
-            if (ModUiTheme.ToggleButton(ModL10n.T("绝对零压力 (0%)", "Zero Stress (0%)"), _stressCapActive == 0f))
-                SetStressCap(_stressCapActive == 0f ? -1f : 0f);
-            if (ModUiTheme.ToggleButton(ModL10n.T("全体士气 +20", "All Morale +20"), _moraleBoostActive == 20))
-                SetMoraleAll(_moraleBoostActive == 20 ? -1 : 20);
-            if (ModUiTheme.ToggleButton(ModL10n.T("全体士气 +50", "All Morale +50"), _moraleBoostActive == 50))
-                SetMoraleAll(_moraleBoostActive == 50 ? -1 : 50);
-            if (ModUiTheme.ToggleButton(ModL10n.T("士气需求锁 ≤ 10", "Cap Morale Need <= 10"), _moraleExpActive >= 0f))
-                SetMoraleExp(_moraleExpActive >= 0f ? -1f : 10f);
+            GUILayout.Label(ModL10n.T("复制人技能与打印舱", "Duplicant Skills & Printing Pod"), ModUiTheme.HeaderBarStyle, GUILayout.ExpandWidth(true));
+            ModUiTheme.DrawBadge(_printPodLock ? ModL10n.T("打印舱：持续就绪", "Pod: Always Ready") : ModL10n.T("打印舱：正常", "Pod: Normal"),
+                _printPodLock ? 1 : 0, GUILayout.Width(145f));
+            GUILayout.EndHorizontal();
+            GUILayout.Space(6f);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.F("全体技能点 +1  [{0}]", "All +1 Skill Point  [{0}]", ModStorage.HkSkillAdd), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
+                DoSkillAddAll();
+            if (GUILayout.Button(ModL10n.F("全体技能学满  [{0}]", "Max All Skills  [{0}]", ModStorage.HkSkillMax), ModUiTheme.AccButtonStyle, GUILayout.Height(32f)))
+                DoSkillMaxAll();
+            if (GUILayout.Button(ModL10n.F("按名字指定技能点…  [{0}]", "Edit Skills by Name…  [{0}]", ModStorage.HkDupeSkill), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
+                OpenFloatingWindow(WIN_DUPESKILL);
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("立即激活打印舱", "Ready Printing Pod"), ModUiTheme.AccButtonStyle, GUILayout.Width(140f), GUILayout.Height(28f)))
+                DoPrintPodNow();
+            bool wantLock = ModUiTheme.DrawCheck(_printPodLock, ModL10n.T("无限刷选（持续保持打印舱就绪）", "Always keep Printing Pod ready"), GUILayout.ExpandWidth(true));
+            if (wantLock != _printPodLock) TogglePrintPodLock();
+            if (GUILayout.Button(ModL10n.T("移民重抽…", "Pod Reroll…"), ModUiTheme.ButtonStyle, GUILayout.Width(104f), GUILayout.Height(28f)))
+                OpenFloatingWindow(WIN_IMMREROLL);
+            if (GUILayout.Button(ModL10n.T("打印舱方案…", "Pod Presets…"), ModUiTheme.ButtonStyle, GUILayout.Width(112f), GUILayout.Height(28f)))
+                OpenFloatingWindow(WIN_DUPEPROFILES);
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+
+            GUILayout.Space(4f);
+
+            // Card 3: 地图视野与喷泉分析
+            ModUiTheme.BeginCard(ModL10n.T("地图视野与喷泉分析", "Map Visibility & Geyser Analysis"));
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("一键揭开全图迷雾（含显影地物）", "Reveal Entire Map & POIs"), ModUiTheme.AccButtonStyle, GUILayout.Height(32f)))
+                DoRevealMap();
+            if (GUILayout.Button(ModL10n.T("分析全部间歇泉 / 火山", "Analyze All Geysers"), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
+                DoStudyAllGeysers();
+            if (GUILayout.Button(ModL10n.T("间歇泉 / 火山编辑器…", "Geyser Editor…"), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
+                OpenFloatingWindow(WIN_GEYSEREDIT);
             GUILayout.EndHorizontal();
             ModUiTheme.EndCard();
 
@@ -133,177 +183,296 @@ namespace ONITrainerMod
             GUILayout.EndScrollView();
         }
 
+        // ==================== TAB 2: 复制人 (EXE MainForm Tab 2 Parity) ====================
+
         void DrawTabDupes()
         {
+            _tabDupeScroll = GUILayout.BeginScrollView(_tabDupeScroll);
+            GUI.enabled = _inSave;
+
+            // Card 1: 压力与士气调节
+            ModUiTheme.BeginCard(ModL10n.T("压力与士气调节", "Stress & Morale Controls"));
+
+            // Stress Cap
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("技能 · 提速 · 生存锁", "Skills · Work Speed · Locks"), _dupeSubTab == 0 ? ModUiTheme.AccButtonStyle : ModUiTheme.ButtonStyle))
-                _dupeSubTab = 0;
-            if (GUILayout.Button(ModL10n.T("12 项属性与特质编辑", "12 Attributes & Traits Editor"), _dupeSubTab == 1 ? ModUiTheme.AccButtonStyle : ModUiTheme.ButtonStyle))
+            GUILayout.Label(ModL10n.T("压力上限", "Stress Cap"), ModUiTheme.BoldLabelStyle, GUILayout.Width(96f));
+            ModUiTheme.DrawNumStepper(ref _stressInput, 0f, 100f, 5f, "0", 48f);
+            GUILayout.Label("%", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+            if (GUILayout.Button("0%", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) { _stressInput = "0"; SetStressCap(0f); }
+            if (GUILayout.Button("10%", ModUiTheme.ChipOffStyle, GUILayout.Width(42f))) { _stressInput = "10"; SetStressCap(10f); }
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("应用", "Apply"), ModUiTheme.AccButtonStyle, GUILayout.Width(68f)))
             {
-                _dupeSubTab = 1;
-                if (_inSave) { RefreshDupesFull(); RefreshTraitCatalog(); }
+                float v;
+                if (!float.TryParse(_stressInput, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) v = 0f;
+                SetStressCap(Math.Max(0f, Math.Min(100f, v)));
             }
+            if (GUILayout.Button(ModL10n.T("关闭", "Off"), ModUiTheme.ButtonStyle, GUILayout.Width(60f)))
+                SetStressCap(-1f);
+            ModUiTheme.DrawBadge(_stressCapActive >= 0f
+                ? ModL10n.F("已开启：≤ {0:0.#}%", "ON: <= {0:0.#}%", _stressCapActive)
+                : ModL10n.T("未开启", "OFF"),
+                _stressCapActive >= 0f ? 1 : 0, GUILayout.Width(140f));
             GUILayout.EndHorizontal();
+            GUILayout.Space(6f);
+
+            // Morale Boost
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("士气加成", "Morale Boost"), ModUiTheme.BoldLabelStyle, GUILayout.Width(96f));
+            ModUiTheme.DrawNumStepper(ref _moraleInput, 0f, 90f, 5f, "0", 48f);
+            GUILayout.Label(ModL10n.T("点", "pt"), ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+            if (GUILayout.Button("+20", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) { _moraleInput = "20"; SetMoraleAll(20); }
+            if (GUILayout.Button("+50", ModUiTheme.ChipOffStyle, GUILayout.Width(42f))) { _moraleInput = "50"; SetMoraleAll(50); }
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("应用", "Apply"), ModUiTheme.AccButtonStyle, GUILayout.Width(68f)))
+            {
+                int v;
+                if (!int.TryParse(_moraleInput, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) v = 20;
+                SetMoraleAll(Math.Max(0, Math.Min(90, v)));
+            }
+            if (GUILayout.Button(ModL10n.T("关闭", "Off"), ModUiTheme.ButtonStyle, GUILayout.Width(60f)))
+                SetMoraleAll(-1);
+            ModUiTheme.DrawBadge(_moraleBoostActive >= 0
+                ? ModL10n.F("已开启：+{0}", "ON: +{0}", _moraleBoostActive)
+                : ModL10n.T("未开启", "OFF"),
+                _moraleBoostActive >= 0 ? 1 : 0, GUILayout.Width(140f));
+            GUILayout.EndHorizontal();
+            GUILayout.Space(6f);
+
+            // Morale Expectation Cap
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("士气需求上限", "Morale Need"), ModUiTheme.BoldLabelStyle, GUILayout.Width(96f));
+            ModUiTheme.DrawNumStepper(ref _moraleExpInput, 0f, 100f, 5f, "0", 48f);
+            GUILayout.Label(ModL10n.T("点", "pt"), ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+            if (GUILayout.Button("0", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) { _moraleExpInput = "0"; SetMoraleExp(0f); }
+            if (GUILayout.Button("10", ModUiTheme.ChipOffStyle, GUILayout.Width(42f))) { _moraleExpInput = "10"; SetMoraleExp(10f); }
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("应用", "Apply"), ModUiTheme.AccButtonStyle, GUILayout.Width(68f)))
+            {
+                float v;
+                if (!float.TryParse(_moraleExpInput, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) v = 0f;
+                SetMoraleExp(Math.Max(0f, Math.Min(100f, v)));
+            }
+            if (GUILayout.Button(ModL10n.T("关闭", "Off"), ModUiTheme.ButtonStyle, GUILayout.Width(60f)))
+                SetMoraleExp(-1f);
+            ModUiTheme.DrawBadge(_moraleExpActive >= 0f
+                ? ModL10n.F("已开启：≤ {0:0.#}", "ON: <= {0:0.#}", _moraleExpActive)
+                : ModL10n.T("未开启", "OFF"),
+                _moraleExpActive >= 0f ? 1 : 0, GUILayout.Width(140f));
+            GUILayout.EndHorizontal();
+            ModUiTheme.EndCard();
+
             GUILayout.Space(4f);
 
-            GUI.enabled = _inSave;
-            if (_dupeSubTab == 0) DrawDupeSkillsAndSurvival();
-            else DrawDupeAttrTraitEditor();
-            GUI.enabled = true;
-        }
-
-        void DrawDupeSkillsAndSurvival()
-        {
-            _tabDupeScroll = GUILayout.BeginScrollView(_tabDupeScroll);
-
-            ModUiTheme.BeginCard(ModL10n.T("技能与工作效率", "Skills & Work Speed"));
+            // Card 2: 工作效率与生存状态持续锁 (FIXED BIT MAPPING!)
+            ModUiTheme.BeginCard(ModL10n.T("工作效率与生存状态持续锁", "Work Speed & Vital Locks"));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("全体技能点 +1 (F6)", "All +1 Skill Point (F6)"), ModUiTheme.AccButtonStyle)) DoSkillAddAll();
-            if (GUILayout.Button(ModL10n.T("全员技能学满 (F7)", "Max All Skills (F7)"), ModUiTheme.ButtonStyle)) DoSkillMaxAll();
-            if (GUILayout.Button(ModL10n.T("刷新复制人列表", "Refresh Duplicants"), ModUiTheme.ButtonStyle)) RefreshDupeSkills();
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            _workSpeedInput = ModUiTheme.LabeledInput(ModL10n.T("全员建造/挖掘/机械/移速 +", "Build/Dig/Machinery/Move +"), _workSpeedInput, 175f, 46f);
-            if (GUILayout.Button(ModL10n.T("开启提速", "Apply Boost"), ModUiTheme.AccButtonStyle, GUILayout.Width(82f)))
+            GUILayout.Label(ModL10n.T("工作效率 +", "Work Speed +"), ModUiTheme.BoldLabelStyle, GUILayout.Width(96f));
+            ModUiTheme.DrawNumStepper(ref _workSpeedInput, 0f, 500f, 25f, "0", 48f);
+            if (GUILayout.Button(ModL10n.T("应用", "Apply"), ModUiTheme.AccButtonStyle, GUILayout.Width(68f)))
             {
                 float wv;
                 if (float.TryParse(_workSpeedInput, NumberStyles.Float, CultureInfo.InvariantCulture, out wv))
                     SetWorkSpeedMod(Math.Max(0f, Math.Min(500f, wv)));
             }
-            if (ModUiTheme.ToggleButton("+50", Math.Abs(_workSpeedActive - 50f) < 0.1f, GUILayout.Width(44f))) SetWorkSpeedMod(50f);
-            if (ModUiTheme.ToggleButton("+200", Math.Abs(_workSpeedActive - 200f) < 0.1f, GUILayout.Width(50f))) SetWorkSpeedMod(200f);
-            if (GUILayout.Button(ModL10n.T("恢复原速", "Reset"), ModUiTheme.ButtonStyle, GUILayout.Width(68f)))
+            if (ModUiTheme.ToggleButton(ModL10n.T("建造挖掘 +50", "Build/Dig +50"), Math.Abs(_workSpeedActive - 50f) < 0.1f))
+            { _workSpeedInput = "50"; SetWorkSpeedMod(50f); }
+            if (ModUiTheme.ToggleButton(ModL10n.T("极速 +200", "Turbo +200"), Math.Abs(_workSpeedActive - 200f) < 0.1f))
+            { _workSpeedInput = "200"; SetWorkSpeedMod(200f); }
+            if (GUILayout.Button(ModL10n.T("恢复", "Reset"), ModUiTheme.ButtonStyle, GUILayout.Width(66f)))
                 SetWorkSpeedMod(0f);
+            GUILayout.FlexibleSpace();
+            ModUiTheme.DrawBadge(_workSpeedActive > 0f
+                ? ModL10n.F("已开启：+{0:0.#}", "ON: +{0:0.#}", _workSpeedActive)
+                : ModL10n.T("未开启", "OFF"),
+                _workSpeedActive > 0f ? 1 : 0, GUILayout.Width(116f));
             GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
 
-            ModUiTheme.BeginCard(ModL10n.T("5 项生存状态持续锁", "5 Continuous Survival Locks"));
+            GUILayout.Space(8f);
             GUILayout.BeginHorizontal();
-            ToggleSurvivalBit(ModL10n.T("满体力", "Full Stamina"), 1);
-            ToggleSurvivalBit(ModL10n.T("满氧气", "Full Oxygen"), 2);
-            ToggleSurvivalBit(ModL10n.T("满卡路里", "Full Calories"), 4);
-            ToggleSurvivalBit(ModL10n.T("满生命值", "Full Health"), 8);
-            ToggleSurvivalBit(ModL10n.T("永不内急", "No Bladder"), 16);
-            if (ModUiTheme.ToggleButton(ModL10n.T("全开", "All On"), (_survivalMask & 31) == 31)) SetSurvivalMask(31);
-            if (GUILayout.Button(ModL10n.T("全关", "All Off"), ModUiTheme.ChipOffStyle)) SetSurvivalMask(0);
+            GUILayout.Label(ModL10n.T("生存持续锁", "Vital Locks"), ModUiTheme.BoldLabelStyle, GUILayout.Width(82f));
+            ToggleSurvivalCheck(ModL10n.T("不饿/满电", "Cal/Charge"), 1);
+            ToggleSurvivalCheck(ModL10n.T("不困", "No Sleep"), 2);
+            ToggleSurvivalCheck(ModL10n.T("不内急/无污", "No Bladder"), 4);
+            ToggleSurvivalCheck(ModL10n.T("不窒息", "Full Breath"), 8);
+            ToggleSurvivalCheck(ModL10n.T("满血/抗辐", "HP/No Rad"), 16);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("全开", "All"), ModUiTheme.ChipOffStyle, GUILayout.Width(52f))) SetSurvivalMask(31);
+            if (GUILayout.Button(ModL10n.T("全关", "None"), ModUiTheme.ChipOffStyle, GUILayout.Width(52f))) SetSurvivalMask(0);
+            if (GUILayout.Button(ModL10n.T("立即补满全员", "Heal All Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(110f))) DoHealAllNow();
             GUILayout.EndHorizontal();
+            GUILayout.Label(ModL10n.T("说明：兼容普通复制人与仿生复制人（电量/润滑油/淤泥/氧气罐），支持随时关闭恢复。",
+                "Supports both standard and Bionic Duplicants (power, oil, gunk, O2 tank); reversible anytime."), ModUiTheme.SubLabelStyle);
             ModUiTheme.EndCard();
 
-            ModUiTheme.BeginCard(ModL10n.F("指定复制人技能点 ({0} 人)", "Per-Duplicant Skill Points ({0})", _dupesSkill.Count));
-            if (_dupesSkill.Count == 0 && _inSave)
-                GUILayout.Label(ModL10n.T("点击上方「刷新复制人列表」载入", "Click 'Refresh Duplicants' above to load"), ModUiTheme.SubLabelStyle);
-            _dupeSkillScroll = GUILayout.BeginScrollView(_dupeSkillScroll, GUILayout.Height(210f));
-            for (int i = 0; i < _dupesSkill.Count; i++)
-            {
-                DupeSkillRow r = _dupesSkill[i];
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(r.Name + (r.Model.Contains("Bionic") ? ModL10n.T(" [仿生]", " [Bionic]") : ""), ModUiTheme.LabelStyle, GUILayout.Width(190f));
-                GUILayout.Label(ModL10n.F("可用 {0} 点", "{0} pts", r.Points), ModUiTheme.SubLabelStyle, GUILayout.Width(90f));
-                if (GUILayout.Button("+1", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) AddDupePoints(r, 1);
-                if (GUILayout.Button("+5", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) AddDupePoints(r, 5);
-                if (GUILayout.Button("+10", ModUiTheme.AccButtonStyle, GUILayout.Width(42f))) AddDupePoints(r, 10);
-                GUILayout.EndHorizontal();
-            }
-            GUILayout.EndScrollView();
+            GUILayout.Space(4f);
+
+            // Card 3: 深度属性与特质编辑
+            ModUiTheme.BeginCard(ModL10n.T("深度属性与特质编辑（独立悬浮窗）", "Deep Attributes, Traits & Presets"));
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("打开属性与特质编辑器…", "Attributes & Traits Editor…"), ModUiTheme.AccButtonStyle, GUILayout.Height(34f)))
+                OpenFloatingWindow(WIN_DUPEEDIT);
+            if (GUILayout.Button(ModL10n.T("按名字指定技能点…", "Skill Points by Name…"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
+                OpenFloatingWindow(WIN_DUPESKILL);
+            if (GUILayout.Button(ModL10n.T("打印舱方案…", "Printing Pod Presets…"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
+                OpenFloatingWindow(WIN_DUPEPROFILES);
+            GUILayout.EndHorizontal();
+            GUILayout.Label(ModL10n.T("支持 12 维工作属性（含驾驶）、正负面特质增删与效果说明、技能兴趣模板与打印舱候选套用。",
+                "Edit all 12 attributes (incl. Piloting), add/remove traits with descriptions, and apply reusable Printing Pod presets."), ModUiTheme.SubLabelStyle);
             ModUiTheme.EndCard();
 
+            GUI.enabled = true;
             GUILayout.EndScrollView();
         }
 
-        void DrawDupeAttrTraitEditor()
+        // ==================== POP-OUT: WIN_DUPEEDIT (DupeEditorForm Parity) ====================
+
+        void SyncDupeAttrInputs(DupeFullRow dupe)
         {
+            if (dupe == null) return;
+            for (int i = 0; i < 12; i++)
+            {
+                string aid = ModStorage.DupeAttrDefs[i, 0];
+                int val = 0;
+                dupe.Attrs.TryGetValue(aid, out val);
+                _dupeAttrInputs[i] = val.ToString(CultureInfo.InvariantCulture);
+            }
+            _dupeAttrInputsDirty = false;
+        }
+
+        void DrawDupeEditWindow(int id)
+        {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("复制人属性与特质编辑器", "Duplicant Attributes & Traits Editor"),
+                ModL10n.T("12 维工作属性（含驾驶）· 正负面特质编辑", "12 Attributes (incl. Piloting) · Trait Editor"),
+                false, ref _dupeEditShaded, out closed);
+            if (closed) { _showDupeEdit = false; return; }
+            if (_dupeEditShaded) return;
+
+            GUI.enabled = _inSave;
+            if (_inSave && _dupesFull.Count == 0) RefreshDupesFull();
+            if (_inSave && _traitCatalog.Count == 0) RefreshTraitCatalog();
+
+            // Top bar
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("刷新复制人与特质库", "Refresh Dupes & Traits"), ModUiTheme.AccButtonStyle))
+            if (GUILayout.Button(ModL10n.T("刷新列表", "Refresh"), ModUiTheme.ButtonStyle, GUILayout.Width(84f)))
             {
                 RefreshDupesFull();
                 RefreshTraitCatalog();
+                _dupeAttrInputsDirty = true;
             }
-            GUILayout.Label(ModL10n.F("已加载 {0} 名复制人 · {1} 项特质", "Loaded {0} Duplicants · {1} Traits", _dupesFull.Count, _traitCatalog.Count), ModUiTheme.SubLabelStyle);
+            if (GUILayout.Button(ModL10n.T("打印舱方案…", "Pod Presets…"), ModUiTheme.ChipOffStyle, GUILayout.Width(104f)))
+                OpenFloatingWindow(WIN_DUPEPROFILES);
+            GUILayout.FlexibleSpace();
+            ModUiTheme.DrawBadge(ModL10n.F("{0} 名复制人 · {1} 项特质", "{0} Dupes · {1} Traits", _dupesFull.Count, _traitCatalog.Count),
+                _dupesFull.Count > 0 ? 1 : 0, GUILayout.Width(180f));
             GUILayout.EndHorizontal();
 
-            if (_dupesFull.Count == 0) return;
-            if (_selDupeIdx >= _dupesFull.Count) _selDupeIdx = 0;
+            if (_dupesFull.Count == 0)
+            {
+                GUILayout.Label(ModL10n.T("当前未加载到存活复制人，请进入存档后点击「刷新列表」。", "No living Duplicants found. Load a save and click Refresh."), ModUiTheme.SubLabelStyle);
+                GUI.enabled = true;
+                return;
+            }
 
+            if (_selDupeIdx >= _dupesFull.Count) { _selDupeIdx = 0; _dupeAttrInputsDirty = true; }
+            GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
             for (int i = 0; i < _dupesFull.Count; i++)
             {
                 if (i > 0 && i % 7 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
-                if (ModUiTheme.ToggleButton(_dupesFull[i].Name, _selDupeIdx == i))
+                string nm = _dupesFull[i].Name + (_dupesFull[i].Model.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0 ? ModL10n.T(" [仿]", " [B]") : "");
+                if (ModUiTheme.ToggleButton(nm, _selDupeIdx == i))
+                {
                     _selDupeIdx = i;
+                    _dupeAttrInputsDirty = true;
+                    _selOwnedTraitIdx = -1;
+                }
             }
             GUILayout.EndHorizontal();
 
             DupeFullRow dupe = _dupesFull[_selDupeIdx];
+            if (_dupeAttrInputsDirty || string.IsNullOrEmpty(_dupeAttrInputs[0]))
+                SyncDupeAttrInputs(dupe);
+
+            GUILayout.Space(6f);
+            GUILayout.BeginHorizontal();
+
+            // Left pane: 2-column 12-attribute grid
+            GUILayout.BeginVertical(ModUiTheme.CardStyle, GUILayout.Width(366f), GUILayout.ExpandHeight(true));
+            GUILayout.Label(ModL10n.F("工作属性等级 (0~99) · {0}", "Attributes (0-99) · {0}", dupe.Name), ModUiTheme.HeaderBarStyle);
+            GUILayout.Space(6f);
+            for (int row = 0; row < 6; row++)
+            {
+                GUILayout.BeginHorizontal();
+                for (int col = 0; col < 2; col++)
+                {
+                    int idx = row * 2 + col;
+                    string aid = ModStorage.DupeAttrDefs[idx, 0];
+                    GUILayout.Label(ModL10n.AttrName(aid), ModUiTheme.BoldLabelStyle, GUILayout.Width(52f));
+                    ModUiTheme.DrawNumStepper(ref _dupeAttrInputs[idx], 0f, 99f, 1f, "0", 48f);
+                    if (col == 0) GUILayout.Space(12f);
+                }
+                GUILayout.EndHorizontal();
+                GUILayout.Space(6f);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("应用全部属性", "Apply All 12"), ModUiTheme.AccButtonStyle, GUILayout.Height(30f)))
+            {
+                EnsureBackupOnce();
+                int ok = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    int v;
+                    if (!int.TryParse(_dupeAttrInputs[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) continue;
+                    v = Math.Max(0, Math.Min(99, v));
+                    string aid = ModStorage.DupeAttrDefs[i, 0];
+                    string p, e;
+                    if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD SETATTR {0} {1} {2}", dupe.InstId, aid, v), out p, out e))
+                    {
+                        dupe.Attrs[aid] = v;
+                        ok++;
+                    }
+                }
+                Log(ModL10n.F("[完成] {0} 已更新 {1}/12 项属性", "[Done] {0}: updated {1}/12 attributes", dupe.Name, ok), true);
+            }
+            if (GUILayout.Button(ModL10n.T("全设 20 级", "All 20"), ModUiTheme.ButtonStyle, GUILayout.Width(84f), GUILayout.Height(30f)))
+            {
+                for (int i = 0; i < 12; i++) _dupeAttrInputs[i] = "20";
+            }
+            if (GUILayout.Button(ModL10n.T("全设 50 级", "All 50"), ModUiTheme.ButtonStyle, GUILayout.Width(84f), GUILayout.Height(30f)))
+            {
+                for (int i = 0; i < 12; i++) _dupeAttrInputs[i] = "50";
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+
+            GUILayout.Space(6f);
+
+            // Right pane: Owned traits + description + trait catalog
+            GUILayout.BeginVertical(ModUiTheme.CardStyle, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            GUILayout.Label(ModL10n.T("拥有与添加特质（绿=正面 红=负面）", "Owned & Catalog Traits (+ Green / - Red)"), ModUiTheme.HeaderBarStyle);
             GUILayout.Space(4f);
 
-            ModUiTheme.BeginCard(ModL10n.T("12 项基础属性：", "12 Core Attributes: ") + dupe.Name);
-            GUILayout.BeginHorizontal();
-            int attrCnt = ModStorage.DupeAttrDefs.GetLength(0);
-            for (int i = 0; i < attrCnt; i++)
-            {
-                if (i > 0 && i % 6 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
-                string aid = ModStorage.DupeAttrDefs[i, 0];
-                string alabel = ModL10n.AttrName(aid);
-                int curVal;
-                dupe.Attrs.TryGetValue(aid, out curVal);
-                if (ModUiTheme.ToggleButton(alabel + ":" + curVal, _selAttrIdx == i))
-                {
-                    _selAttrIdx = i;
-                    _dupeAttrValInput = curVal.ToString(CultureInfo.InvariantCulture);
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            GUILayout.BeginHorizontal();
-            string curAid = ModStorage.DupeAttrDefs[_selAttrIdx, 0];
-            string curAName = ModL10n.AttrName(curAid);
-            _dupeAttrValInput = ModUiTheme.LabeledInput(curAName + ModL10n.T(" 设为", " ="), _dupeAttrValInput, 92f, 48f);
-            if (GUILayout.Button(ModL10n.T("修改该项", "Set Selected"), ModUiTheme.AccButtonStyle, GUILayout.Width(90f)))
-            {
-                int val;
-                if (int.TryParse(_dupeAttrValInput, NumberStyles.Integer, CultureInfo.InvariantCulture, out val))
-                {
-                    EnsureBackupOnce();
-                    string p, e;
-                    if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD SETATTR {0} {1} {2}", dupe.InstId, curAid, val), out p, out e))
-                    {
-                        dupe.Attrs[curAid] = val;
-                        Log(ModL10n.T("[完成] ", "[Done] ") + dupe.Name + " " + curAName + " -> " + val, true);
-                    }
-                    else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                }
-            }
-            if (GUILayout.Button(ModL10n.T("全 12 项设为同值", "Set All 12"), ModUiTheme.ButtonStyle, GUILayout.Width(114f)))
-            {
-                int val;
-                if (int.TryParse(_dupeAttrValInput, NumberStyles.Integer, CultureInfo.InvariantCulture, out val))
-                {
-                    EnsureBackupOnce();
-                    int okCnt = 0;
-                    for (int a = 0; a < attrCnt; a++)
-                    {
-                        string aid = ModStorage.DupeAttrDefs[a, 0];
-                        string p, e;
-                        if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD SETATTR {0} {1} {2}", dupe.InstId, aid, val), out p, out e))
-                        {
-                            dupe.Attrs[aid] = val;
-                            okCnt++;
-                        }
-                    }
-                    Log(ModL10n.F("[完成] {0} 已更新 {1}/12 项属性为 {2}", "[Done] {0}: updated {1}/12 attributes to {2}", dupe.Name, okCnt, val), true);
-                }
-            }
-            GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
-
-            ModUiTheme.BeginCard(ModL10n.T("当前特质（点击移除）与新增特质", "Current Traits (Click to Remove) & Add Trait"));
-            GUILayout.BeginHorizontal();
+            _dupeOwnedTraitScroll = GUILayout.BeginScrollView(_dupeOwnedTraitScroll, GUILayout.Height(112f));
             for (int i = 0; i < dupe.Traits.Count; i++)
             {
-                if (i > 0 && i % 5 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
                 DupeTraitItem tr = dupe.Traits[i];
-                if (GUILayout.Button("× " + tr.Name, tr.Positive ? ModUiTheme.ChipOnStyle : ModUiTheme.DangerButtonStyle))
+                GUILayout.BeginHorizontal();
+                Color prev = GUI.color;
+                GUI.color = tr.Positive ? ModUiTheme.Acc : ModUiTheme.Err;
+                bool sel = (_selOwnedTraitIdx == i);
+                if (GUILayout.Button((tr.Positive ? "[+] " : "[-] ") + tr.Name + " (" + tr.Id + ")",
+                    sel ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.ExpandWidth(true)))
+                {
+                    _selOwnedTraitIdx = i;
+                    _selCatalogTraitIdx = -1;
+                    _traitDescPreview = tr.Name + " (" + tr.Id + ")\n" + (string.IsNullOrEmpty(tr.Desc) ? ModL10n.T("无详细说明", "No description") : tr.Desc);
+                }
+                GUI.color = prev;
+                if (GUILayout.Button(ModL10n.T("移除", "Del"), ModUiTheme.DangerButtonStyle, GUILayout.Width(48f)))
                 {
                     EnsureBackupOnce();
                     string p, e;
@@ -311,30 +480,52 @@ namespace ONITrainerMod
                     {
                         Log(ModL10n.T("[完成] 已移除特质：", "[Done] Removed trait: ") + tr.Name, true);
                         RefreshDupesFull();
+                        _selOwnedTraitIdx = -1;
+                        GUILayout.EndHorizontal();
                         break;
                     }
                     else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
                 }
+                GUILayout.EndHorizontal();
             }
-            GUILayout.EndHorizontal();
+            GUILayout.EndScrollView();
+
+            // Description box
+            GUILayout.BeginVertical(ModUiTheme.LogBoxStyle, GUILayout.Height(58f));
+            GUILayout.Label(string.IsNullOrEmpty(_traitDescPreview)
+                ? ModL10n.T("点选上方已拥有特质或下方特质库条目即可查看效果说明。", "Click any owned or catalog trait to view its effect description.")
+                : _traitDescPreview, ModUiTheme.SubLabelStyle);
+            GUILayout.EndVertical();
 
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
-            _traitFilter = ModUiTheme.LabeledInput(ModL10n.T("筛选特质", "Filter"), _traitFilter, 56f, 160f);
-            GUILayout.Label(ModL10n.T("点击下方任意特质即可添加到 ", "Click any trait below to add to ") + dupe.Name, ModUiTheme.SubLabelStyle);
+            if (ModUiTheme.ToggleButton(ModL10n.T("全部", "All"), _traitCatFilter == 0, GUILayout.Width(44f))) _traitCatFilter = 0;
+            if (ModUiTheme.ToggleButton(ModL10n.T("正面", "Pos"), _traitCatFilter == 1, GUILayout.Width(44f))) _traitCatFilter = 1;
+            if (ModUiTheme.ToggleButton(ModL10n.T("负面", "Neg"), _traitCatFilter == 2, GUILayout.Width(44f))) _traitCatFilter = 2;
+            _traitFilter = ModUiTheme.LabeledInput(ModL10n.T("搜索", "Find"), _traitFilter, 36f, 150f);
             GUILayout.EndHorizontal();
 
-            _dupeTraitScroll = GUILayout.BeginScrollView(_dupeTraitScroll, GUILayout.Height(150f));
+            _dupeTraitScroll = GUILayout.BeginScrollView(_dupeTraitScroll, GUILayout.ExpandHeight(true));
             string kw = (_traitFilter ?? "").Trim();
             for (int i = 0; i < _traitCatalog.Count; i++)
             {
                 DupeTraitItem tc = _traitCatalog[i];
+                if (_traitCatFilter == 1 && !tc.Positive) continue;
+                if (_traitCatFilter == 2 && tc.Positive) continue;
                 if (kw.Length > 0 && tc.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0 &&
                     tc.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 GUILayout.BeginHorizontal();
-                GUILayout.Label((tc.Positive ? "[+] " : "[-] ") + tc.Name + " (" + tc.Category + ")", ModUiTheme.LabelStyle, GUILayout.Width(250f));
-                GUILayout.Label(tc.Desc, ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-                if (GUILayout.Button(ModL10n.T("添加", "Add"), ModUiTheme.ChipOffStyle, GUILayout.Width(48f)))
+                Color prev = GUI.color;
+                GUI.color = tc.Positive ? ModUiTheme.Acc : ModUiTheme.Err;
+                if (GUILayout.Button((tc.Positive ? "[+] " : "[-] ") + tc.Name + " · " + tc.Category,
+                    _selCatalogTraitIdx == i ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.ExpandWidth(true)))
+                {
+                    _selCatalogTraitIdx = i;
+                    _selOwnedTraitIdx = -1;
+                    _traitDescPreview = tc.Name + " (" + tc.Id + " · " + tc.Category + ")\n" + tc.Desc;
+                }
+                GUI.color = prev;
+                if (GUILayout.Button(ModL10n.T("添加", "Add"), ModUiTheme.AccButtonStyle, GUILayout.Width(48f)))
                 {
                     EnsureBackupOnce();
                     string p, e;
@@ -348,7 +539,48 @@ namespace ONITrainerMod
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndScrollView();
-            ModUiTheme.EndCard();
+            GUILayout.EndVertical();
+
+            GUILayout.EndHorizontal();
+            GUI.enabled = true;
+        }
+
+        // ==================== POP-OUT: WIN_DUPESKILL (DupeSkillForm Parity) ====================
+
+        void DrawDupeSkillWindow(int id)
+        {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("按名字指定复制人技能点", "Skill Points by Duplicant"),
+                ModL10n.F("{0} 人", "{0} dupes", _dupesSkill.Count),
+                false, ref _dupeSkillShaded, out closed);
+            if (closed) { _showDupeSkill = false; return; }
+            if (_dupeSkillShaded) return;
+
+            GUI.enabled = _inSave;
+            if (_inSave && _dupesSkill.Count == 0) RefreshDupeSkills();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("全体 +1", "All +1"), ModUiTheme.ButtonStyle)) DoSkillAddAll();
+            if (GUILayout.Button(ModL10n.T("全员学满", "Max All"), ModUiTheme.AccButtonStyle)) DoSkillMaxAll();
+            if (GUILayout.Button(ModL10n.T("刷新列表", "Refresh"), ModUiTheme.ButtonStyle)) RefreshDupeSkills();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(6f);
+
+            _dupeSkillScroll = GUILayout.BeginScrollView(_dupeSkillScroll, GUILayout.ExpandHeight(true));
+            for (int i = 0; i < _dupesSkill.Count; i++)
+            {
+                DupeSkillRow r = _dupesSkill[i];
+                GUILayout.BeginHorizontal(ModUiTheme.CardStyle);
+                GUILayout.Label(r.Name + (r.Model.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0 ? ModL10n.T(" [仿生]", " [Bionic]") : ""),
+                    ModUiTheme.BoldLabelStyle, GUILayout.ExpandWidth(true));
+                ModUiTheme.DrawBadge(ModL10n.F("可用 {0} 点", "{0} pts", r.Points), r.Points > 0 ? 1 : 0, GUILayout.Width(86f));
+                if (GUILayout.Button("+1", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) AddDupePoints(r, 1);
+                if (GUILayout.Button("+5", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) AddDupePoints(r, 5);
+                if (GUILayout.Button("+10", ModUiTheme.AccButtonStyle, GUILayout.Width(42f))) AddDupePoints(r, 10);
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndScrollView();
+            GUI.enabled = true;
         }
 
         // ---- Action helpers ----
@@ -389,6 +621,42 @@ namespace ONITrainerMod
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }
 
+        void DoPrintPodNow()
+        {
+            string p, e;
+            if (ExecOk("HELPERCMD PRINTPOD", out p, out e))
+            {
+                Log(ModL10n.T("[完成] 打印舱已就绪", "[Done] Printing Pod ready"), true);
+                PopFx(ModL10n.T("打印舱已就绪", "Printing Pod Ready"));
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void TogglePrintPodLock()
+        {
+            _printPodLock = !_printPodLock;
+            ModStorage.SavedPrintPodLock = _printPodLock;
+            ModStorage.Save();
+            string p, e;
+            if (ExecOk("PRINTPODLOCK " + (_printPodLock ? "1" : "0"), out p, out e))
+                Log(_printPodLock
+                    ? ModL10n.T("[完成] 打印舱持续锁定：开（已记住）", "[Done] Always-ready Printing Pod: ON (saved)")
+                    : ModL10n.T("[完成] 打印舱持续锁定：关", "[Done] Always-ready Printing Pod: OFF"), true);
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void DoStudyAllGeysers()
+        {
+            EnsureBackupOnce();
+            string p, e;
+            if (ExecOk("HELPERCMD STUDYALL", out p, out e))
+            {
+                Log(ModL10n.T("[完成] 已完成全部间歇泉分析", "[Done] All geysers analyzed"), true);
+                if (_showGeyserEdit) RefreshGeysers();
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
         void DoHealAllNow()
         {
             EnsureBackupOnce();
@@ -403,13 +671,13 @@ namespace ONITrainerMod
 
         void DrawModSpeedSlider()
         {
-            Rect r = GUILayoutUtility.GetRect(220f, 30f, GUILayout.ExpandWidth(true));
-            float left = r.x + 12f;
-            float right = r.xMax - 12f;
+            Rect r = GUILayoutUtility.GetRect(220f, 40f, GUILayout.ExpandWidth(true));
+            float left = r.x + 14f;
+            float right = r.xMax - 14f;
             float cy = r.y + 13f;
             float trackW = Math.Max(40f, right - left);
 
-            ModUiTheme.DrawSolidRect(new Rect(left, cy - 3f, trackW, 6f), ModUiTheme.Input);
+            ModUiTheme.DrawSolidRect(new Rect(left, cy - 2.5f, trackW, 5f), ModUiTheme.Input);
             int curIdx = 1;
             float best = Math.Abs(ModSpeedStops[0] - _speedActive);
             for (int i = 1; i < ModSpeedStops.Length; i++)
@@ -418,15 +686,24 @@ namespace ONITrainerMod
                 if (d < best) { best = d; curIdx = i; }
             }
             float thumbX = left + trackW * (ModSpeedWeights[curIdx] / 11.5f);
-            ModUiTheme.DrawSolidRect(new Rect(left, cy - 3f, Math.Max(2f, thumbX - left), 6f), ModUiTheme.Acc);
+            ModUiTheme.DrawSolidRect(new Rect(left, cy - 2.5f, Math.Max(2f, thumbX - left), 5f), ModUiTheme.Acc);
+            GUIStyle tickLbl = new GUIStyle(ModUiTheme.SubLabelStyle);
+            tickLbl.fontSize = 10;
+            tickLbl.alignment = TextAnchor.MiddleCenter;
+            tickLbl.wordWrap = false;
             for (int i = 0; i < ModSpeedStops.Length; i++)
             {
                 float sx = left + trackW * (ModSpeedWeights[i] / 11.5f);
-                bool major = Math.Abs(ModSpeedStops[i] - 1f) < 0.01f || Math.Abs(ModSpeedStops[i] - 5f) < 0.01f;
+                float sp = ModSpeedStops[i];
+                bool major = Math.Abs(sp - 0.5f) < 0.01f || Math.Abs(sp - 1f) < 0.01f || Math.Abs(sp - 2f) < 0.01f
+                    || Math.Abs(sp - 3f) < 0.01f || Math.Abs(sp - 4f) < 0.01f || Math.Abs(sp - 5f) < 0.01f
+                    || Math.Abs(sp - 6f) < 0.01f || Math.Abs(sp - 7f) < 0.01f;
                 float h = major ? 10f : 6f;
                 ModUiTheme.DrawSolidRect(new Rect(sx - 1f, cy - h * 0.5f, 2f, h), i <= curIdx ? ModUiTheme.CardDark : ModUiTheme.Sub);
+                if (major)
+                    GUI.Label(new Rect(sx - 18f, cy + 8f, 36f, 16f), sp.ToString("0.#", CultureInfo.InvariantCulture) + "×", tickLbl);
             }
-            ModUiTheme.DrawSolidRect(new Rect(thumbX - 6f, cy - 8f, 12f, 16f), ModUiTheme.AccHover);
+            ModUiTheme.DrawCircle(new Rect(thumbX - 7f, cy - 7f, 14f, 14f), ModUiTheme.AccHover);
 
             Event ev = Event.current;
             if (ev != null && (ev.type == EventType.MouseDown || (_speedDragging && ev.type == EventType.MouseDrag)) && ev.button == 0)
@@ -455,11 +732,68 @@ namespace ONITrainerMod
             }
         }
 
+        void ApplySpeedStatusPayload(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return;
+            string[] parts = p.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int c = parts[i].IndexOf(':');
+                if (c <= 0) continue;
+                string k = parts[i].Substring(0, c).Trim();
+                string v = parts[i].Substring(c + 1).Trim();
+                if (k == "paused") _gamePaused = (v == "1");
+                else if (k == "speed")
+                {
+                    float sv;
+                    if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out sv) && sv > 0.05f)
+                        _speedActive = sv;
+                }
+            }
+        }
+
+        void PollSpeedStatusMod()
+        {
+            string p, e;
+            if (ExecOk("HELPERCMD SPEEDCTL status", out p, out e))
+                ApplySpeedStatusPayload(p);
+        }
+
+        void ToggleGamePauseMod()
+        {
+            string p, e;
+            if (ExecOk("HELPERCMD SPEEDCTL toggle_pause", out p, out e))
+            {
+                ApplySpeedStatusPayload(p);
+                Log(_gamePaused
+                    ? ModL10n.T("[完成] 游戏已暂停", "[Done] Game paused")
+                    : ModL10n.F("[完成] 游戏已继续（{0:0.##}×）", "[Done] Game resumed ({0:0.##}×)", _speedActive), true);
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void CycleGameSpeedMod()
+        {
+            string p, e;
+            if (ExecOk("HELPERCMD SPEEDCTL cycle", out p, out e))
+            {
+                ApplySpeedStatusPayload(p);
+                Log(ModL10n.F("[完成] 游戏倍速：{0:0.##}×", "[Done] Game speed: {0:0.##}×", _speedActive), true);
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
         void SetGameSpeed(float spd)
         {
             string fmt = spd.ToString("0.##", CultureInfo.InvariantCulture);
             string p, e;
-            if (ExecOk("SPEED " + fmt, out p, out e))
+            if (ExecOk("HELPERCMD SPEEDCTL set:" + fmt, out p, out e))
+            {
+                ApplySpeedStatusPayload(p);
+                _speedActive = spd;
+                Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
+            }
+            else if (ExecOk("SPEED " + fmt, out p, out e))
             {
                 _speedActive = spd;
                 Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
@@ -557,8 +891,16 @@ namespace ONITrainerMod
         void ToggleSurvivalBit(string label, int bit)
         {
             bool on = (_survivalMask & bit) != 0;
-            if (ModUiTheme.ToggleButton(label, on))
+            if (ModUiTheme.ToggleButton(label, on, GUILayout.Height(24f)))
                 SetSurvivalMask(on ? (_survivalMask & ~bit) : (_survivalMask | bit));
+        }
+
+        void ToggleSurvivalCheck(string label, int bit)
+        {
+            bool on = (_survivalMask & bit) != 0;
+            bool next = ModUiTheme.DrawCheck(on, label);
+            if (next != on)
+                SetSurvivalMask(next ? (_survivalMask | bit) : (_survivalMask & ~bit));
         }
 
         void SetSurvivalMask(int mask)
@@ -599,10 +941,10 @@ namespace ONITrainerMod
             string p, e;
             if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD DUPESKILLADD {0} {1}", r.InstId, add), out p, out e))
             {
-                Log("[完成] " + r.Name + " 技能点 +" + add, true);
+                Log(ModL10n.F("[完成] {0} 技能点 +{1}", "[Done] {0} skill points +{1}", r.Name, add), true);
                 RefreshDupeSkills();
             }
-            else Log("[失败] " + e, true);
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }
 
         void RefreshDupesFull()
@@ -644,6 +986,7 @@ namespace ONITrainerMod
                 }
                 _dupesFull.Add(row);
             }
+            _dupeAttrInputsDirty = true;
         }
 
         void RefreshTraitCatalog()
@@ -664,6 +1007,47 @@ namespace ONITrainerMod
                     Category = c[3],
                     Desc = c.Length > 4 ? c[4] : ""
                 });
+            }
+        }
+
+        void EnsureSkillGroupsLoaded()
+        {
+            if (_skillGroups.Count > 0 || !_inSave) return;
+            string p, e;
+            if (!ExecOk("HELPERCMD SKILLGROUPS", out p, out e)) return;
+            string[] lines = p.Replace("\r\n", "\n").Split('\n');
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string[] c = lines[i].Split('|');
+                if (c.Length < 3) continue;
+                _skillGroups.Add(new ModSkillGroupItem
+                {
+                    Id = c[0].Trim(),
+                    Name = c[1].Trim(),
+                    AllowApt = c[2].Trim() == "1"
+                });
+            }
+        }
+
+        void RefreshTraitRules()
+        {
+            if (_traitRules.Count > 0 || !_inSave) return;
+            string p, e;
+            if (!ExecOk("HELPERCMD TRAITRULES", out p, out e)) return;
+            string[] lines = p.Replace("\r\n", "\n").Split('\n');
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string[] c = lines[i].Split('|');
+                if (c.Length < 2) continue;
+                _traitRules[c[0].Trim()] = new ModTraitRuleItem
+                {
+                    Id = c[0].Trim(),
+                    Pool = c[1].Trim(),
+                    ReqDlcs = c.Length > 2 ? c[2].Trim() : "",
+                    ForbDlcs = c.Length > 3 ? c[3].Trim() : "",
+                    MutTraits = c.Length > 4 ? c[4].Trim() : "",
+                    MutApts = c.Length > 5 ? c[5].Trim() : ""
+                };
             }
         }
     }

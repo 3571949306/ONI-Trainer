@@ -202,6 +202,28 @@ namespace ONITrainer.Features
             return resp != null;
         }
 
+        public bool FocusCellXY(int x, int y, out string err)
+        {
+            err = null;
+            if (x < 0 || y < 0) { err = "无效坐标"; return false; }
+            Bridge br = _getBridge != null ? _getBridge() : null;
+            if (br == null) { err = "未连接游戏存档"; return false; }
+            if (!br.EnsureHelperLoaded(out err)) return false;
+            string resp = br.RunHelperCmd(string.Format(CultureInfo.InvariantCulture, "FOCUSXY {0} {1}", x, y), out err, 2500);
+            return resp != null;
+        }
+
+        public string RefillOneMachine(int mdInstId, bool allowSpawn, out string err)
+        {
+            err = null;
+            if (mdInstId == 0) { err = "请先选择一台机器"; return null; }
+            Bridge br = _getBridge != null ? _getBridge() : null;
+            if (br == null) { err = "未连接游戏存档"; return null; }
+            if (!br.EnsureHelperLoaded(out err)) return null;
+            string cmd = string.Format(CultureInfo.InvariantCulture, "EFFSUPPLY_REFILLONE {0}|{1}", mdInstId, allowSpawn ? 1 : 0);
+            return br.RunHelperCmd(cmd, out err, 4000);
+        }
+
         internal static List<LogisticsBuildingDto> ParseBuildingsResponse(string resp)
         {
             List<LogisticsBuildingDto> list = new List<LogisticsBuildingDto>();
@@ -280,21 +302,69 @@ namespace ONITrainer.Features
             Dictionary<string, string> hdr = ParseHeaderPairs(lines[0]);
             string v;
             dto.Enabled = hdr.TryGetValue("eff", out v) && v == "1";
+            if (hdr.TryGetValue("preset", out v) && !string.IsNullOrEmpty(v)) dto.Preset = v;
             if (hdr.TryGetValue("tuned", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.TunedMachines);
             if (hdr.TryGetValue("boosted", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.BoostedChores);
             if (hdr.TryGetValue("merged", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.MergedTotal);
+            if (hdr.TryGetValue("arms", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.BoostedArms);
+            if (hdr.TryGetValue("dupes", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.CarryDupes);
+            if (hdr.TryGetValue("carry", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.CarryBonusKg);
+            if (hdr.TryGetValue("magic", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.MagicRefills);
+            if (hdr.TryGetValue("magicmode", out v)) int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dto.MagicMode);
 
             for (int i = 1; i < lines.Length; i++)
             {
-                string[] cols = lines[i].Split('|');
-                if (cols.Length < 5) continue;
-                dto.Events.Add(new LogisticsEventDto
+                string line = lines[i];
+                if (line.StartsWith("R|", StringComparison.Ordinal))
                 {
-                    Time = cols[0],
-                    Title = cols[1] + " · " + cols[2],
-                    Location = cols[3],
-                    Detail = cols[4]
-                });
+                    string[] cols = line.Split('|');
+                    if (cols.Length < 11) continue;
+                    float stored = 0f, cap = 0f;
+                    int pct = 0, cx = -1, cy = -1, mdId = 0;
+                    float.TryParse(cols[4], NumberStyles.Float, CultureInfo.InvariantCulture, out stored);
+                    float.TryParse(cols[5], NumberStyles.Float, CultureInfo.InvariantCulture, out cap);
+                    int.TryParse(cols[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out pct);
+                    int.TryParse(cols[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out cx);
+                    int.TryParse(cols[8], NumberStyles.Integer, CultureInfo.InvariantCulture, out cy);
+                    int.TryParse(cols[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out mdId);
+                    dto.Shortages.Add(new ShortageRadarItem
+                    {
+                        PrefabId = cols[1],
+                        DisplayName = cols[2],
+                        MaterialName = cols[3],
+                        StoredKg = stored,
+                        CapacityKg = cap,
+                        Pct = pct,
+                        CellX = cx,
+                        CellY = cy,
+                        StatusText = cols[9],
+                        MdInstId = mdId
+                    });
+                }
+                else if (line.StartsWith("E|", StringComparison.Ordinal))
+                {
+                    string[] cols = line.Split('|');
+                    if (cols.Length < 6) continue;
+                    dto.Events.Add(new LogisticsEventDto
+                    {
+                        Time = cols[1],
+                        Title = cols[2] + " · " + cols[3],
+                        Location = cols[4],
+                        Detail = cols[5]
+                    });
+                }
+                else
+                {
+                    string[] cols = line.Split('|');
+                    if (cols.Length < 5) continue;
+                    dto.Events.Add(new LogisticsEventDto
+                    {
+                        Time = cols[0],
+                        Title = cols[1] + " · " + cols[2],
+                        Location = cols[3],
+                        Detail = cols[4]
+                    });
+                }
             }
             return dto;
         }

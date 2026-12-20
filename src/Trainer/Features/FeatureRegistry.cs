@@ -43,7 +43,7 @@ namespace ONITrainer.Features
         {
             new FeatureDefinition(FeatureId.ResearchQueue, "ResearchQueue", "研究队列", "科技入队、排序与自动推进", true),
             new FeatureDefinition(FeatureId.NoManualDelivery, "NoManualDelivery", "禁止人力运送", "仅限自动清扫器搬运，白名单优先", true),
-            new FeatureDefinition(FeatureId.EfficientSupply, "EfficientSupply", "高效补给", "合并补货与滞回防抖低库存优先", true),
+            new FeatureDefinition(FeatureId.EfficientSupply, "EfficientSupply", "高效补给", "料仓扩容、负重/清扫器增强、断料插队与可选瞬补", true),
             new FeatureDefinition(FeatureId.GeyserTooltip, "GeyserTooltip", "喷泉周期提示", "显示周期均产与活跃/休眠状态", true),
             new FeatureDefinition(FeatureId.ImmigrantsReroll, "ImmigrantsReroll", "移民候选重抽", "预览并替换下一批复制人", true),
             new FeatureDefinition(FeatureId.DupeProfiles, "DupeProfiles", "打印舱方案", "属性、特质与压力反应模板", true),

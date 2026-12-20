@@ -25,8 +25,7 @@ namespace ONITrainer
         CheckBox _chkToast;
         CheckBox _chkBackup;
         CheckBox _chkOverlay;
-        NumericUpDown _numIdleOpacity, _numHoverOpacity;
-        CheckBox _chkAutoFade, _chkHideOutside;
+        CheckBox _chkHideOutside;
         CheckBox _chkAutoUpdate;
         Button _btnCheckUpdate;
         volatile bool _checkingUpdate;
@@ -276,7 +275,7 @@ namespace ONITrainer
 
             _chkOverlay = new CheckBox
             {
-                Text = "启用迷你高透明浮窗（Alt+~ 显隐，Alt+Z 展开，Ctrl+Alt+~ 穿透，Alt+1/2/3 倍速）",
+                Text = "启用游戏内迷你快捷浮窗（Alt+~ 显隐，Alt+Z 展开，Ctrl+Alt+~ 穿透）",
                 ForeColor = C(TXT),
                 Font = _fontReg,
                 Location = new Point(14, 78),
@@ -285,66 +284,13 @@ namespace ONITrainer
             };
             grpUx.Controls.Add(_chkOverlay);
 
-            grpUx.Controls.Add(new Label
-            {
-                Text = "待机%",
-                ForeColor = C(SUB),
-                Font = _fontReg,
-                Location = new Point(32, 109),
-                Size = new Size(44, 20)
-            });
-            _numIdleOpacity = new NumericUpDown
-            {
-                Minimum = 15M,
-                Maximum = 90M,
-                Value = Math.Max(15, Math.Min(90, TrainerSettings.OverlayIdleOpacity)),
-                Location = new Point(78, 106),
-                Size = new Size(52, 23),
-                BackColor = C(CARD),
-                ForeColor = C(TXT),
-                Font = _fontReg
-            };
-            grpUx.Controls.Add(_numIdleOpacity);
-
-            grpUx.Controls.Add(new Label
-            {
-                Text = "悬停%",
-                ForeColor = C(SUB),
-                Font = _fontReg,
-                Location = new Point(140, 109),
-                Size = new Size(44, 20)
-            });
-            _numHoverOpacity = new NumericUpDown
-            {
-                Minimum = 45M,
-                Maximum = 98M,
-                Value = Math.Max(45, Math.Min(98, TrainerSettings.OverlayHoverOpacity)),
-                Location = new Point(186, 106),
-                Size = new Size(52, 23),
-                BackColor = C(CARD),
-                ForeColor = C(TXT),
-                Font = _fontReg
-            };
-            grpUx.Controls.Add(_numHoverOpacity);
-
-            _chkAutoFade = new CheckBox
-            {
-                Text = "悬停渐显",
-                ForeColor = C(TXT),
-                Font = _fontReg,
-                Location = new Point(252, 107),
-                Size = new Size(92, 22),
-                Checked = TrainerSettings.OverlayAutoFade
-            };
-            grpUx.Controls.Add(_chkAutoFade);
-
             _chkHideOutside = new CheckBox
             {
-                Text = "切出游戏隐藏",
+                Text = "切出游戏时自动隐藏浮窗",
                 ForeColor = C(TXT),
                 Font = _fontReg,
-                Location = new Point(352, 107),
-                Size = new Size(124, 22),
+                Location = new Point(32, 107),
+                Size = new Size(220, 22),
                 Checked = TrainerSettings.OverlayHideOutsideGame
             };
             grpUx.Controls.Add(_chkHideOutside);
@@ -478,9 +424,9 @@ namespace ONITrainer
                 string chosenLang = (_cmbLanguage != null && _cmbLanguage.SelectedIndex == 1) ? "en" : "zh";
                 TrainerSettings.SetLanguage(chosenLang);
                 TrainerSettings.SetOverlayAppearance(
-                    (int)_numIdleOpacity.Value,
-                    (int)_numHoverOpacity.Value,
-                    _chkAutoFade.Checked,
+                    96,
+                    96,
+                    false,
                     TrainerSettings.OverlayAutoCollapse,
                     _chkHideOutside.Checked);
                 TrainerSettings.SaveAll(

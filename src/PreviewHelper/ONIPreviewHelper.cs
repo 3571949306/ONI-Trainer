@@ -210,7 +210,7 @@ namespace ONIPreviewHelper
         static int s_screenEpoch;
         static bool s_wasImmigrantScreenOpen;
 
-        // M2-①：物流与补给（禁止人力运送 NoManualDelivery + 高效补给 EfficientSupply）
+        // M2-①：物流与补给（禁止人力运送 NoManualDelivery + 高效补给 EfficientSupply v2）
         static FieldInfo s_fCompBuildingCompletes, s_fGcpInstance, s_fGcpFetchMap;
         static Type s_tChore, s_tStdChoreBase, s_tFetchChore, s_tChoreType, s_tChorePreconds;
         static Type s_tChorePrecondInst, s_tChorePrecond, s_tPrioritySetting, s_tChoreDriver;
@@ -220,13 +220,25 @@ namespace ONIPreviewHelper
         static MethodInfo s_mChoreSetPriMod, s_mChoreAddPrecond, s_mChoreCancel, s_mDriverStopChore;
         static MethodInfo s_mFetchGetDest, s_mFetchGetAmt, s_mFetchGetOrigAmt;
         static MethodInfo s_mArmIsReachable, s_mOpIsOperational, s_mStorageCap, s_mStorageMass, s_mStorageGetAvailTag;
-        static MethodInfo s_mMdMassStored, s_mFlIsComplete, s_mUnityGetInstId;
-        static PropertyInfo s_pCompGameObject;
+        static MethodInfo s_mStorageRemaining, s_mStorageStore5, s_mStorageAddOre, s_mStorageAddLiquid, s_mStorageAddGasChunk;
+        static MethodInfo s_mMdMassStored, s_mMdUpdateDeliveryState, s_mMdAbortDelivery, s_mFlIsComplete, s_mUnityGetInstId;
+        static MethodInfo s_mPickupTake, s_mPickupUnreservedAmt, s_mElemFindByTag, s_mElemHasTag, s_mTagMgrProperName;
+        static PropertyInfo s_pCompGameObject, s_pPickupIsEntombed;
         static FieldInfo s_fCpcDoesntHaveTag, s_fChoreMasterPri, s_fChorePreconds, s_fChorePrecondsDirty;
-        static FieldInfo s_fCpiCond, s_fCpiData, s_fCpId, s_fPriClass, s_fResId, s_fFetchTagsHash;
-        static FieldInfo s_fArmOp, s_fMdStorage, s_fMdReqTag, s_fMdCapacity, s_fMdRefillMass, s_fMdMinMass;
-        static FieldInfo s_fMdPaused, s_fMdUserPaused, s_fMdFetchList, s_fCpcInstField;
-        static object s_tagBaseMinion, s_precondDoesntHaveTag, s_topPriorityEnumVal;
+        static FieldInfo s_fCpiCond, s_fCpiData, s_fCpId, s_fPriClass, s_fPriValue, s_fResId, s_fFetchTagsHash;
+        static FieldInfo s_fArmOp, s_fArmStorage, s_fArmRange, s_fArmCarryWeight, s_fArmTurnRate;
+        static FieldInfo s_fMdStorage, s_fMdReqTag, s_fMdForbiddenTags, s_fMdCapacity, s_fMdRefillMass, s_fMdMinMass;
+        static FieldInfo s_fMdRoundInt, s_fMdFillToCap, s_fMdPaused, s_fMdUserPaused, s_fMdFetchList, s_fMdOperational, s_fCpcInstField;
+        static FieldInfo s_fStorageCapKg, s_fStorageAllowRemoval, s_fPickupCleaningUp, s_fPickupKPrefabId;
+        static FieldInfo s_fElemLowTemp, s_fElemHighTemp, s_fAttrModValue;
+        static FieldInfo s_fArrRefElems, s_fArrRefSize;
+        static MethodInfo s_mArrRefCount, s_mArrRefItem;
+        static Type s_tConstructable;
+        static PropertyInfo s_pAttrModValue;
+        static ConstructorInfo s_cPriSetting;
+        static object s_tagBaseMinion, s_precondDoesntHaveTag, s_topPriorityEnumVal, s_basicPriorityEnumVal;
+        static bool s_tagMgrProperNameHasStripArg;
+        static readonly Dictionary<string, string> s_tagDisplayCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         static bool s_noManualEnabled;
         static bool s_noManualSweeperOnly = true;
@@ -239,6 +251,27 @@ namespace ONIPreviewHelper
         {
             "BuildFetch", "RepairFetch", "DoctorFetch", "FetchCritical", "DeliverFood", "FoodFetch"
         };
+        static readonly HashSet<string> s_effIgnoredUrgentChoreTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "StorageFetch", "BuildFetch", "RepairFetch", "Transport",
+            "EquipmentFetch", "CreatureFetch", "PowerTinker", "FarmTinker", "MachineTinker"
+        };
+        static readonly HashSet<string> s_effCriticalChoreTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "PowerFetch", "LifeSupportFetch", "DoctorFetch", "DeliverFood", "FoodFetch", "RanchingFetch", "FarmFetch", "FetchCritical"
+        };
+        static readonly HashSet<string> s_effCriticalPrefabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Generator", "WoodGasGenerator", "MineralDeoxidizer", "AlgaeHabitat", "WaterPurifier",
+            "RustDeoxidizer", "SublimationStation", "Outhouse", "WashBasin", "WashSink",
+            "OxyliteRefinery", "CreatureFeeder", "FishFeeder", "EggIncubator",
+            "CookingStation", "GourmetCookingStation", "MicrobeMusher", "Apothecary",
+            "PlanterBox", "FarmTile", "HydroponicFarm"
+        };
+        static readonly HashSet<string> s_effSafeSourceContainers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "StorageLocker", "StorageLockerSmart", "RationBox", "Refrigerator", "SolidConduitOutbox", "ObjectDispenser"
+        };
         static readonly List<string> s_noManualEvents = new List<string>();
         static readonly HashSet<int> s_noManualBlockedChoreIds = new HashSet<int>();
         static int s_nmStatBlockedChores, s_nmStatCanceledDupes, s_nmStatWhitelistSkipped, s_nmStatOperationalArms;
@@ -247,27 +280,85 @@ namespace ONIPreviewHelper
         {
             public object Component;
             public string PrefabId;
+            public int StorageId;
+            public float OrigCapacity;
             public float OrigRefill;
             public float OrigMinMass;
+            public bool OrigFillToCap;
+            public bool UnitMode;
+        }
+        sealed class SavedStorageCapState
+        {
+            public object Component;
+            public float OrigCapKg;
+        }
+        sealed class SavedArmState
+        {
+            public object Component;
+            public object Storage;
+            public int OrigRange;
+            public float OrigCarryWeight;
+            public float OrigTurnRate;
+            public float OrigStorageCap;
         }
         sealed class SavedPriorityModState
         {
             public object Chore;
             public int OrigPriorityMod;
+            public object OrigMasterPriority;
+            public int BoostedPriLevel;
             public bool CurrentlyBoosted;
         }
+        sealed class RadarSnapshotRow
+        {
+            public string PrefabId;
+            public string DisplayName;
+            public string MaterialName;
+            public float StoredKg;
+            public float CapacityKg;
+            public int Pct;
+            public int CellX;
+            public int CellY;
+            public string StatusText;
+            public int MdInstId;
+            public bool Paused;
+        }
         static bool s_effSupplyEnabled;
-        static int s_effRefillPct = 30;
-        static int s_effLowPct = 15;
-        static int s_effHystPct = 10;
-        static int s_effPriorityBoost = 20;
+        static string s_effPreset = "fast";
+        static int s_effCapMult = 2;
+        static int s_effRefillPct = 25;
+        static bool s_effFillFull = true;
+        static int s_effCarryBonusKg = 800;
+        static int s_effArmRangeBonus = 2;
+        static int s_effArmWeightMult = 2;
+        static int s_effArmSpeedPct = 150;
+        static bool s_effUrgentBoost = true;
+        static int s_effUrgentPct = 20;
+        static int s_effUrgentPri = 9;
+        static bool s_effUrgentCriticalOnly;
         static bool s_effMergeDup = true;
+        static int s_effMagicMode; // 0=off, 1=teleport real stock, 2=teleport+spawn element
         static readonly HashSet<string> s_effExcluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<int, SavedDeliveryState> s_origDeliveryParams = new Dictionary<int, SavedDeliveryState>();
+        static readonly Dictionary<int, SavedStorageCapState> s_origStorageCaps = new Dictionary<int, SavedStorageCapState>();
+        static readonly Dictionary<int, SavedArmState> s_origArmParams = new Dictionary<int, SavedArmState>();
         static readonly Dictionary<int, SavedPriorityModState> s_effPriorityStates = new Dictionary<int, SavedPriorityModState>();
         static readonly Dictionary<int, int> s_effMergeCooldownTick = new Dictionary<int, int>();
+        static readonly Dictionary<int, int> s_effMagicCooldownTick = new Dictionary<int, int>();
         static readonly List<string> s_effEvents = new List<string>();
+        static readonly List<RadarSnapshotRow> s_effRadar = new List<RadarSnapshotRow>();
         static int s_effStatTunedMachines, s_effStatBoostedChores, s_effStatMergedTotal;
+        static int s_effStatBoostedArms, s_effStatCarryDupes, s_effStatMagicRefills;
+
+        // 统一接管游戏左上角速度条（暂停 / 1x / 2x / 3x）与 Space / Tab 同步
+        static bool s_scsReflInit;
+        static Type s_tScs;
+        static MethodInfo s_mScsGetInst, s_mScsGetPaused, s_mScsGetSpeed, s_mScsSetSpeed, s_mScsOnChanged;
+        static MethodInfo s_mScsTogglePause, s_mScsTogglePauseNoArg, s_mScsPlaySound;
+        static FieldInfo s_fScsNorm, s_fScsFast, s_fScsUltra, s_fScsSlowBtn, s_fScsMedBtn, s_fScsFastBtn;
+        static object s_hookedScsInst;
+        static int s_lastKnownSpeedSlot = -1;
+        static bool s_suppressScsBtnHook;
 
         // M2-②：只读覆盖层与增强信息卡（BetterInfoCards / GasOverlay / MapOverlay / AutomationOverlay）
         static Type s_tGameObject, s_tComponent;
@@ -5038,6 +5129,7 @@ namespace ONIPreviewHelper
         {
             try
             {
+                SyncSpeedControlFrame();
                 if (!InitInSaveReflection()) return;
                 if ((mask & 256) != 0) CmdPrintPod("0");
                 if ((mask & 512) != 0) TickNoManualDelivery();
@@ -5224,6 +5316,8 @@ namespace ONIPreviewHelper
                     s_effEvents.Clear();
                     return "OK cleared";
                 }
+                if (string.Equals(verb, "EFFSUPPLY_REFILLONE", StringComparison.OrdinalIgnoreCase))
+                    return CmdEffSupplyRefillOne(arg);
                 if (string.Equals(verb, "LOGISTICS_RESET", StringComparison.OrdinalIgnoreCase))
                 {
                     RestoreNoManualDelivery();
@@ -5234,6 +5328,8 @@ namespace ONIPreviewHelper
                 }
                 if (string.Equals(verb, "INFOCARD", StringComparison.OrdinalIgnoreCase))
                     return CmdInfoCard();
+                if (string.Equals(verb, "SPEEDCTL", StringComparison.OrdinalIgnoreCase))
+                    return CmdSpeedCtl(arg);
                 if (string.Equals(verb, "COLONYINFO", StringComparison.OrdinalIgnoreCase))
                     return CmdColonyInfo();
                 if (string.Equals(verb, "GASSNAP", StringComparison.OrdinalIgnoreCase))
@@ -6391,6 +6487,55 @@ namespace ONIPreviewHelper
             return "OK studied:" + studied + "/" + total;
         }
 
+        static List<object> SnapshotAttributeModifiers(object ai)
+        {
+            List<object> result = new List<object>();
+            if (ai == null || s_fAttrInstMods == null) return result;
+            try
+            {
+                object raw = s_fAttrInstMods.GetValue(ai);
+                if (raw == null) return result;
+                IList list = raw as IList;
+                if (list != null)
+                {
+                    for (int k = 0; k < list.Count; k++)
+                    {
+                        object item = list[k];
+                        if (item != null) result.Add(item);
+                    }
+                    return result;
+                }
+                Type rt = raw.GetType();
+                if (s_fArrRefElems == null) s_fArrRefElems = rt.GetField("elements", ALL);
+                if (s_fArrRefSize == null) s_fArrRefSize = rt.GetField("sizeImpl", ALL);
+                if (s_fArrRefElems != null && s_fArrRefSize != null)
+                {
+                    Array arr = s_fArrRefElems.GetValue(raw) as Array;
+                    int sz = Convert.ToInt32(s_fArrRefSize.GetValue(raw), CultureInfo.InvariantCulture);
+                    int n = arr != null ? Math.Min(sz, arr.Length) : 0;
+                    for (int k = 0; k < n; k++)
+                    {
+                        object item = arr.GetValue(k);
+                        if (item != null) result.Add(item);
+                    }
+                    return result;
+                }
+                if (s_mArrRefCount == null) s_mArrRefCount = rt.GetMethod("get_Count", ALL, null, Type.EmptyTypes, null);
+                if (s_mArrRefItem == null) s_mArrRefItem = rt.GetMethod("get_Item", ALL, null, new Type[] { typeof(int) }, null);
+                if (s_mArrRefCount != null && s_mArrRefItem != null)
+                {
+                    int cnt = Convert.ToInt32(s_mArrRefCount.Invoke(raw, null), CultureInfo.InvariantCulture);
+                    for (int k = 0; k < cnt; k++)
+                    {
+                        object item = s_mArrRefItem.Invoke(raw, new object[] { k });
+                        if (item != null) result.Add(item);
+                    }
+                }
+            }
+            catch { }
+            return result;
+        }
+
         static string CmdWorkSpeed(string arg)
         {
             float bonus = 0f;
@@ -6413,16 +6558,14 @@ namespace ONIPreviewHelper
                     string aid = s_workAttrIds[a];
                     object ai = s_mAttrsGet.Invoke(attrs, new object[] { aid });
                     if (ai == null) continue;
-                    IList mods = s_fAttrInstMods.GetValue(ai) as IList;
-                    if (mods != null)
+                    List<object> mods = SnapshotAttributeModifiers(ai);
+                    for (int m = mods.Count - 1; m >= 0; m--)
                     {
-                        for (int m = mods.Count - 1; m >= 0; m--)
-                        {
-                            object mod = mods[m];
-                            string desc = s_fAttrModDesc.GetValue(mod) as string;
-                            if (string.Equals(desc, "TrainerWork", StringComparison.Ordinal))
-                                s_mAttrInstRemove.Invoke(ai, new object[] { mod });
-                        }
+                        object mod = mods[m];
+                        if (mod == null) continue;
+                        string desc = s_fAttrModDesc.GetValue(mod) as string;
+                        if (string.Equals(desc, "TrainerWork", StringComparison.Ordinal))
+                            s_mAttrInstRemove.Invoke(ai, new object[] { mod });
                     }
                     if (bonus > 0f)
                     {
@@ -9497,10 +9640,10 @@ namespace ONIPreviewHelper
                 if (s_tComponents != null)
                     s_fCompBuildingCompletes = s_tComponents.GetField("BuildingCompletes", ALL);
 
-                Type tCompHero = s_asmCore.GetType("UnityEngine.Component", false);
+                Type tCompHero = ResolveUnityType("UnityEngine.Component");
                 if (tCompHero != null)
                     s_pCompGameObject = tCompHero.GetProperty("gameObject", ALL);
-                Type tGo = s_asmCore.GetType("UnityEngine.GameObject", false);
+                Type tGo = ResolveUnityType("UnityEngine.GameObject");
                 if (tGo != null)
                     s_mGoGetComponents = tGo.GetMethod("GetComponents", ALL, null, new Type[] { typeof(Type) }, null);
                 if (s_tUnityObj != null)
@@ -9569,12 +9712,18 @@ namespace ONIPreviewHelper
                 }
                 if (s_tChorePrecond != null)
                     s_fCpId = s_tChorePrecond.GetField("id", ALL);
-                if (s_tPrioritySetting != null)
-                    s_fPriClass = s_tPrioritySetting.GetField("priority_class", ALL);
                 Type tPriClass = s_asmCs.GetType("PriorityScreen+PriorityClass", false) ?? s_asmCs.GetType("PriorityClass", false);
+                if (s_tPrioritySetting != null)
+                {
+                    s_fPriClass = s_tPrioritySetting.GetField("priority_class", ALL);
+                    s_fPriValue = s_tPrioritySetting.GetField("priority_value", ALL);
+                    if (tPriClass != null)
+                        s_cPriSetting = s_tPrioritySetting.GetConstructor(ALL, null, new Type[] { tPriClass, typeof(int) }, null);
+                }
                 if (tPriClass != null)
                 {
                     try { s_topPriorityEnumVal = Enum.Parse(tPriClass, "topPriority", true); } catch { }
+                    try { s_basicPriorityEnumVal = Enum.Parse(tPriClass, "basic", true); } catch { }
                 }
                 if (s_tChoreType != null)
                     s_fResId = FindFieldChain(s_tChoreType, "Id");
@@ -9585,6 +9734,10 @@ namespace ONIPreviewHelper
                 if (s_tSolidTransferArm != null)
                 {
                     s_fArmOp = s_tSolidTransferArm.GetField("operational", ALL);
+                    s_fArmStorage = s_tSolidTransferArm.GetField("storage", ALL);
+                    s_fArmRange = s_tSolidTransferArm.GetField("pickupRange", ALL);
+                    s_fArmCarryWeight = s_tSolidTransferArm.GetField("max_carry_weight", ALL);
+                    s_fArmTurnRate = s_tSolidTransferArm.GetField("turn_rate", ALL);
                     s_mArmIsReachable = s_tSolidTransferArm.GetMethod("IsCellReachable", ALL, null, new Type[] { typeof(int) }, null);
                 }
                 s_tOperational = s_asmCs.GetType("Operational", false);
@@ -9594,10 +9747,22 @@ namespace ONIPreviewHelper
                 s_tStorage = s_asmCs.GetType("Storage", false);
                 if (s_tStorage != null)
                 {
+                    s_fStorageCapKg = s_tStorage.GetField("capacityKg", ALL);
+                    s_fStorageAllowRemoval = s_tStorage.GetField("allowItemRemoval", ALL);
                     s_mStorageCap = s_tStorage.GetMethod("Capacity", ALL, null, Type.EmptyTypes, null);
                     s_mStorageMass = s_tStorage.GetMethod("MassStored", ALL, null, Type.EmptyTypes, null);
+                    s_mStorageRemaining = s_tStorage.GetMethod("RemainingCapacity", ALL, null, Type.EmptyTypes, null);
                     if (s_tTag != null)
                         s_mStorageGetAvailTag = s_tStorage.GetMethod("GetMassAvailable", ALL, null, new Type[] { s_tTag }, null);
+                    if (tGo != null)
+                        s_mStorageStore5 = s_tStorage.GetMethod("Store", ALL, null, new Type[] { tGo, typeof(bool), typeof(bool), typeof(bool), typeof(bool) }, null);
+                    if (s_tSimHashes != null)
+                    {
+                        Type[] addSig = new Type[] { s_tSimHashes, typeof(float), typeof(float), typeof(byte), typeof(int), typeof(bool), typeof(bool) };
+                        s_mStorageAddOre = s_tStorage.GetMethod("AddOre", ALL, null, addSig, null);
+                        s_mStorageAddLiquid = s_tStorage.GetMethod("AddLiquid", ALL, null, addSig, null);
+                        s_mStorageAddGasChunk = s_tStorage.GetMethod("AddGasChunk", ALL, null, addSig, null);
+                    }
                 }
 
                 s_tManualDelivery = s_asmCs.GetType("ManualDeliveryKG", false);
@@ -9605,14 +9770,60 @@ namespace ONIPreviewHelper
                 {
                     s_fMdStorage = s_tManualDelivery.GetField("storage", ALL);
                     s_fMdReqTag = s_tManualDelivery.GetField("requestedItemTag", ALL);
+                    s_fMdForbiddenTags = s_tManualDelivery.GetField("forbiddenTags", ALL);
                     s_fMdCapacity = s_tManualDelivery.GetField("capacity", ALL);
                     s_fMdRefillMass = s_tManualDelivery.GetField("refillMass", ALL);
                     s_fMdMinMass = s_tManualDelivery.GetField("MinimumMass", ALL);
+                    s_fMdRoundInt = s_tManualDelivery.GetField("RoundFetchAmountToInt", ALL);
+                    s_fMdFillToCap = s_tManualDelivery.GetField("FillToCapacity", ALL);
                     s_fMdPaused = s_tManualDelivery.GetField("paused", ALL);
                     s_fMdUserPaused = s_tManualDelivery.GetField("userPaused", ALL);
                     s_fMdFetchList = s_tManualDelivery.GetField("fetchList", ALL);
+                    s_fMdOperational = s_tManualDelivery.GetField("operational", ALL);
                     s_mMdMassStored = s_tManualDelivery.GetMethod("get_MassStored", ALL, null, Type.EmptyTypes, null);
+                    s_mMdUpdateDeliveryState = s_tManualDelivery.GetMethod("UpdateDeliveryState", ALL, null, Type.EmptyTypes, null);
+                    s_mMdAbortDelivery = s_tManualDelivery.GetMethod("AbortDelivery", ALL, null, new Type[] { typeof(string) }, null);
                 }
+
+                if (s_tPickupable != null)
+                {
+                    s_mPickupTake = s_tPickupable.GetMethod("Take", ALL, null, new Type[] { typeof(float) }, null);
+                    s_mPickupUnreservedAmt = s_tPickupable.GetMethod("get_UnreservedAmount", ALL, null, Type.EmptyTypes, null);
+                    s_pPickupIsEntombed = s_tPickupable.GetProperty("IsEntombed", ALL);
+                    s_fPickupCleaningUp = s_tPickupable.GetField("cleaningUp", ALL);
+                    s_fPickupKPrefabId = s_tPickupable.GetField("KPrefabID", ALL);
+                }
+
+                if (s_tTag != null)
+                    s_pTagName = s_tTag.GetProperty("Name", ALL);
+                if (s_tElementLoader != null && s_tTag != null)
+                    s_mElemFindByTag = s_tElementLoader.GetMethod("FindElementByTag", ALL, null, new Type[] { s_tTag }, null);
+                Type tElemMeta = s_asmCs.GetType("Element", false);
+                if (tElemMeta != null)
+                {
+                    if (s_fElemId == null) s_fElemId = tElemMeta.GetField("id", ALL);
+                    if (s_fElemState == null) s_fElemState = tElemMeta.GetField("state", ALL);
+                    s_fElemLowTemp = tElemMeta.GetField("lowTemp", ALL);
+                    s_fElemHighTemp = tElemMeta.GetField("highTemp", ALL);
+                    if (s_tTag != null)
+                        s_mElemHasTag = tElemMeta.GetMethod("HasTag", ALL, null, new Type[] { s_tTag }, null);
+                }
+                if (s_asmFp != null && s_tTag != null)
+                {
+                    Type tTagMgr = s_asmFp.GetType("TagManager", false);
+                    if (tTagMgr != null)
+                    {
+                        MethodInfo m2 = tTagMgr.GetMethod("GetProperName", ALL, null, new Type[] { s_tTag, typeof(bool) }, null);
+                        if (m2 != null) { s_mTagMgrProperName = m2; s_tagMgrProperNameHasStripArg = true; }
+                        else { s_mTagMgrProperName = tTagMgr.GetMethod("GetProperName", ALL, null, new Type[] { s_tTag }, null); s_tagMgrProperNameHasStripArg = false; }
+                    }
+                }
+                if (s_tAttrMod != null)
+                {
+                    s_fAttrModValue = s_tAttrMod.GetField("Value", ALL) ?? s_tAttrMod.GetField("<Value>k__BackingField", ALL);
+                    s_pAttrModValue = s_tAttrMod.GetProperty("Value", ALL);
+                }
+                s_tConstructable = s_asmCs.GetType("Constructable", false);
 
                 s_tFetchList2 = s_asmCs.GetType("FetchList2", false);
                 if (s_tFetchList2 != null)
@@ -10116,6 +10327,62 @@ namespace ONIPreviewHelper
             return sb.ToString();
         }
 
+        static string ReadTagNameRaw(object tagObj)
+        {
+            if (tagObj == null) return "";
+            try
+            {
+                if (s_pTagName != null)
+                {
+                    string n = s_pTagName.GetValue(tagObj, null) as string;
+                    if (!string.IsNullOrEmpty(n)) return n;
+                }
+            }
+            catch { }
+            try { return tagObj.ToString() ?? ""; } catch { return ""; }
+        }
+
+        static string GetTagDisplayName(object tagObj)
+        {
+            string raw = ReadTagNameRaw(tagObj);
+            if (string.IsNullOrEmpty(raw)) return "材料";
+            string cached;
+            if (s_tagDisplayCache.TryGetValue(raw, out cached)) return cached;
+            string display = raw;
+            if (s_mTagMgrProperName != null && tagObj != null)
+            {
+                try
+                {
+                    object r = s_tagMgrProperNameHasStripArg
+                        ? s_mTagMgrProperName.Invoke(null, new object[] { tagObj, true })
+                        : s_mTagMgrProperName.Invoke(null, new object[] { tagObj });
+                    string rs = r as string;
+                    if (!string.IsNullOrEmpty(rs)) display = rs;
+                }
+                catch { }
+            }
+            display = SanitizeProtoToken(CleanRichText(display));
+            if (string.IsNullOrEmpty(display)) display = SanitizeProtoToken(raw);
+            if (s_tagDisplayCache.Count < 400) s_tagDisplayCache[raw] = display;
+            return display;
+        }
+
+        static string FormatEffHeader()
+        {
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK eff:{0}|preset:{1}|tuned:{2}|boosted:{3}|merged:{4}|arms:{5}|dupes:{6}|carry:{7}|magic:{8}|magicmode:{9}",
+                s_effSupplyEnabled ? 1 : 0,
+                SanitizeProtoToken(s_effPreset),
+                s_effStatTunedMachines,
+                s_effStatBoostedChores,
+                s_effStatMergedTotal,
+                s_effStatBoostedArms,
+                s_effStatCarryDupes,
+                s_effCarryBonusKg,
+                s_effStatMagicRefills,
+                s_effMagicMode);
+        }
+
         static string CmdEffSupplySet(string b64)
         {
             try
@@ -10123,23 +10390,46 @@ namespace ONIPreviewHelper
                 Dictionary<string, string> kv = ParseBase64Kv(b64);
                 string v;
                 s_effSupplyEnabled = kv.TryGetValue("enabled", out v) && v == "1";
+                if (kv.TryGetValue("preset", out v) && !string.IsNullOrEmpty(v))
+                    s_effPreset = v.Trim().ToLowerInvariant();
+                else if (string.IsNullOrEmpty(s_effPreset))
+                    s_effPreset = "fast";
+
                 int iv;
+                if (kv.TryGetValue("capMult", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effCapMult = Math.Max(1, Math.Min(5, iv));
                 if (kv.TryGetValue("refillPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
                     s_effRefillPct = Math.Max(5, Math.Min(80, iv));
-                if (kv.TryGetValue("lowPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                    s_effLowPct = Math.Max(5, Math.Min(50, iv));
-                if (kv.TryGetValue("hystPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                    s_effHystPct = Math.Max(5, Math.Min(30, iv));
-                if (kv.TryGetValue("boost", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                    s_effPriorityBoost = Math.Max(5, Math.Min(50, iv));
-                s_effMergeDup = !kv.TryGetValue("mergeDup", out v) || v == "1";
+                if (kv.TryGetValue("fillFull", out v))
+                    s_effFillFull = (v == "1");
+                if (kv.TryGetValue("carryKg", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effCarryBonusKg = Math.Max(0, Math.Min(5000, iv));
+                if (kv.TryGetValue("armRange", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effArmRangeBonus = Math.Max(0, Math.Min(6, iv));
+                if (kv.TryGetValue("armWeight", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effArmWeightMult = Math.Max(1, Math.Min(5, iv));
+                if (kv.TryGetValue("armSpeed", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effArmSpeedPct = Math.Max(100, Math.Min(300, iv));
+                if (kv.TryGetValue("urgentBoost", out v))
+                    s_effUrgentBoost = (v == "1");
+                if (kv.TryGetValue("urgentPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effUrgentPct = Math.Max(5, Math.Min(50, iv));
+                else if (kv.TryGetValue("lowPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effUrgentPct = Math.Max(5, Math.Min(50, iv));
+                if (kv.TryGetValue("urgentPri", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effUrgentPri = Math.Max(6, Math.Min(9, iv));
+                if (kv.TryGetValue("urgentCrit", out v))
+                    s_effUrgentCriticalOnly = (v == "1");
+                if (kv.TryGetValue("mergeDup", out v))
+                    s_effMergeDup = (v == "1");
+                if (kv.TryGetValue("magicMode", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    s_effMagicMode = Math.Max(0, Math.Min(2, iv));
                 ParseCsvSet(kv.TryGetValue("excluded", out v) ? v : "", s_effExcluded);
 
                 if (s_effSupplyEnabled) TickEfficientSupply();
                 else RestoreEfficientSupply();
 
-                return string.Format(CultureInfo.InvariantCulture, "OK eff:{0}|tuned:{1}|boosted:{2}|merged:{3}",
-                    s_effSupplyEnabled ? 1 : 0, s_effStatTunedMachines, s_effStatBoostedChores, s_effStatMergedTotal);
+                return FormatEffHeader();
             }
             catch (Exception ex)
             {
@@ -10152,113 +10442,847 @@ namespace ONIPreviewHelper
             if (st == null || !IsUnityAlive(st.Component)) return;
             try
             {
+                if (s_fMdCapacity != null && st.OrigCapacity > 0f) s_fMdCapacity.SetValue(st.Component, st.OrigCapacity);
                 if (s_fMdRefillMass != null) s_fMdRefillMass.SetValue(st.Component, st.OrigRefill);
                 if (s_fMdMinMass != null) s_fMdMinMass.SetValue(st.Component, st.OrigMinMass);
+                if (s_fMdFillToCap != null) s_fMdFillToCap.SetValue(st.Component, st.OrigFillToCap);
             }
             catch { }
+        }
+
+        static void RestoreSingleStorageCap(SavedStorageCapState sst)
+        {
+            if (sst == null || !IsUnityAlive(sst.Component) || s_fStorageCapKg == null) return;
+            try { s_fStorageCapKg.SetValue(sst.Component, sst.OrigCapKg); } catch { }
+        }
+
+        static void RestoreSingleArm(SavedArmState ast)
+        {
+            if (ast == null || !IsUnityAlive(ast.Component)) return;
+            try
+            {
+                if (s_fArmRange != null) s_fArmRange.SetValue(ast.Component, ast.OrigRange);
+                if (s_fArmCarryWeight != null) s_fArmCarryWeight.SetValue(ast.Component, ast.OrigCarryWeight);
+                if (s_fArmTurnRate != null) s_fArmTurnRate.SetValue(ast.Component, ast.OrigTurnRate);
+                if (IsUnityAlive(ast.Storage) && s_fStorageCapKg != null && ast.OrigStorageCap > 0f)
+                    s_fStorageCapKg.SetValue(ast.Storage, ast.OrigStorageCap);
+            }
+            catch { }
+        }
+
+        static void RestoreSingleChorePriority(SavedPriorityModState pst)
+        {
+            if (pst == null || !pst.CurrentlyBoosted || pst.Chore == null) return;
+            try
+            {
+                if (s_fChoreMasterPri != null && pst.OrigMasterPriority != null)
+                    s_fChoreMasterPri.SetValue(pst.Chore, pst.OrigMasterPriority);
+                if (s_mChoreSetPriMod != null)
+                    s_mChoreSetPriMod.Invoke(pst.Chore, new object[] { pst.OrigPriorityMod });
+            }
+            catch { }
+            pst.CurrentlyBoosted = false;
+            pst.BoostedPriLevel = 0;
+        }
+
+        static void ApplyCarryBonusToDupes(int bonusKg)
+        {
+            if (s_tModifiers == null || s_fModAttrs == null || s_mAttrsGet == null
+                || s_fAttrInstMods == null || s_mAttrInstAdd == null || s_mAttrInstRemove == null
+                || s_cAttrMod6 == null || s_fAttrModDesc == null)
+            {
+                s_effStatCarryDupes = 0;
+                return;
+            }
+            IList minions = GetLiveMinions();
+            if (minions == null)
+            {
+                s_effStatCarryDupes = 0;
+                return;
+            }
+            int affected = 0;
+            for (int i = 0; i < minions.Count; i++)
+            {
+                object mi = minions[i];
+                if (!IsUnityAlive(mi)) continue;
+                try
+                {
+                    object modComp = s_mGetComponent != null ? s_mGetComponent.Invoke(mi, new object[] { s_tModifiers }) : null;
+                    if (!IsUnityAlive(modComp)) continue;
+                    object attrs = s_fModAttrs.GetValue(modComp);
+                    if (attrs == null) continue;
+                    object ai = s_mAttrsGet.Invoke(attrs, new object[] { "CarryAmount" });
+                    if (ai == null) continue;
+                    List<object> mods = SnapshotAttributeModifiers(ai);
+
+                    bool alreadyMatching = false;
+                    List<object> toRemove = null;
+                    for (int k = 0; k < mods.Count; k++)
+                    {
+                        object m = mods[k];
+                        if (m == null) continue;
+                        string desc = s_fAttrModDesc.GetValue(m) as string;
+                        if (!string.Equals(desc, "TrainerEffCarry", StringComparison.Ordinal)) continue;
+                        if (bonusKg > 0 && !alreadyMatching)
+                        {
+                            float curVal = float.NaN;
+                            try
+                            {
+                                if (s_fAttrModValue != null) curVal = Convert.ToSingle(s_fAttrModValue.GetValue(m), CultureInfo.InvariantCulture);
+                                else if (s_pAttrModValue != null) curVal = Convert.ToSingle(s_pAttrModValue.GetValue(m, null), CultureInfo.InvariantCulture);
+                            }
+                            catch { }
+                            if (Math.Abs(curVal - (float)bonusKg) < 0.01f)
+                            {
+                                alreadyMatching = true;
+                                continue;
+                            }
+                        }
+                        if (toRemove == null) toRemove = new List<object>(1);
+                        toRemove.Add(m);
+                    }
+                    if (toRemove != null)
+                    {
+                        for (int r = 0; r < toRemove.Count; r++)
+                            s_mAttrInstRemove.Invoke(ai, new object[] { toRemove[r] });
+                    }
+                    if (bonusKg > 0)
+                    {
+                        if (!alreadyMatching)
+                        {
+                            object newMod = s_cAttrMod6.Invoke(new object[] { "CarryAmount", (float)bonusKg, "TrainerEffCarry", false, false, true });
+                            s_mAttrInstAdd.Invoke(ai, new object[] { newMod });
+                        }
+                        affected++;
+                    }
+                }
+                catch { }
+            }
+            s_effStatCarryDupes = affected;
+        }
+
+        static void ApplyArmBoosts(IList blds)
+        {
+            bool wantBoost = (s_effArmRangeBonus > 0 || s_effArmWeightMult > 1 || s_effArmSpeedPct > 100);
+            if (!wantBoost)
+            {
+                foreach (SavedArmState ast in s_origArmParams.Values) RestoreSingleArm(ast);
+                s_origArmParams.Clear();
+                s_effStatBoostedArms = 0;
+                return;
+            }
+            if (blds == null || s_tSolidTransferArm == null || s_mGoGetComponents == null || s_mUnityGetInstId == null)
+            {
+                s_effStatBoostedArms = 0;
+                return;
+            }
+            int boosted = 0;
+            HashSet<int> aliveArms = new HashSet<int>();
+            for (int i = 0; i < blds.Count; i++)
+            {
+                object b = blds[i];
+                if (!IsUnityAlive(b)) continue;
+                if (!string.Equals(ReadPrefabName(b), "SolidTransferArm", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                    if (!IsUnityAlive(go)) continue;
+                    Array arr = s_mGoGetComponents.Invoke(go, new object[] { s_tSolidTransferArm }) as Array;
+                    if (arr == null || arr.Length == 0) continue;
+                    object arm = arr.GetValue(0);
+                    if (!IsUnityAlive(arm)) continue;
+                    int aid = (int)s_mUnityGetInstId.Invoke(arm, null);
+                    aliveArms.Add(aid);
+
+                    SavedArmState ast;
+                    if (!s_origArmParams.TryGetValue(aid, out ast))
+                    {
+                        object stObj = s_fArmStorage != null ? s_fArmStorage.GetValue(arm) : null;
+                        ast = new SavedArmState
+                        {
+                            Component = arm,
+                            Storage = stObj,
+                            OrigRange = s_fArmRange != null ? Convert.ToInt32(s_fArmRange.GetValue(arm), CultureInfo.InvariantCulture) : 4,
+                            OrigCarryWeight = s_fArmCarryWeight != null ? Convert.ToSingle(s_fArmCarryWeight.GetValue(arm), CultureInfo.InvariantCulture) : 1000f,
+                            OrigTurnRate = s_fArmTurnRate != null ? Convert.ToSingle(s_fArmTurnRate.GetValue(arm), CultureInfo.InvariantCulture) : 360f,
+                            OrigStorageCap = (IsUnityAlive(stObj) && s_fStorageCapKg != null) ? Convert.ToSingle(s_fStorageCapKg.GetValue(stObj), CultureInfo.InvariantCulture) : 0f
+                        };
+                        s_origArmParams[aid] = ast;
+                    }
+
+                    int newRange = Math.Max(1, Math.Min(10, ast.OrigRange + s_effArmRangeBonus));
+                    float newWeight = Math.Max(1f, ast.OrigCarryWeight * s_effArmWeightMult);
+                    float newTurn = Math.Max(60f, ast.OrigTurnRate * (s_effArmSpeedPct / 100f));
+                    if (s_fArmRange != null) s_fArmRange.SetValue(arm, newRange);
+                    if (s_fArmCarryWeight != null) s_fArmCarryWeight.SetValue(arm, newWeight);
+                    if (s_fArmTurnRate != null) s_fArmTurnRate.SetValue(arm, newTurn);
+                    if (IsUnityAlive(ast.Storage) && s_fStorageCapKg != null && ast.OrigStorageCap > 0f && s_effArmWeightMult > 1)
+                    {
+                        float targetStCap = Math.Max(ast.OrigStorageCap * s_effArmWeightMult, newWeight);
+                        s_fStorageCapKg.SetValue(ast.Storage, targetStCap);
+                    }
+                    boosted++;
+                }
+                catch { }
+            }
+            List<int> deadArms = new List<int>();
+            foreach (int aid in s_origArmParams.Keys)
+                if (!aliveArms.Contains(aid)) deadArms.Add(aid);
+            for (int i = 0; i < deadArms.Count; i++) s_origArmParams.Remove(deadArms[i]);
+            s_effStatBoostedArms = boosted;
+        }
+
+        static object ResolveElementForTag(object reqTag)
+        {
+            if (reqTag == null || s_fElemId == null) return null;
+            if (s_mElemFindByTag != null)
+            {
+                try
+                {
+                    object direct = s_mElemFindByTag.Invoke(null, new object[] { reqTag });
+                    if (direct != null) return direct;
+                }
+                catch { }
+            }
+            string tn = ReadTagNameRaw(reqTag);
+            string fallbackElemId = null;
+            if (string.Equals(tn, "Filter", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "Sand";
+            else if (string.Equals(tn, "RefinedMetal", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "Copper";
+            else if (string.Equals(tn, "Metal", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "CopperOre";
+            else if (string.Equals(tn, "BuildableRaw", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "SandStone";
+            else if (string.Equals(tn, "CombustibleSolid", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "Carbon";
+            else if (string.Equals(tn, "CultivableSoil", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "Dirt";
+            else if (string.Equals(tn, "IceOre", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "Ice";
+            else if (string.Equals(tn, "BleachStone", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "BleachStone";
+            else if (string.Equals(tn, "Algae", StringComparison.OrdinalIgnoreCase)) fallbackElemId = "Algae";
+
+            IList elems = s_fElements != null ? (s_fElements.GetValue(null) as IList) : null;
+            if (elems == null) return null;
+            if (!string.IsNullOrEmpty(fallbackElemId))
+            {
+                for (int i = 0; i < elems.Count; i++)
+                {
+                    object e = elems[i];
+                    if (e == null) continue;
+                    try
+                    {
+                        object eid = s_fElemId.GetValue(e);
+                        if (eid != null && string.Equals(eid.ToString(), fallbackElemId, StringComparison.OrdinalIgnoreCase))
+                            return e;
+                    }
+                    catch { }
+                }
+            }
+            if (s_mElemHasTag != null)
+            {
+                for (int i = 0; i < elems.Count; i++)
+                {
+                    object e = elems[i];
+                    if (e == null) continue;
+                    try
+                    {
+                        if ((bool)s_mElemHasTag.Invoke(e, new object[] { reqTag })) return e;
+                    }
+                    catch { }
+                }
+            }
+            return null;
+        }
+
+        static bool IsPickupForbidden(object kpid, Array forbiddenTags)
+        {
+            if (kpid == null || forbiddenTags == null || forbiddenTags.Length == 0 || s_mKPrefabHasTag == null) return false;
+            for (int i = 0; i < forbiddenTags.Length; i++)
+            {
+                object ft = forbiddenTags.GetValue(i);
+                if (ft == null) continue;
+                try
+                {
+                    if ((bool)s_mKPrefabHasTag.Invoke(kpid, new object[] { ft })) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        static bool IsSafeSourcePickup(object p, int targetWorldId, byte[] worldIdx, int gridW, int gridC)
+        {
+            if (!IsUnityAlive(p)) return false;
+            try
+            {
+                if (s_pPickupWasAbsorbed != null && (bool)s_pPickupWasAbsorbed.GetValue(p, null)) return false;
+                if (s_fPickupCleaningUp != null && (bool)s_fPickupCleaningUp.GetValue(p)) return false;
+                if (s_pPickupIsEntombed != null && (bool)s_pPickupIsEntombed.GetValue(p, null)) return false;
+                object srcSt = s_pPickupStorage != null ? s_pPickupStorage.GetValue(p, null) : null;
+                if (IsUnityAlive(srcSt))
+                {
+                    string srcPid = ReadPrefabName(srcSt);
+                    if (string.IsNullOrEmpty(srcPid) || !s_effSafeSourceContainers.Contains(srcPid))
+                        return false;
+                    if (s_fStorageAllowRemoval != null && !(bool)s_fStorageAllowRemoval.GetValue(srcSt))
+                        return false;
+                }
+                if (targetWorldId >= 0 && worldIdx != null && gridW > 0 && gridC > 0)
+                {
+                    int srcCell = ReadObjCell(p, gridW, gridC);
+                    if (srcCell < 0 || srcCell >= worldIdx.Length || worldIdx[srcCell] != targetWorldId)
+                        return false;
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static float MagicRefillMachine(
+            object md,
+            object mdStorage,
+            object reqTag,
+            float targetCap,
+            bool allowSpawn,
+            List<object> cachedPickups,
+            byte[] worldIdx,
+            int gridW,
+            int gridC,
+            out string methodLabel)
+        {
+            methodLabel = "";
+            if (!IsUnityAlive(md) || !IsUnityAlive(mdStorage) || reqTag == null || s_mMdMassStored == null) return 0f;
+            float before = 0f;
+            try { before = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture); } catch { return 0f; }
+            float need = targetCap - before;
+            if (s_mStorageRemaining != null)
+            {
+                try
+                {
+                    float rem = Convert.ToSingle(s_mStorageRemaining.Invoke(mdStorage, null), CultureInfo.InvariantCulture);
+                    if (rem < need) need = rem;
+                }
+                catch { }
+            }
+            if (need <= 0.25f) return 0f;
+
+            bool usedTeleport = false;
+            bool usedSpawn = false;
+            Array forbiddenTags = s_fMdForbiddenTags != null ? (s_fMdForbiddenTags.GetValue(md) as Array) : null;
+            int destCell = ReadObjCell(mdStorage, gridW, gridC);
+            int destWorld = (worldIdx != null && destCell >= 0 && destCell < worldIdx.Length) ? (int)worldIdx[destCell] : -1;
+            int destStId = s_mUnityGetInstId != null ? (int)s_mUnityGetInstId.Invoke(mdStorage, null) : 0;
+
+            // Phase 1: Teleport unreserved matching real material from ground / safe containers on same planet
+            if (need > 0.25f && cachedPickups != null && s_mPickupTake != null && s_mStorageStore5 != null && s_mKPrefabHasTag != null)
+            {
+                for (int i = 0; i < cachedPickups.Count && need > 0.25f; i++)
+                {
+                    object p = cachedPickups[i];
+                    if (!IsSafeSourcePickup(p, destWorld, worldIdx, gridW, gridC)) continue;
+                    try
+                    {
+                        object srcSt = s_pPickupStorage != null ? s_pPickupStorage.GetValue(p, null) : null;
+                        if (IsUnityAlive(srcSt) && destStId != 0 && s_mUnityGetInstId != null && (int)s_mUnityGetInstId.Invoke(srcSt, null) == destStId)
+                            continue;
+                        object kpid = s_fPickupKPrefabId != null ? s_fPickupKPrefabId.GetValue(p) : null;
+                        if (!IsUnityAlive(kpid) && s_tKPrefabId != null && s_mGetComponent != null)
+                            kpid = s_mGetComponent.Invoke(p, new object[] { s_tKPrefabId });
+                        if (!IsUnityAlive(kpid)) continue;
+                        if (!(bool)s_mKPrefabHasTag.Invoke(kpid, new object[] { reqTag })) continue;
+                        if (IsPickupForbidden(kpid, forbiddenTags)) continue;
+
+                        float unres = s_mPickupUnreservedAmt != null
+                            ? Convert.ToSingle(s_mPickupUnreservedAmt.Invoke(p, null), CultureInfo.InvariantCulture)
+                            : 0f;
+                        if (unres <= 0.05f) continue;
+
+                        float takeAmt = Math.Min(need, unres);
+                        object taken = s_mPickupTake.Invoke(p, new object[] { takeAmt });
+                        if (!IsUnityAlive(taken)) continue;
+                        object takenGo = s_pCompGameObject != null ? s_pCompGameObject.GetValue(taken, null) : null;
+                        if (!IsUnityAlive(takenGo)) continue;
+                        s_mStorageStore5.Invoke(mdStorage, new object[] { takenGo, true, false, true, false });
+                        usedTeleport = true;
+                        need -= takeAmt;
+                    }
+                    catch { }
+                }
+            }
+
+            float afterPhase1 = before;
+            try { afterPhase1 = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture); } catch { }
+            float remNeed = targetCap - afterPhase1;
+            if (s_mStorageRemaining != null)
+            {
+                try
+                {
+                    float rem = Convert.ToSingle(s_mStorageRemaining.Invoke(mdStorage, null), CultureInfo.InvariantCulture);
+                    if (rem < remNeed) remNeed = rem;
+                }
+                catch { }
+            }
+
+            // Phase 2: Spawn element directly when allowed (magicMode == 2 or explicit refill button)
+            if (allowSpawn && remNeed > 0.25f)
+            {
+                object elem = ResolveElementForTag(reqTag);
+                if (elem != null && s_fElemId != null && s_fElemState != null)
+                {
+                    try
+                    {
+                        object elemIdVal = s_fElemId.GetValue(elem);
+                        int phase = Convert.ToInt32(s_fElemState.GetValue(elem), CultureInfo.InvariantCulture) & 3;
+                        float loT = s_fElemLowTemp != null ? Convert.ToSingle(s_fElemLowTemp.GetValue(elem), CultureInfo.InvariantCulture) : 200f;
+                        float hiT = s_fElemHighTemp != null ? Convert.ToSingle(s_fElemHighTemp.GetValue(elem), CultureInfo.InvariantCulture) : 400f;
+                        float safeTemp = 295.15f;
+                        if (hiT > loT + 35f) safeTemp = Math.Max(loT + 15f, Math.Min(hiT - 15f, 295.15f));
+                        else if (hiT > loT) safeTemp = (loT + hiT) * 0.5f;
+
+                        MethodInfo addM = null;
+                        if (phase == 3) addM = s_mStorageAddOre;
+                        else if (phase == 2) addM = s_mStorageAddLiquid;
+                        else if (phase == 1) addM = s_mStorageAddGasChunk;
+                        if (addM != null && elemIdVal != null)
+                        {
+                            addM.Invoke(mdStorage, new object[] { elemIdVal, remNeed, safeTemp, (byte)255, 0, false, false });
+                            usedSpawn = true;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            float after = before;
+            try { after = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture); } catch { }
+            float added = after - before;
+            if (added > 0.05f || usedTeleport || usedSpawn)
+            {
+                try
+                {
+                    if (s_mMdUpdateDeliveryState != null) s_mMdUpdateDeliveryState.Invoke(md, null);
+                    if (after >= targetCap - 0.5f && s_mMdAbortDelivery != null && s_fMdFetchList != null)
+                    {
+                        if (s_fMdFetchList.GetValue(md) != null)
+                            s_mMdAbortDelivery.Invoke(md, new object[] { "TrainerMagicRefill" });
+                    }
+                }
+                catch { }
+                if (usedTeleport && usedSpawn) methodLabel = "瞬补+直充";
+                else if (usedSpawn) methodLabel = "免料直充";
+                else methodLabel = "实料瞬补";
+            }
+            return added > 0f ? added : 0f;
+        }
+
+        static bool IsDeliveryPaused(object md)
+        {
+            if (md == null) return false;
+            try
+            {
+                if (s_fMdUserPaused != null && (bool)s_fMdUserPaused.GetValue(md)) return true;
+                if (s_fMdPaused != null && (bool)s_fMdPaused.GetValue(md)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        static string CmdEffSupplyRefillOne(string arg)
+        {
+            string[] ps = (arg ?? "").Trim().Split('|');
+            int mdId;
+            if (ps.Length < 1 || !int.TryParse(ps[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out mdId) || mdId == 0)
+                return "ERR args";
+            bool allowSpawn = (ps.Length >= 2 && ps[1].Trim() == "1") || (s_effMagicMode == 2);
+
+            if (s_fCompBuildingCompletes == null || s_mGoGetComponents == null || s_tManualDelivery == null || s_mUnityGetInstId == null)
+                return "ERR no-api";
+            IList blds = GetComponentItems(s_fCompBuildingCompletes);
+            if (blds == null) return "ERR no-buildings";
+
+            object targetMd = null;
+            for (int i = 0; i < blds.Count && targetMd == null; i++)
+            {
+                object b = blds[i];
+                if (!IsUnityAlive(b)) continue;
+                try
+                {
+                    object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                    if (!IsUnityAlive(go)) continue;
+                    Array mds = s_mGoGetComponents.Invoke(go, new object[] { s_tManualDelivery }) as Array;
+                    if (mds == null) continue;
+                    for (int m = 0; m < mds.Length; m++)
+                    {
+                        object md = mds.GetValue(m);
+                        if (!IsUnityAlive(md)) continue;
+                        if ((int)s_mUnityGetInstId.Invoke(md, null) == mdId)
+                        {
+                            targetMd = md;
+                            break;
+                        }
+                    }
+                }
+                catch { }
+            }
+            if (!IsUnityAlive(targetMd)) return "ERR not-found";
+
+            object mdStorage = s_fMdStorage != null ? s_fMdStorage.GetValue(targetMd) : null;
+            object reqTag = s_fMdReqTag != null ? s_fMdReqTag.GetValue(targetMd) : null;
+            float cap = s_fMdCapacity != null ? Convert.ToSingle(s_fMdCapacity.GetValue(targetMd), CultureInfo.InvariantCulture) : 0f;
+            if (!IsUnityAlive(mdStorage) || reqTag == null || cap <= 0f) return "ERR invalid-target";
+
+            List<object> pickups = null;
+            IList rawP = GetComponentItems(s_fCompPickupables);
+            if (rawP != null)
+            {
+                pickups = new List<object>(rawP.Count);
+                for (int i = 0; i < rawP.Count; i++)
+                    if (rawP[i] != null) pickups.Add(rawP[i]);
+            }
+            byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+
+            string how;
+            float added = MagicRefillMachine(targetMd, mdStorage, reqTag, cap, allowSpawn, pickups, worldIdx, gridW, gridC, out how);
+            if (added > 0.05f)
+            {
+                s_effStatMagicRefills++;
+                string pid = ReadPrefabName(targetMd);
+                string bName = ReadBuildingDisplayName(targetMd, pid);
+                string matName = GetTagDisplayName(reqTag);
+                int cell = ReadObjCell(mdStorage, gridW, gridC);
+                int cx = (gridW > 0 && cell >= 0) ? (cell % gridW) : -1;
+                int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
+                AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
+                    "{0}|{1}|{2}|{3},{4}|补入 {5} +{6:0.#} kg",
+                    System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                    how, bName, cx, cy, matName, added));
+                return string.Format(CultureInfo.InvariantCulture, "OK added:{0:0.#}|how:{1}", added, how);
+            }
+            return allowSpawn ? "ERR already-full-or-unsupported" : "ERR no-stock";
+        }
+
+        static void RefreshRadarSnapshotOnly()
+        {
+            s_effRadar.Clear();
+            if (s_fCompBuildingCompletes == null || s_mGoGetComponents == null || s_tManualDelivery == null
+                || s_fMdCapacity == null || s_mUnityGetInstId == null)
+                return;
+            IList blds = GetComponentItems(s_fCompBuildingCompletes);
+            if (blds == null) return;
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+            HashSet<int> boostedStorageIds = new HashSet<int>();
+            foreach (SavedPriorityModState pst in s_effPriorityStates.Values)
+            {
+                if (pst != null && pst.CurrentlyBoosted && pst.Chore != null && s_mFetchGetDest != null)
+                {
+                    try
+                    {
+                        object d = s_mFetchGetDest.Invoke(pst.Chore, null);
+                        if (IsUnityAlive(d)) boostedStorageIds.Add((int)s_mUnityGetInstId.Invoke(d, null));
+                    }
+                    catch { }
+                }
+            }
+            for (int i = 0; i < blds.Count; i++)
+            {
+                object b = blds[i];
+                if (!IsUnityAlive(b)) continue;
+                string pid = ReadPrefabName(b);
+                try
+                {
+                    object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                    if (!IsUnityAlive(go)) continue;
+                    Array mds = s_mGoGetComponents.Invoke(go, new object[] { s_tManualDelivery }) as Array;
+                    if (mds == null) continue;
+                    for (int m = 0; m < mds.Length; m++)
+                    {
+                        object md = mds.GetValue(m);
+                        if (!IsUnityAlive(md)) continue;
+                        float cap = Convert.ToSingle(s_fMdCapacity.GetValue(md), CultureInfo.InvariantCulture);
+                        if (cap <= 0f) continue;
+                        bool paused = IsDeliveryPaused(md);
+                        object mdStorage = s_fMdStorage != null ? s_fMdStorage.GetValue(md) : null;
+                        int stId = IsUnityAlive(mdStorage) ? (int)s_mUnityGetInstId.Invoke(mdStorage, null) : 0;
+                        float stored = 0f;
+                        if (s_mMdMassStored != null)
+                        {
+                            try { stored = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture); } catch { }
+                        }
+                        if (stored < 0f) stored = 0f;
+                        int pct = (int)Math.Round(Math.Max(0f, Math.Min(100f, (stored / cap) * 100f)));
+                        object reqTag = s_fMdReqTag != null ? s_fMdReqTag.GetValue(md) : null;
+                        int cell = ReadObjCell(IsUnityAlive(mdStorage) ? mdStorage : b, gridW, gridC);
+                        int cx = (gridW > 0 && cell >= 0) ? (cell % gridW) : -1;
+                        int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
+                        string status;
+                        if (paused) status = "已暂停";
+                        else if (s_effExcluded.Contains(pid)) status = "已排除";
+                        else if (stId != 0 && boostedStorageIds.Contains(stId)) status = "已提权" + s_effUrgentPri + "级";
+                        else if (pct <= 15) status = "急缺料";
+                        else if (pct <= 35) status = "偏低";
+                        else status = "正常";
+                        s_effRadar.Add(new RadarSnapshotRow
+                        {
+                            PrefabId = SanitizeProtoToken(pid),
+                            DisplayName = ReadBuildingDisplayName(b, pid),
+                            MaterialName = GetTagDisplayName(reqTag),
+                            StoredKg = stored,
+                            CapacityKg = cap,
+                            Pct = pct,
+                            CellX = cx,
+                            CellY = cy,
+                            StatusText = status,
+                            MdInstId = (int)s_mUnityGetInstId.Invoke(md, null),
+                            Paused = paused
+                        });
+                    }
+                }
+                catch { }
+            }
+            s_effRadar.Sort((a, b) =>
+            {
+                if (a.Paused != b.Paused) return a.Paused ? 1 : -1;
+                int c = a.Pct.CompareTo(b.Pct);
+                if (c != 0) return c;
+                return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+            });
         }
 
         static void TickEfficientSupply()
         {
             if (!s_effSupplyEnabled) return;
 
-            // A) Tune ManualDeliveryKG refillMass safely without tripping Invalid Mass deadlock
+            IList blds = s_fCompBuildingCompletes != null ? GetComponentItems(s_fCompBuildingCompletes) : null;
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+            byte[] worldIdx = s_fGridWorldIdx != null ? (s_fGridWorldIdx.GetValue(null) as byte[]) : null;
+            int nowTick = Environment.TickCount;
+
+            // A) Tune ManualDeliveryKG capacities, refillMass, MinimumMass & FillToCapacity (grouped by Storage)
             int tunedCount = 0;
             Dictionary<int, float> ratioByStorageId = new Dictionary<int, float>();
-            if (s_fCompBuildingCompletes != null && s_mGoGetComponents != null && s_tManualDelivery != null
+            Dictionary<int, string> prefabByStorageId = new Dictionary<int, string>();
+            Dictionary<int, float> storageExtraDelta = new Dictionary<int, float>();
+            List<object[]> magicCandidates = null;
+            HashSet<int> aliveIds = new HashSet<int>();
+            HashSet<int> aliveStorageIds = new HashSet<int>();
+
+            if (blds != null && s_mGoGetComponents != null && s_tManualDelivery != null
                 && s_fMdCapacity != null && s_fMdRefillMass != null && s_mUnityGetInstId != null)
             {
-                IList blds = GetComponentItems(s_fCompBuildingCompletes);
-                HashSet<int> aliveIds = new HashSet<int>();
-                if (blds != null)
+                for (int i = 0; i < blds.Count; i++)
                 {
-                    for (int i = 0; i < blds.Count; i++)
+                    object b = blds[i];
+                    if (!IsUnityAlive(b)) continue;
+                    string pid = ReadPrefabName(b);
+                    try
                     {
-                        object b = blds[i];
-                        if (!IsUnityAlive(b)) continue;
-                        string pid = ReadPrefabName(b);
-                        try
+                        object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
+                        if (!IsUnityAlive(go)) continue;
+                        Array mds = s_mGoGetComponents.Invoke(go, new object[] { s_tManualDelivery }) as Array;
+                        if (mds == null) continue;
+                        for (int m = 0; m < mds.Length; m++)
                         {
-                            object go = s_pCompGameObject != null ? s_pCompGameObject.GetValue(b, null) : null;
-                            if (!IsUnityAlive(go)) continue;
-                            Array mds = s_mGoGetComponents.Invoke(go, new object[] { s_tManualDelivery }) as Array;
-                            if (mds == null) continue;
-                            for (int m = 0; m < mds.Length; m++)
+                            object md = mds.GetValue(m);
+                            if (!IsUnityAlive(md)) continue;
+                            int cid = (int)s_mUnityGetInstId.Invoke(md, null);
+                            aliveIds.Add(cid);
+
+                            object mdStorage = s_fMdStorage != null ? s_fMdStorage.GetValue(md) : null;
+                            int stId = IsUnityAlive(mdStorage) ? (int)s_mUnityGetInstId.Invoke(mdStorage, null) : 0;
+                            if (stId != 0)
                             {
-                                object md = mds.GetValue(m);
-                                if (!IsUnityAlive(md)) continue;
-                                int cid = (int)s_mUnityGetInstId.Invoke(md, null);
-                                aliveIds.Add(cid);
+                                aliveStorageIds.Add(stId);
+                                if (!prefabByStorageId.ContainsKey(stId)) prefabByStorageId[stId] = pid;
+                            }
 
-                                float cap = Convert.ToSingle(s_fMdCapacity.GetValue(md), CultureInfo.InvariantCulture);
-                                if (cap <= 0f) continue;
+                            SavedDeliveryState st;
+                            if (!s_origDeliveryParams.TryGetValue(cid, out st))
+                            {
+                                bool roundInt = s_fMdRoundInt != null && (bool)s_fMdRoundInt.GetValue(md);
+                                float origCap = Convert.ToSingle(s_fMdCapacity.GetValue(md), CultureInfo.InvariantCulture);
+                                st = new SavedDeliveryState
+                                {
+                                    Component = md,
+                                    PrefabId = pid,
+                                    StorageId = stId,
+                                    OrigCapacity = origCap,
+                                    OrigRefill = Convert.ToSingle(s_fMdRefillMass.GetValue(md), CultureInfo.InvariantCulture),
+                                    OrigMinMass = s_fMdMinMass != null ? Convert.ToSingle(s_fMdMinMass.GetValue(md), CultureInfo.InvariantCulture) : 0f,
+                                    OrigFillToCap = s_fMdFillToCap != null && (bool)s_fMdFillToCap.GetValue(md),
+                                    UnitMode = (roundInt || origCap <= 5f)
+                                };
+                                s_origDeliveryParams[cid] = st;
+                            }
 
-                                object mdStorage = s_fMdStorage != null ? s_fMdStorage.GetValue(md) : null;
+                            if (st.OrigCapacity <= 0f) continue;
+
+                            if (s_effExcluded.Contains(pid))
+                            {
+                                RestoreSingleDeliveryParam(st);
+                                float curCapEx = st.OrigCapacity;
+                                float storedEx = 0f;
                                 if (IsUnityAlive(mdStorage) && s_mMdMassStored != null)
                                 {
-                                    int stId = (int)s_mUnityGetInstId.Invoke(mdStorage, null);
-                                    float stored = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture);
-                                    float ratio = Math.Max(0f, Math.Min(1f, stored / cap));
-                                    float prev;
-                                    if (!ratioByStorageId.TryGetValue(stId, out prev) || ratio < prev)
-                                        ratioByStorageId[stId] = ratio;
+                                    try { storedEx = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture); } catch { }
+                                    float rEx = Math.Max(0f, Math.Min(1f, storedEx / curCapEx));
+                                    float prevEx;
+                                    if (!ratioByStorageId.TryGetValue(stId, out prevEx) || rEx < prevEx)
+                                        ratioByStorageId[stId] = rEx;
                                 }
+                                continue;
+                            }
 
-                                if (s_effExcluded.Contains(pid))
+                            float newCap = st.UnitMode ? st.OrigCapacity : (st.OrigCapacity * s_effCapMult);
+                            if (!st.UnitMode)
+                            {
+                                s_fMdCapacity.SetValue(md, newCap);
+                                if (stId != 0 && s_fStorageCapKg != null && IsUnityAlive(mdStorage))
                                 {
-                                    SavedDeliveryState exSt;
-                                    if (s_origDeliveryParams.TryGetValue(cid, out exSt))
+                                    SavedStorageCapState sst;
+                                    if (!s_origStorageCaps.TryGetValue(stId, out sst))
                                     {
-                                        RestoreSingleDeliveryParam(exSt);
-                                        s_origDeliveryParams.Remove(cid);
+                                        sst = new SavedStorageCapState
+                                        {
+                                            Component = mdStorage,
+                                            OrigCapKg = Convert.ToSingle(s_fStorageCapKg.GetValue(mdStorage), CultureInfo.InvariantCulture)
+                                        };
+                                        s_origStorageCaps[stId] = sst;
                                     }
-                                    continue;
+                                    float delta = Math.Max(0f, newCap - st.OrigCapacity);
+                                    float accDelta;
+                                    storageExtraDelta.TryGetValue(stId, out accDelta);
+                                    storageExtraDelta[stId] = accDelta + delta;
                                 }
 
-                                SavedDeliveryState st;
-                                if (!s_origDeliveryParams.TryGetValue(cid, out st))
-                                {
-                                    st = new SavedDeliveryState
-                                    {
-                                        Component = md,
-                                        PrefabId = pid,
-                                        OrigRefill = Convert.ToSingle(s_fMdRefillMass.GetValue(md), CultureInfo.InvariantCulture),
-                                        OrigMinMass = s_fMdMinMass != null ? Convert.ToSingle(s_fMdMinMass.GetValue(md), CultureInfo.InvariantCulture) : 0f
-                                    };
-                                    s_origDeliveryParams[cid] = st;
-                                }
-
-                                float targetRefill = Math.Max(0.1f, cap * (s_effRefillPct / 100f));
-                                float newRefill = Math.Min(st.OrigRefill, targetRefill);
+                                float targetRefill = Math.Max(0.1f, newCap * (s_effRefillPct / 100f));
+                                float capScaledOrigRefill = st.OrigRefill * s_effCapMult;
+                                float newRefill = Math.Min(capScaledOrigRefill, targetRefill);
+                                newRefill = Math.Max(0.1f, Math.Min(Math.Max(0.1f, newCap - 0.5f), newRefill));
                                 s_fMdRefillMass.SetValue(md, newRefill);
 
                                 if (s_fMdMinMass != null)
                                 {
-                                    float safeCeiling = Math.Max(0f, cap - newRefill - 0.5f);
+                                    float safeCeiling = Math.Max(0f, newCap - newRefill - 0.5f);
                                     float newMin = Math.Min(st.OrigMinMass, safeCeiling);
                                     s_fMdMinMass.SetValue(md, newMin);
                                 }
+                                if (s_fMdFillToCap != null)
+                                    s_fMdFillToCap.SetValue(md, s_effFillFull ? true : st.OrigFillToCap);
                                 tunedCount++;
                             }
+
+                            float stored = 0f;
+                            if (IsUnityAlive(mdStorage) && s_mMdMassStored != null)
+                            {
+                                try { stored = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture); } catch { }
+                                float ratio = Math.Max(0f, Math.Min(1f, stored / newCap));
+                                float prev;
+                                if (!ratioByStorageId.TryGetValue(stId, out prev) || ratio < prev)
+                                    ratioByStorageId[stId] = ratio;
+
+                                if (s_effMagicMode > 0 && !st.UnitMode && !IsDeliveryPaused(md))
+                                {
+                                    float trigRatio = Math.Max(0.15f, Math.Min(0.85f, s_effRefillPct / 100f));
+                                    if (ratio <= trigRatio)
+                                    {
+                                        int lastMagicTick;
+                                        if (!s_effMagicCooldownTick.TryGetValue(cid, out lastMagicTick)
+                                            || unchecked((uint)(nowTick - lastMagicTick)) >= 1500u)
+                                        {
+                                            if (magicCandidates == null) magicCandidates = new List<object[]>(8);
+                                            if (magicCandidates.Count < 8)
+                                                magicCandidates.Add(new object[] { md, mdStorage, st.PrefabId, cid, newCap, ratio });
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        catch { }
                     }
+                    catch { }
                 }
-                List<int> deadCid = new List<int>();
-                foreach (int cid in s_origDeliveryParams.Keys)
-                    if (!aliveIds.Contains(cid)) deadCid.Add(cid);
-                for (int i = 0; i < deadCid.Count; i++) s_origDeliveryParams.Remove(deadCid[i]);
             }
+
+            // Apply consolidated Storage.capacityKg adjustments once per storage
+            foreach (KeyValuePair<int, SavedStorageCapState> kv in s_origStorageCaps)
+            {
+                if (!aliveStorageIds.Contains(kv.Key)) continue;
+                float extra;
+                storageExtraDelta.TryGetValue(kv.Key, out extra);
+                if (IsUnityAlive(kv.Value.Component) && s_fStorageCapKg != null)
+                {
+                    try { s_fStorageCapKg.SetValue(kv.Value.Component, kv.Value.OrigCapKg + extra); } catch { }
+                }
+            }
+
+            List<int> deadCid = new List<int>();
+            foreach (int cid in s_origDeliveryParams.Keys)
+                if (!aliveIds.Contains(cid)) deadCid.Add(cid);
+            for (int i = 0; i < deadCid.Count; i++) s_origDeliveryParams.Remove(deadCid[i]);
+            List<int> deadSt = new List<int>();
+            foreach (int sid in s_origStorageCaps.Keys)
+                if (!aliveStorageIds.Contains(sid)) deadSt.Add(sid);
+            for (int i = 0; i < deadSt.Count; i++) s_origStorageCaps.Remove(deadSt[i]);
             s_effStatTunedMachines = tunedCount;
 
-            // B) Hysteresis low-stock priority boost & idle duplicate chore merging
+            // B) Carry weight bonus for live Duplicants (CarryAmount)
+            ApplyCarryBonusToDupes(s_effCarryBonusKg);
+
+            // C) Auto-Sweeper (SolidTransferArm) range / carry weight / turn rate boosts
+            ApplyArmBoosts(blds);
+
+            // D) Optional Magic Refill (teleport real stock, or spawn element when magicMode == 2)
+            if (magicCandidates != null && magicCandidates.Count > 0)
+            {
+                List<object> pickupSnap = null;
+                IList rawP = GetComponentItems(s_fCompPickupables);
+                if (rawP != null)
+                {
+                    pickupSnap = new List<object>(rawP.Count);
+                    for (int i = 0; i < rawP.Count; i++)
+                        if (rawP[i] != null) pickupSnap.Add(rawP[i]);
+                }
+                for (int i = 0; i < magicCandidates.Count; i++)
+                {
+                    object[] item = magicCandidates[i];
+                    object md = item[0];
+                    object mdStorage = item[1];
+                    string pid = item[2] as string ?? "";
+                    int cid = (int)item[3];
+                    float newCap = (float)item[4];
+                    object reqTag = s_fMdReqTag != null ? s_fMdReqTag.GetValue(md) : null;
+                    if (reqTag == null) continue;
+                    string how;
+                    float added = MagicRefillMachine(md, mdStorage, reqTag, newCap, s_effMagicMode == 2, pickupSnap, worldIdx, gridW, gridC, out how);
+                    s_effMagicCooldownTick[cid] = nowTick;
+                    if (added > 0.05f)
+                    {
+                        s_effStatMagicRefills++;
+                        int cell = ReadObjCell(mdStorage, gridW, gridC);
+                        int cx = (gridW > 0 && cell >= 0) ? (cell % gridW) : -1;
+                        int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
+                        AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
+                            "{0}|{1}|{2}|{3},{4}|自动补入 {5} +{6:0.#} kg",
+                            System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                            how, ReadBuildingDisplayName(mdStorage, pid), cx, cy, GetTagDisplayName(reqTag), added));
+                        int stIdUp = s_mUnityGetInstId != null ? (int)s_mUnityGetInstId.Invoke(mdStorage, null) : 0;
+                        if (stIdUp != 0 && s_mMdMassStored != null)
+                        {
+                            try
+                            {
+                                float curAfter = Convert.ToSingle(s_mMdMassStored.Invoke(md, null), CultureInfo.InvariantCulture);
+                                ratioByStorageId[stIdUp] = Math.Max(0f, Math.Min(1f, curAfter / newCap));
+                            }
+                            catch { }
+                        }
+                    }
+                }
+            }
+
+            // E) Real urgent masterPriority boost (7..9) with fixed 12% exit buffer + idle duplicate chore merging
             List<object> chores = SnapshotActiveFetchChores();
             HashSet<int> aliveChoreIds = new HashSet<int>();
             Dictionary<string, List<object>> idleGroups = new Dictionary<string, List<object>>(StringComparer.Ordinal);
-            float enterRatio = s_effLowPct / 100f;
-            float exitRatio = (s_effLowPct + s_effHystPct) / 100f;
-            int gridW = 0, gridC = 0;
-            ReadGridDims(out gridW, out gridC);
+            float enterRatio = Math.Max(5, Math.Min(50, s_effUrgentPct)) / 100f;
+            float exitRatio = Math.Min(0.95f, (Math.Max(5, Math.Min(50, s_effUrgentPct)) + 12) / 100f);
 
             for (int i = 0; i < chores.Count; i++)
             {
@@ -10272,7 +11296,13 @@ namespace ONIPreviewHelper
                 try { if (s_mFetchGetDest != null) dest = s_mFetchGetDest.Invoke(chore, null); } catch { }
                 if (!IsUnityAlive(dest)) continue;
                 string pid = ReadPrefabName(dest);
-                if (string.IsNullOrEmpty(pid) || s_effExcluded.Contains(pid)) continue;
+                if (string.IsNullOrEmpty(pid) || s_effExcluded.Contains(pid))
+                {
+                    SavedPriorityModState exPst;
+                    if (choreId != 0 && s_effPriorityStates.TryGetValue(choreId, out exPst))
+                        RestoreSingleChorePriority(exPst);
+                    continue;
+                }
 
                 string choreTypeId = "";
                 try
@@ -10281,7 +11311,20 @@ namespace ONIPreviewHelper
                     if (ct != null && s_fResId != null) choreTypeId = s_fResId.GetValue(ct) as string ?? "";
                 }
                 catch { }
-                if (string.Equals(choreTypeId, "StorageFetch", StringComparison.OrdinalIgnoreCase)) continue;
+                if (s_effIgnoredUrgentChoreTypes.Contains(choreTypeId))
+                {
+                    SavedPriorityModState igPst;
+                    if (choreId != 0 && s_effPriorityStates.TryGetValue(choreId, out igPst))
+                        RestoreSingleChorePriority(igPst);
+                    continue;
+                }
+                if (s_tConstructable != null && IsUnityAlive(GetUnityComponent(dest, s_tConstructable)))
+                {
+                    SavedPriorityModState ctPst;
+                    if (choreId != 0 && s_effPriorityStates.TryGetValue(choreId, out ctPst))
+                        RestoreSingleChorePriority(ctPst);
+                    continue;
+                }
 
                 int stId = 0;
                 try { if (s_mUnityGetInstId != null) stId = (int)s_mUnityGetInstId.Invoke(dest, null); } catch { }
@@ -10303,34 +11346,78 @@ namespace ONIPreviewHelper
                     catch { }
                 }
 
-                if (hasRatio && choreId != 0 && s_mChoreGetPriMod != null && s_mChoreSetPriMod != null)
+                if (hasRatio && choreId != 0)
                 {
+                    bool allowedCritical = !s_effUrgentCriticalOnly
+                        || s_effCriticalChoreTypes.Contains(choreTypeId)
+                        || s_effCriticalPrefabs.Contains(pid);
+
                     SavedPriorityModState pst;
                     if (!s_effPriorityStates.TryGetValue(choreId, out pst))
                     {
+                        object origMp = null;
+                        int origMod = 0;
+                        try
+                        {
+                            if (s_fChoreMasterPri != null) origMp = s_fChoreMasterPri.GetValue(chore);
+                            if (s_mChoreGetPriMod != null) origMod = (int)s_mChoreGetPriMod.Invoke(chore, null);
+                        }
+                        catch { }
                         pst = new SavedPriorityModState
                         {
                             Chore = chore,
-                            OrigPriorityMod = (int)s_mChoreGetPriMod.Invoke(chore, null),
+                            OrigPriorityMod = origMod,
+                            OrigMasterPriority = origMp,
+                            BoostedPriLevel = 0,
                             CurrentlyBoosted = false
                         };
                         s_effPriorityStates[choreId] = pst;
                     }
-                    bool nextBoost = pst.CurrentlyBoosted ? (ratio < exitRatio) : (ratio <= enterRatio);
-                    if (nextBoost != pst.CurrentlyBoosted)
+
+                    bool wantBoost = s_effUrgentBoost && allowedCritical
+                        && (pst.CurrentlyBoosted ? (ratio < exitRatio) : (ratio <= enterRatio));
+
+                    if (wantBoost)
                     {
-                        pst.CurrentlyBoosted = nextBoost;
-                        s_mChoreSetPriMod.Invoke(chore, new object[] { pst.OrigPriorityMod + (nextBoost ? s_effPriorityBoost : 0) });
-                        if (nextBoost)
+                        try
                         {
-                            int cell = ReadObjCell(dest, gridW, gridC);
-                            int cx = (gridW > 0 && cell >= 0) ? (cell % gridW) : -1;
-                            int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
-                            AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
-                                "{0}|低库存提权|{1}|{2},{3}|余量 {4:0}% <= {5}%（+{6} 权重）",
-                                System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-                                ReadBuildingDisplayName(dest, pid), cx, cy, ratio * 100f, s_effLowPct, s_effPriorityBoost));
+                            bool isBasicLower = false;
+                            if (pst.OrigMasterPriority != null && s_fPriClass != null && s_fPriValue != null && s_basicPriorityEnumVal != null && s_cPriSetting != null)
+                            {
+                                object origClass = s_fPriClass.GetValue(pst.OrigMasterPriority);
+                                int origVal = Convert.ToInt32(s_fPriValue.GetValue(pst.OrigMasterPriority), CultureInfo.InvariantCulture);
+                                if (origClass != null && origClass.Equals(s_basicPriorityEnumVal) && origVal < s_effUrgentPri)
+                                    isBasicLower = true;
+                            }
+                            if (!pst.CurrentlyBoosted || pst.BoostedPriLevel != s_effUrgentPri)
+                            {
+                                bool firstTrigger = !pst.CurrentlyBoosted;
+                                pst.CurrentlyBoosted = true;
+                                pst.BoostedPriLevel = s_effUrgentPri;
+                                if (isBasicLower && s_fChoreMasterPri != null && s_cPriSetting != null)
+                                {
+                                    object boostedMp = s_cPriSetting.Invoke(new object[] { s_basicPriorityEnumVal, s_effUrgentPri });
+                                    s_fChoreMasterPri.SetValue(chore, boostedMp);
+                                }
+                                if (s_mChoreSetPriMod != null)
+                                    s_mChoreSetPriMod.Invoke(chore, new object[] { pst.OrigPriorityMod + 30 });
+                                if (firstTrigger)
+                                {
+                                    int cell = ReadObjCell(dest, gridW, gridC);
+                                    int cx = (gridW > 0 && cell >= 0) ? (cell % gridW) : -1;
+                                    int cy = (gridW > 0 && cell >= 0) ? (cell / gridW) : -1;
+                                    AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
+                                        "{0}|急救插队|{1}|{2},{3}|余量 {4:0}% 升至 {5} 级优先",
+                                        System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                                        ReadBuildingDisplayName(dest, pid), cx, cy, ratio * 100f, s_effUrgentPri));
+                                }
+                            }
                         }
+                        catch { }
+                    }
+                    else if (pst.CurrentlyBoosted)
+                    {
+                        RestoreSingleChorePriority(pst);
                     }
                 }
 
@@ -10366,7 +11453,6 @@ namespace ONIPreviewHelper
 
             if (s_effMergeDup && s_mChoreCancel != null)
             {
-                int nowTick = Environment.TickCount;
                 foreach (KeyValuePair<string, List<object>> kv in idleGroups)
                 {
                     if (kv.Value.Count < 2) continue;
@@ -10409,13 +11495,16 @@ namespace ONIPreviewHelper
                     {
                         if (stId != 0) s_effMergeCooldownTick[stId] = nowTick;
                         AppendRingEvent(s_effEvents, string.Format(CultureInfo.InvariantCulture,
-                            "{0}|合并重复搬运|{1}|-|取消 {2} 条冗余待领单，保留最大量",
+                            "{0}|合并重复搬运|{1}|-|取消 {2} 条重复空单，保留最大量",
                             System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                             string.IsNullOrEmpty(bName) ? "设备" : bName,
                             canceledNow));
                     }
                 }
             }
+
+            // Refresh radar cache at end of tick
+            RefreshRadarSnapshotOnly();
         }
 
         static void RestoreEfficientSupply()
@@ -10424,31 +11513,57 @@ namespace ONIPreviewHelper
                 RestoreSingleDeliveryParam(st);
             s_origDeliveryParams.Clear();
 
+            foreach (SavedStorageCapState sst in s_origStorageCaps.Values)
+                RestoreSingleStorageCap(sst);
+            s_origStorageCaps.Clear();
+
+            foreach (SavedArmState ast in s_origArmParams.Values)
+                RestoreSingleArm(ast);
+            s_origArmParams.Clear();
+
             foreach (SavedPriorityModState pst in s_effPriorityStates.Values)
-            {
-                if (pst != null && pst.CurrentlyBoosted && pst.Chore != null && s_mChoreSetPriMod != null)
-                {
-                    try { s_mChoreSetPriMod.Invoke(pst.Chore, new object[] { pst.OrigPriorityMod }); } catch { }
-                }
-            }
+                RestoreSingleChorePriority(pst);
             s_effPriorityStates.Clear();
+
+            ApplyCarryBonusToDupes(0);
+
             s_effMergeCooldownTick.Clear();
+            s_effMagicCooldownTick.Clear();
             s_effStatTunedMachines = 0;
             s_effStatBoostedChores = 0;
+            s_effStatBoostedArms = 0;
+            s_effStatCarryDupes = 0;
         }
 
         static string CmdEffSupplyStatus()
         {
+            RefreshRadarSnapshotOnly();
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat(CultureInfo.InvariantCulture,
-                "OK eff:{0}|tuned:{1}|boosted:{2}|merged:{3}|logs:{4}",
-                s_effSupplyEnabled ? 1 : 0,
-                s_effStatTunedMachines,
-                s_effStatBoostedChores,
-                s_effStatMergedTotal,
-                s_effEvents.Count);
-            for (int i = 0; i < s_effEvents.Count; i++)
-                sb.Append('\n').Append(s_effEvents[i]);
+                "{0}|radar:{1}|logs:{2}",
+                FormatEffHeader(),
+                Math.Min(40, s_effRadar.Count),
+                Math.Min(40, s_effEvents.Count));
+            int rn = Math.Min(40, s_effRadar.Count);
+            for (int i = 0; i < rn; i++)
+            {
+                RadarSnapshotRow r = s_effRadar[i];
+                sb.Append('\n')
+                    .Append("R|")
+                    .Append(r.PrefabId).Append('|')
+                    .Append(r.DisplayName).Append('|')
+                    .Append(r.MaterialName).Append('|')
+                    .Append(r.StoredKg.ToString("0.#", CultureInfo.InvariantCulture)).Append('|')
+                    .Append(r.CapacityKg.ToString("0.#", CultureInfo.InvariantCulture)).Append('|')
+                    .Append(r.Pct.ToString(CultureInfo.InvariantCulture)).Append('|')
+                    .Append(r.CellX.ToString(CultureInfo.InvariantCulture)).Append('|')
+                    .Append(r.CellY.ToString(CultureInfo.InvariantCulture)).Append('|')
+                    .Append(SanitizeProtoToken(r.StatusText)).Append('|')
+                    .Append(r.MdInstId.ToString(CultureInfo.InvariantCulture));
+            }
+            int en = Math.Min(40, s_effEvents.Count);
+            for (int i = 0; i < en; i++)
+                sb.Append("\nE|").Append(s_effEvents[i]);
             return sb.ToString();
         }
 
@@ -10836,7 +11951,297 @@ namespace ONIPreviewHelper
             File.Move(tmpPath, finalPath);
         }
 
-        // 殖民地只读概览：周期 / 周期进度 / 存活复制人数 / 平均压力与士气
+        static bool EnsureSpeedControlReflection()
+        {
+            if (s_scsReflInit) return s_tScs != null;
+            if (s_asmCs == null)
+            {
+                try { InitInSaveReflection(); } catch { }
+            }
+            if (s_asmCs == null) return false;
+            s_scsReflInit = true;
+            try
+            {
+                s_tScs = s_asmCs.GetType("SpeedControlScreen", false);
+                if (s_tScs == null) return false;
+                s_mScsGetInst = s_tScs.GetMethod("get_Instance", ALL, null, Type.EmptyTypes, null);
+                s_mScsGetPaused = s_tScs.GetMethod("get_IsPaused", ALL, null, Type.EmptyTypes, null);
+                s_mScsGetSpeed = s_tScs.GetMethod("GetSpeed", ALL, null, Type.EmptyTypes, null);
+                s_mScsSetSpeed = s_tScs.GetMethod("SetSpeed", ALL, null, new Type[] { typeof(int) }, null);
+                s_mScsOnChanged = s_tScs.GetMethod("OnChanged", ALL, null, Type.EmptyTypes, null);
+                s_mScsTogglePause = s_tScs.GetMethod("TogglePause", ALL, null, new Type[] { typeof(bool) }, null);
+                s_mScsTogglePauseNoArg = s_tScs.GetMethod("TogglePause", ALL, null, Type.EmptyTypes, null);
+                s_mScsPlaySound = s_tScs.GetMethod("PlaySpeedChangeSound", ALL, null, new Type[] { typeof(float) }, null);
+                s_fScsNorm = s_tScs.GetField("normalSpeed", ALL);
+                s_fScsFast = s_tScs.GetField("fastSpeed", ALL);
+                s_fScsUltra = s_tScs.GetField("ultraSpeed", ALL);
+                s_fScsSlowBtn = s_tScs.GetField("slowButton", ALL);
+                s_fScsMedBtn = s_tScs.GetField("mediumButton", ALL);
+                s_fScsFastBtn = s_tScs.GetField("fastButton", ALL);
+                return true;
+            }
+            catch
+            {
+                s_tScs = null;
+                return false;
+            }
+        }
+
+        static object GetSpeedControlInstance()
+        {
+            if (!EnsureSpeedControlReflection() || s_mScsGetInst == null) return null;
+            try
+            {
+                object inst = s_mScsGetInst.Invoke(null, null);
+                return IsUnityAlive(inst) ? inst : null;
+            }
+            catch { return null; }
+        }
+
+        static void ResetSpeedPresetFields(object scsInst)
+        {
+            if (scsInst == null) return;
+            try { if (s_fScsNorm != null) s_fScsNorm.SetValue(scsInst, 1f); } catch { }
+            try { if (s_fScsFast != null) s_fScsFast.SetValue(scsInst, 2f); } catch { }
+            try { if (s_fScsUltra != null) s_fScsUltra.SetValue(scsInst, 3f); } catch { }
+        }
+
+        static void AttachScsToggleCallback(object btn, string staticMethodName)
+        {
+            if (!IsUnityAlive(btn)) return;
+            try
+            {
+                MethodInfo mAdd = btn.GetType().GetMethod("add_onClick", ALL);
+                if (mAdd == null) return;
+                ParameterInfo[] ps = mAdd.GetParameters();
+                if (ps.Length != 1) return;
+                MethodInfo target = typeof(Entry).GetMethod(staticMethodName, ALL);
+                if (target == null) return;
+                Delegate del = Delegate.CreateDelegate(ps[0].ParameterType, null, target, false);
+                if (del != null) mAdd.Invoke(btn, new object[] { del });
+            }
+            catch { }
+        }
+
+        static void OnScsBtn0() { OnTopLeftSpeedButtonClicked(0); }
+        static void OnScsBtn1() { OnTopLeftSpeedButtonClicked(1); }
+        static void OnScsBtn2() { OnTopLeftSpeedButtonClicked(2); }
+
+        static void OnTopLeftSpeedButtonClicked(int slot)
+        {
+            if (s_suppressScsBtnHook) return;
+            object inst = GetSpeedControlInstance();
+            if (inst == null) return;
+            ResetSpeedPresetFields(inst);
+            s_lastKnownSpeedSlot = slot;
+            try { if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null); } catch { }
+        }
+
+        static void EnsureSpeedControlHooked(object scsInst)
+        {
+            if (!IsUnityAlive(scsInst) || object.ReferenceEquals(scsInst, s_hookedScsInst)) return;
+            s_hookedScsInst = scsInst;
+            try
+            {
+                if (s_mScsGetSpeed != null)
+                    s_lastKnownSpeedSlot = Convert.ToInt32(s_mScsGetSpeed.Invoke(scsInst, null));
+            }
+            catch { s_lastKnownSpeedSlot = -1; }
+            try
+            {
+                if (s_fScsSlowBtn != null) AttachScsToggleCallback(s_fScsSlowBtn.GetValue(scsInst), "OnScsBtn0");
+                if (s_fScsMedBtn != null) AttachScsToggleCallback(s_fScsMedBtn.GetValue(scsInst), "OnScsBtn1");
+                if (s_fScsFastBtn != null) AttachScsToggleCallback(s_fScsFastBtn.GetValue(scsInst), "OnScsBtn2");
+            }
+            catch { }
+        }
+
+        static void SyncSpeedControlFrame()
+        {
+            object inst = GetSpeedControlInstance();
+            if (inst == null)
+            {
+                s_hookedScsInst = null;
+                s_lastKnownSpeedSlot = -1;
+                return;
+            }
+            EnsureSpeedControlHooked(inst);
+            if (s_mScsGetSpeed == null) return;
+            try
+            {
+                int curSlot = Convert.ToInt32(s_mScsGetSpeed.Invoke(inst, null));
+                if (s_lastKnownSpeedSlot >= 0 && curSlot != s_lastKnownSpeedSlot)
+                {
+                    ResetSpeedPresetFields(inst);
+                    s_lastKnownSpeedSlot = curSlot;
+                    if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
+                }
+                else if (s_lastKnownSpeedSlot < 0)
+                {
+                    s_lastKnownSpeedSlot = curSlot;
+                }
+            }
+            catch { }
+        }
+
+        static void ReadSpeedControlState(object scsInst, out bool paused, out int slot, out float activeSpd)
+        {
+            paused = false;
+            slot = 0;
+            activeSpd = 1f;
+            if (scsInst == null) return;
+            try
+            {
+                if (s_mScsGetPaused != null)
+                {
+                    object pv = s_mScsGetPaused.Invoke(scsInst, null);
+                    if (pv is bool) paused = (bool)pv;
+                }
+            }
+            catch { }
+            try
+            {
+                if (s_mScsGetSpeed != null)
+                    slot = Convert.ToInt32(s_mScsGetSpeed.Invoke(scsInst, null));
+            }
+            catch { slot = 0; }
+            try
+            {
+                if (slot == 0 && s_fScsNorm != null) activeSpd = Convert.ToSingle(s_fScsNorm.GetValue(scsInst));
+                else if (slot == 1 && s_fScsFast != null) activeSpd = Convert.ToSingle(s_fScsFast.GetValue(scsInst));
+                else if (slot == 2 && s_fScsUltra != null) activeSpd = Convert.ToSingle(s_fScsUltra.GetValue(scsInst));
+                else activeSpd = slot == 0 ? 1f : (slot == 1 ? 2f : 3f);
+            }
+            catch { activeSpd = slot == 0 ? 1f : (slot == 1 ? 2f : 3f); }
+            if (activeSpd <= 0.01f) activeSpd = slot == 0 ? 1f : (slot == 1 ? 2f : 3f);
+        }
+
+        static void ApplyManagedGameSpeed(float speed)
+        {
+            if (speed < 0.1f) speed = 0.1f;
+            if (speed > 100f) speed = 100f;
+            bool isPaused = false;
+            object inst = GetSpeedControlInstance();
+            if (inst != null)
+            {
+                EnsureSpeedControlHooked(inst);
+                ResetSpeedPresetFields(inst);
+                int slot = speed <= 1.25f ? 0 : (speed <= 2.50f ? 1 : 2);
+                try
+                {
+                    if (slot == 0 && s_fScsNorm != null) s_fScsNorm.SetValue(inst, speed);
+                    else if (slot == 1 && s_fScsFast != null) s_fScsFast.SetValue(inst, speed);
+                    else if (slot == 2 && s_fScsUltra != null) s_fScsUltra.SetValue(inst, speed);
+                }
+                catch { }
+                s_lastKnownSpeedSlot = slot;
+                s_suppressScsBtnHook = true;
+                try
+                {
+                    if (s_mScsSetSpeed != null) s_mScsSetSpeed.Invoke(inst, new object[] { slot });
+                    if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
+                }
+                catch { }
+                finally
+                {
+                    s_suppressScsBtnHook = false;
+                }
+                try
+                {
+                    if (s_mScsGetPaused != null)
+                    {
+                        object pv = s_mScsGetPaused.Invoke(inst, null);
+                        if (pv is bool) isPaused = (bool)pv;
+                    }
+                }
+                catch { }
+            }
+            if (!isPaused)
+            {
+                try
+                {
+                    Type tTime = ResolveUnityType("UnityEngine.Time");
+                    if (tTime != null)
+                    {
+                        PropertyInfo pTs = tTime.GetProperty("timeScale", ALL);
+                        if (pTs != null) pTs.SetValue(null, speed, null);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        static void InvokeScsTogglePause(object scsInst)
+        {
+            if (scsInst == null) return;
+            try
+            {
+                if (s_mScsTogglePause != null) s_mScsTogglePause.Invoke(scsInst, new object[] { true });
+                else if (s_mScsTogglePauseNoArg != null) s_mScsTogglePauseNoArg.Invoke(scsInst, null);
+            }
+            catch { }
+        }
+
+        static string CmdSpeedCtl(string arg)
+        {
+            SyncSpeedControlFrame();
+            object inst = GetSpeedControlInstance();
+            if (inst == null) return "ERR no-speed-screen";
+            string sub = (arg ?? "status").Trim();
+            if (string.IsNullOrEmpty(sub)) sub = "status";
+
+            if (string.Equals(sub, "toggle_pause", StringComparison.OrdinalIgnoreCase))
+            {
+                InvokeScsTogglePause(inst);
+            }
+            else if (string.Equals(sub, "pause", StringComparison.OrdinalIgnoreCase))
+            {
+                bool p0; int sl0; float sp0;
+                ReadSpeedControlState(inst, out p0, out sl0, out sp0);
+                if (!p0) InvokeScsTogglePause(inst);
+            }
+            else if (string.Equals(sub, "unpause", StringComparison.OrdinalIgnoreCase))
+            {
+                bool p0; int sl0; float sp0;
+                ReadSpeedControlState(inst, out p0, out sl0, out sp0);
+                if (p0) InvokeScsTogglePause(inst);
+            }
+            else if (string.Equals(sub, "cycle", StringComparison.OrdinalIgnoreCase))
+            {
+                bool p0; int curSlot; float curSpd;
+                ReadSpeedControlState(inst, out p0, out curSlot, out curSpd);
+                int nextSlot = (Math.Abs(curSpd - 1f) > 0.05f && curSpd < 1f) ? 0 : ((curSlot + 1) % 3);
+                ResetSpeedPresetFields(inst);
+                s_lastKnownSpeedSlot = nextSlot;
+                try { if (s_mScsPlaySound != null) s_mScsPlaySound.Invoke(inst, new object[] { (float)(nextSlot + 1) }); } catch { }
+                s_suppressScsBtnHook = true;
+                try
+                {
+                    if (s_mScsSetSpeed != null) s_mScsSetSpeed.Invoke(inst, new object[] { nextSlot });
+                    if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
+                }
+                catch { }
+                finally
+                {
+                    s_suppressScsBtnHook = false;
+                }
+            }
+            else if (sub.StartsWith("set:", StringComparison.OrdinalIgnoreCase))
+            {
+                float spd;
+                if (!float.TryParse(sub.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out spd))
+                    return "ERR bad-speed";
+                ApplyManagedGameSpeed(spd);
+            }
+
+            bool paused; int slot; float activeSpd;
+            ReadSpeedControlState(inst, out paused, out slot, out activeSpd);
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK paused:{0}|speed:{1:0.##}|slot:{2}",
+                paused ? "1" : "0", activeSpd, slot);
+        }
+
+        // 殖民地只读概览：周期 / 周期进度 / 存活复制人数 / 平均压力与士气 / 暂停与倍速
         static string CmdColonyInfo()
         {
             try { if (!InitInSaveReflection()) { } } catch { }
@@ -10896,9 +12301,20 @@ namespace ONIPreviewHelper
             double avgStress = stressN > 0 ? stressSum / stressN : -1;
             double avgMorale = moraleN > 0 ? moraleSum / moraleN : -1;
 
+            bool paused = false;
+            int spdSlot = 0;
+            float activeSpd = 1f;
+            try
+            {
+                SyncSpeedControlFrame();
+                object scsInst = GetSpeedControlInstance();
+                if (scsInst != null) ReadSpeedControlState(scsInst, out paused, out spdSlot, out activeSpd);
+            }
+            catch { }
+
             return string.Format(CultureInfo.InvariantCulture,
-                "OK colonyinfo|cycle:{0}|pct:{1:0.##}|dupes:{2}|stress:{3:0.#}|morale:{4:0.#}",
-                cycle, pct, dupes, avgStress, avgMorale);
+                "OK colonyinfo|cycle:{0}|pct:{1:0.##}|dupes:{2}|stress:{3:0.#}|morale:{4:0.#}|paused:{5}|speed:{6:0.##}|slot:{7}",
+                cycle, pct, dupes, avgStress, avgMorale, paused ? 1 : 0, activeSpd, spdSlot);
         }
 
         static float ReadAmountValue(object amounts, string id)

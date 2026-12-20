@@ -79,6 +79,7 @@ $modSrcs = @(
     "$root\src\Mod\ModTabCommonAndDupes.cs",
     "$root\src\Mod\ModTabWorldAndGeysers.cs",
     "$root\src\Mod\ModTabWorkshop.cs",
+    "$root\src\Mod\ModFloatingWorkshopForms.cs",
     "$root\src\Mod\ModFloatingOverlays.cs",
     "$root\src\Mod\ModTabToolsAndSeeds.cs"
 )

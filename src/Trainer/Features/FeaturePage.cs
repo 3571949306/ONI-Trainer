@@ -389,11 +389,13 @@ namespace ONITrainer.Features
             {
                 FeatureDefinition defEff = FeatureRegistry.Get(FeatureId.EfficientSupply);
                 bool onEff = defEff != null && FeatureSettings.IsFeatureEnabled(defEff);
-                _badgeEffSupply.Text = onEff ? "运行中" : "未开启";
+                EfficientSupplyConfig efCfg = LogisticsStore.GetEfficientSupplyConfig();
+                string pName = EfficientSupplyConfig.PresetDisplayName(efCfg != null ? efCfg.Preset : "fast");
+                _badgeEffSupply.Text = onEff ? pName : "未开启";
                 _badgeEffSupply.ForeColor = C(onEff ? ACC : SUB);
                 _badgeEffSupply.BackColor = C(onEff ? 0x173B33 : INPUT);
                 _badgeEffSupply.BorderColor = C(onEff ? 0x2A6B59 : BORDER);
-                _tip.SetToolTip(_badgeEffSupply, "打开右侧「打开…」可调整补货阈值、滞回防抖与排除建筑");
+                _tip.SetToolTip(_badgeEffSupply, "点击「打开…」一键切换省腿/高效物流/超级后勤/魔改瞬补，并查看全图缺料雷达");
             }
         }
 

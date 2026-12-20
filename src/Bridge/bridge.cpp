@@ -1288,18 +1288,15 @@ static int feature_speed(float speed) {
             MonoField* fNorm = m_class_get_field(spd, "normalSpeed");
             MonoField* fFast = m_class_get_field(spd, "fastSpeed");
             MonoField* fUltra = m_class_get_field(spd, "ultraSpeed");
+            // Reset all three presets first so clicking the game's top-left 1x/2x/3x buttons or Tab never inherits a stale speed.
+            if (fNorm) *(float*)((char*)inst + m_field_get_offset(fNorm)) = 1.0f;
+            if (fFast) *(float*)((char*)inst + m_field_get_offset(fFast)) = 2.0f;
+            if (fUltra) *(float*)((char*)inst + m_field_get_offset(fUltra)) = 3.0f;
             int slot = 0;
-            float spd_diff = speed - 1.0f;
-            if (spd_diff < 0.0f) spd_diff = -spd_diff;
-            if (spd_diff < 0.01f) {
-                if (fNorm) *(float*)((char*)inst + m_field_get_offset(fNorm)) = 1.0f;
-                if (fFast) *(float*)((char*)inst + m_field_get_offset(fFast)) = 2.0f;
-                if (fUltra) *(float*)((char*)inst + m_field_get_offset(fUltra)) = 3.0f;
-                slot = 0;
-            } else if (speed <= 1.0f) {
+            if (speed <= 1.25f) {
                 if (fNorm) *(float*)((char*)inst + m_field_get_offset(fNorm)) = speed;
                 slot = 0;
-            } else if (speed <= 3.0f) {
+            } else if (speed <= 2.50f) {
                 if (fFast) *(float*)((char*)inst + m_field_get_offset(fFast)) = speed;
                 slot = 1;
             } else {

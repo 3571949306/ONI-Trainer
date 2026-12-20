@@ -48,12 +48,33 @@ namespace ONITrainer.Features
         public readonly List<LogisticsEventDto> Events = new List<LogisticsEventDto>();
     }
 
+    internal sealed class ShortageRadarItem
+    {
+        public string PrefabId = "";
+        public string DisplayName = "";
+        public string MaterialName = "";
+        public float StoredKg;
+        public float CapacityKg;
+        public int Pct;
+        public int CellX = -1;
+        public int CellY = -1;
+        public string StatusText = "";
+        public int MdInstId;
+    }
+
     internal sealed class EfficientSupplyStatusDto
     {
         public bool Enabled;
+        public string Preset = "fast";
         public int TunedMachines;
         public int BoostedChores;
         public int MergedTotal;
+        public int BoostedArms;
+        public int CarryDupes;
+        public int CarryBonusKg;
+        public int MagicRefills;
+        public int MagicMode;
+        public readonly List<ShortageRadarItem> Shortages = new List<ShortageRadarItem>();
         public readonly List<LogisticsEventDto> Events = new List<LogisticsEventDto>();
     }
 
@@ -186,22 +207,123 @@ namespace ONITrainer.Features
 
     internal sealed class EfficientSupplyConfig
     {
-        public int RefillThresholdPct = 30;
-        public int LowStockThresholdPct = 15;
-        public int HysteresisGapPct = 10;
-        public int PriorityBoost = 20;
+        public string Preset = "fast"; // eco | fast | super | magic | custom
+        public int CapMultiplier = 2;
+        public int RefillThresholdPct = 25;
+        public bool FillToFull = true;
+        public int CarryBonusKg = 800;
+        public int ArmRangeBonus = 2;
+        public int ArmWeightMult = 2;
+        public int ArmSpeedPct = 150;
+        public bool UrgentBoost = true;
+        public int UrgentThresholdPct = 20;
+        public int UrgentPriorityLevel = 9;
+        public bool UrgentCriticalOnly;
         public bool MergeDuplicateIdle = true;
+        public int MagicMode; // 0=off, 1=teleport real stock, 2=teleport+spawn element
         public readonly HashSet<string> ExcludedPrefabs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public static string PresetDisplayName(string preset)
+        {
+            string p = (preset ?? "").Trim().ToLowerInvariant();
+            if (p == "eco") return "省腿模式";
+            if (p == "fast") return "高效物流";
+            if (p == "super") return "超级后勤";
+            if (p == "magic") return "魔改瞬补";
+            return "自定义";
+        }
+
+        public void ApplyPreset(string presetKey)
+        {
+            string p = (presetKey ?? "fast").Trim().ToLowerInvariant();
+            if (p == "eco")
+            {
+                Preset = "eco";
+                CapMultiplier = 1;
+                RefillThresholdPct = 20;
+                FillToFull = true;
+                CarryBonusKg = 0;
+                ArmRangeBonus = 0;
+                ArmWeightMult = 1;
+                ArmSpeedPct = 100;
+                UrgentBoost = true;
+                UrgentThresholdPct = 15;
+                UrgentPriorityLevel = 8;
+                UrgentCriticalOnly = false;
+                MergeDuplicateIdle = true;
+                MagicMode = 0;
+            }
+            else if (p == "super")
+            {
+                Preset = "super";
+                CapMultiplier = 4;
+                RefillThresholdPct = 30;
+                FillToFull = true;
+                CarryBonusKg = 2000;
+                ArmRangeBonus = 4;
+                ArmWeightMult = 4;
+                ArmSpeedPct = 200;
+                UrgentBoost = true;
+                UrgentThresholdPct = 25;
+                UrgentPriorityLevel = 9;
+                UrgentCriticalOnly = false;
+                MergeDuplicateIdle = true;
+                MagicMode = 0;
+            }
+            else if (p == "magic")
+            {
+                Preset = "magic";
+                CapMultiplier = 3;
+                RefillThresholdPct = 40;
+                FillToFull = true;
+                CarryBonusKg = 2000;
+                ArmRangeBonus = 4;
+                ArmWeightMult = 4;
+                ArmSpeedPct = 200;
+                UrgentBoost = true;
+                UrgentThresholdPct = 25;
+                UrgentPriorityLevel = 9;
+                UrgentCriticalOnly = false;
+                MergeDuplicateIdle = true;
+                MagicMode = 1;
+            }
+            else
+            {
+                Preset = "fast";
+                CapMultiplier = 2;
+                RefillThresholdPct = 25;
+                FillToFull = true;
+                CarryBonusKg = 800;
+                ArmRangeBonus = 2;
+                ArmWeightMult = 2;
+                ArmSpeedPct = 150;
+                UrgentBoost = true;
+                UrgentThresholdPct = 20;
+                UrgentPriorityLevel = 9;
+                UrgentCriticalOnly = false;
+                MergeDuplicateIdle = true;
+                MagicMode = 0;
+            }
+        }
 
         public EfficientSupplyConfig Clone()
         {
             EfficientSupplyConfig c = new EfficientSupplyConfig
             {
+                Preset = Preset,
+                CapMultiplier = CapMultiplier,
                 RefillThresholdPct = RefillThresholdPct,
-                LowStockThresholdPct = LowStockThresholdPct,
-                HysteresisGapPct = HysteresisGapPct,
-                PriorityBoost = PriorityBoost,
-                MergeDuplicateIdle = MergeDuplicateIdle
+                FillToFull = FillToFull,
+                CarryBonusKg = CarryBonusKg,
+                ArmRangeBonus = ArmRangeBonus,
+                ArmWeightMult = ArmWeightMult,
+                ArmSpeedPct = ArmSpeedPct,
+                UrgentBoost = UrgentBoost,
+                UrgentThresholdPct = UrgentThresholdPct,
+                UrgentPriorityLevel = UrgentPriorityLevel,
+                UrgentCriticalOnly = UrgentCriticalOnly,
+                MergeDuplicateIdle = MergeDuplicateIdle,
+                MagicMode = MagicMode
             };
             foreach (string s in ExcludedPrefabs) c.ExcludedPrefabs.Add(s);
             return c;
@@ -209,17 +331,22 @@ namespace ONITrainer.Features
 
         public string EncodeHelperPayload(bool enabled)
         {
-            int refPct = Math.Max(5, Math.Min(80, RefillThresholdPct));
-            int lowPct = Math.Max(5, Math.Min(50, LowStockThresholdPct));
-            int hystPct = Math.Max(5, Math.Min(30, HysteresisGapPct));
-            int boost = Math.Max(5, Math.Min(50, PriorityBoost));
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("enabled=" + (enabled ? "1" : "0"));
-            sb.AppendLine("refillPct=" + refPct.ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("lowPct=" + lowPct.ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("hystPct=" + hystPct.ToString(CultureInfo.InvariantCulture));
-            sb.AppendLine("boost=" + boost.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("preset=" + (string.IsNullOrEmpty(Preset) ? "fast" : Preset));
+            sb.AppendLine("capMult=" + Math.Max(1, Math.Min(5, CapMultiplier)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("refillPct=" + Math.Max(5, Math.Min(80, RefillThresholdPct)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("fillFull=" + (FillToFull ? "1" : "0"));
+            sb.AppendLine("carryKg=" + Math.Max(0, Math.Min(5000, CarryBonusKg)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("armRange=" + Math.Max(0, Math.Min(6, ArmRangeBonus)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("armWeight=" + Math.Max(1, Math.Min(5, ArmWeightMult)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("armSpeed=" + Math.Max(100, Math.Min(300, ArmSpeedPct)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("urgentBoost=" + (UrgentBoost ? "1" : "0"));
+            sb.AppendLine("urgentPct=" + Math.Max(5, Math.Min(50, UrgentThresholdPct)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("urgentPri=" + Math.Max(6, Math.Min(9, UrgentPriorityLevel)).ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("urgentCrit=" + (UrgentCriticalOnly ? "1" : "0"));
             sb.AppendLine("mergeDup=" + (MergeDuplicateIdle ? "1" : "0"));
+            sb.AppendLine("magicMode=" + Math.Max(0, Math.Min(2, MagicMode)).ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("excluded=" + NoManualDeliveryConfig.JoinSorted(ExcludedPrefabs));
             return Convert.ToBase64String(Encoding.UTF8.GetBytes(sb.ToString()));
         }
@@ -239,16 +366,41 @@ namespace ONITrainer.Features
                 Dictionary<string, string> kv = NoManualDeliveryConfig.ParseKv(txt);
                 string v;
                 int iv;
+                // Legacy configs without "preset" key migrate cleanly to the new "fast" default (preserving excluded list)
+                if (!kv.TryGetValue("preset", out v) || string.IsNullOrEmpty(v))
+                {
+                    cfg.ApplyPreset("fast");
+                    if (kv.TryGetValue("excluded", out v))
+                        NoManualDeliveryConfig.FillCsv(v, cfg.ExcludedPrefabs);
+                    return cfg;
+                }
+                cfg.Preset = v.Trim().ToLowerInvariant();
+                if (kv.TryGetValue("capMult", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.CapMultiplier = Math.Max(1, Math.Min(5, iv));
                 if (kv.TryGetValue("refillPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
                     cfg.RefillThresholdPct = Math.Max(5, Math.Min(80, iv));
-                if (kv.TryGetValue("lowPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                    cfg.LowStockThresholdPct = Math.Max(5, Math.Min(50, iv));
-                if (kv.TryGetValue("hystPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                    cfg.HysteresisGapPct = Math.Max(5, Math.Min(30, iv));
-                if (kv.TryGetValue("boost", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
-                    cfg.PriorityBoost = Math.Max(5, Math.Min(50, iv));
+                if (kv.TryGetValue("fillFull", out v))
+                    cfg.FillToFull = v == "1";
+                if (kv.TryGetValue("carryKg", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.CarryBonusKg = Math.Max(0, Math.Min(5000, iv));
+                if (kv.TryGetValue("armRange", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.ArmRangeBonus = Math.Max(0, Math.Min(6, iv));
+                if (kv.TryGetValue("armWeight", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.ArmWeightMult = Math.Max(1, Math.Min(5, iv));
+                if (kv.TryGetValue("armSpeed", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.ArmSpeedPct = Math.Max(100, Math.Min(300, iv));
+                if (kv.TryGetValue("urgentBoost", out v))
+                    cfg.UrgentBoost = v == "1";
+                if (kv.TryGetValue("urgentPct", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.UrgentThresholdPct = Math.Max(5, Math.Min(50, iv));
+                if (kv.TryGetValue("urgentPri", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.UrgentPriorityLevel = Math.Max(6, Math.Min(9, iv));
+                if (kv.TryGetValue("urgentCrit", out v))
+                    cfg.UrgentCriticalOnly = v == "1";
                 if (kv.TryGetValue("mergeDup", out v))
                     cfg.MergeDuplicateIdle = v == "1";
+                if (kv.TryGetValue("magicMode", out v) && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv))
+                    cfg.MagicMode = Math.Max(0, Math.Min(2, iv));
                 if (kv.TryGetValue("excluded", out v))
                     NoManualDeliveryConfig.FillCsv(v, cfg.ExcludedPrefabs);
             }

@@ -30,10 +30,15 @@ namespace ONITrainerMod
         {
             public bool IsPackage;
             public int Index;
+            public bool IsStaged;
             public string Title = "";
             public string Model = "";
-            public string Detail = "";
-            public bool IsStaged;
+            public bool IsBionic;
+            public string QtyText = "";
+            public string AttrsSummary = "";
+            public string AptSummary = "";
+            public string TraitSummary = "";
+            public string ReactionSummary = "";
         }
 
         sealed class ModSpriteEntry
@@ -72,7 +77,7 @@ namespace ONITrainerMod
             public float Bottom;
         }
 
-        int _workshopSubTab; // 0=悬浮视窗 1=研究计划 2=物流&补给 3=打印舱方案&候选重抽
+        int _ttViewMode; // 0=interactive tech tree graph, 1=route & preset manager
         ModTechGraphData _techGraph;
         readonly List<ModTechLayoutNode> _ttLayouts = new List<ModTechLayoutNode>();
         readonly Dictionary<string, ModTechLayoutNode> _ttLayoutById = new Dictionary<string, ModTechLayoutNode>(StringComparer.OrdinalIgnoreCase);
@@ -94,69 +99,188 @@ namespace ONITrainerMod
         string _ttDlcFilter = "auto"; // "auto" | "exp1" | "base"
         string _ttNewPlanName = "新研发计划";
         Vector2 _ttPillScroll;
-        Vector2 _workshopScroll, _logiBldScroll, _podScroll, _profileScroll;
+        Vector2 _workshopScroll;
 
-        readonly List<ModLogisticsBldRow> _logisticsBuildings = new List<ModLogisticsBldRow>();
-        string _logiFilter = "";
-        string _noManualStatText = "";
-        string _effSupplyStatText = "";
-        string _effRefillStr = "30", _effLowStr = "15", _effHystStr = "10", _effBoostStr = "15";
-
-        bool _podAvailable;
-        float _podTime;
-        bool _podOpen;
-        readonly List<ModPodSlotRow> _podSlots = new List<ModPodSlotRow>();
-        int _selProfileIdx;
-        string _newProfName = "定制精英";
-        string _newProfModel = "standard";
-        string _newProfAttrAll = "12";
-        string _newProfTraits = "QuickLearner,EarlyBird";
-        string _rerollModel = "auto";
-        string _rerollApt = "-";
+        // ==================== TAB 5: 实用辅助 (EXE FeaturePage.cs 1:1 Parity) ====================
 
         void DrawTabWorkshop()
         {
-            GUILayout.BeginHorizontal();
-            string[] subs = new string[]
-            {
-                ModL10n.T("悬浮视窗", "Live Overlays"),
-                ModL10n.T("研究计划 · 科技树", "Research Planner"),
-                ModL10n.T("禁止手搬 · 高效补给", "No Manual · Efficient Supply"),
-                ModL10n.T("打印舱方案 · 候选重抽", "Printing Pod Presets & Reroll")
-            };
-            for (int i = 0; i < subs.Length; i++)
-            {
-                if (GUILayout.Button(subs[i], _workshopSubTab == i ? ModUiTheme.AccButtonStyle : ModUiTheme.ButtonStyle))
-                    _workshopSubTab = i;
-            }
-            GUILayout.EndHorizontal();
-            GUILayout.Space(4f);
-
-            if (_workshopSubTab == 0) DrawWorkshopOverview();
-            else if (_workshopSubTab == 1) DrawWorkshopResearchQueue();
-            else if (_workshopSubTab == 2) DrawWorkshopLogistics();
-            else DrawWorkshopPodAndProfiles();
-        }
-
-        void DrawWorkshopOverview()
-        {
             _workshopScroll = GUILayout.BeginScrollView(_workshopScroll);
 
-            ModUiTheme.BeginCard(ModL10n.T("游戏内实时悬浮视窗（可独立开启与自由拖动）", "Live In-Game Overlays (Toggle & Drag Freely)"));
-            GUI.enabled = _inSave;
+            // Header bar matching EXE FeaturePage
+            GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
-            if (ModUiTheme.ToggleButton(ModL10n.T("增强信息卡", "Hover Info Card"), ModStorage.ShowInfoCard)) { ModStorage.ShowInfoCard = !ModStorage.ShowInfoCard; ModStorage.Save(); }
-            if (ModUiTheme.ToggleButton(ModL10n.T("喷泉周期提示", "Geyser Timer"), ModStorage.ShowGeyserTracker)) { ModStorage.ShowGeyserTracker = !ModStorage.ShowGeyserTracker; ModStorage.Save(); }
-            if (ModUiTheme.ToggleButton(ModL10n.T("气体分布视图", "Gas Map"), ModStorage.ShowGasOverlay)) { ModStorage.ShowGasOverlay = !ModStorage.ShowGasOverlay; ModStorage.Save(); }
-            if (ModUiTheme.ToggleButton(ModL10n.T("实时元素地图", "Element Map"), ModStorage.ShowMapOverlay)) { ModStorage.ShowMapOverlay = !ModStorage.ShowMapOverlay; ModStorage.Save(); }
-            if (ModUiTheme.ToggleButton(ModL10n.T("自动化信号视图", "Automation Map"), ModStorage.ShowAutoOverlay)) { ModStorage.ShowAutoOverlay = !ModStorage.ShowAutoOverlay; ModStorage.Save(); }
+            GUILayout.Label(ModL10n.T("实用辅助", "Utility Suite"), ModUiTheme.BrandTitleStyle, GUILayout.Width(130f));
+            GUILayout.Label(ModL10n.T("全套 10 项工具 · 独立悬浮窗 · 双运行时兼容", "All 10 tools · Independent floating windows · Dual-runtime safe"),
+                ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
+            ModUiTheme.DrawBadge(ModL10n.T("可用 10 / 10", "Ready 10 / 10"), 1, GUILayout.Width(116f));
             GUILayout.EndHorizontal();
-            GUILayout.Label(ModL10n.T("提示：开启后可在游戏画面中随时拖拽位置、滚轮缩放与导出 PNG 图片。",
-                "Tip: Once opened, drag anywhere, zoom with mouse wheel, double-click to jump camera, or export PNGs."), ModUiTheme.SubLabelStyle);
-            GUI.enabled = true;
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            string rtTxt = ModEntry.IsMoonoRuntime ? "OniMoono (.NET 10)" : "Unity Mono";
+            string stLine = _inSave
+                ? ModL10n.F("● 已连接存档 · 运行环境：{0} · {1}", "● Save Active · Runtime: {0} · {1}", rtTxt, _achText)
+                : ModL10n.F("● 等待进入存档 · 运行环境：{0}（主菜单仍可用研究预案与种子筛选）", "● Main Menu · Runtime: {0} (Research presets & Seed Explorer active)", rtTxt);
+            GUILayout.Label(stLine, _inSave ? ModUiTheme.LabelStyle : ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
+            if (GUILayout.Button(ModL10n.T("关闭全部浮层", "Close Overlays"), ModUiTheme.ChipOffStyle, GUILayout.Width(104f)))
+                CloseAllOverlays();
+            GUILayout.EndHorizontal();
+            GUILayout.EndVertical();
+
+            GUILayout.Space(4f);
+
+            // 1. 科研与元素
+            ModUiTheme.BeginCard(ModL10n.T("科研与喷泉", "Research & Geysers"));
+            ModResearchPlan activePlan = GetCurrentModUiPlan();
+            int planCnt = activePlan != null ? activePlan.TechIds.Count : 0;
+            bool isSavePlan = activePlan != null && activePlan.IsSaveMode;
+            string rBadge = ModStorage.ResearchQueueAutoEnabled
+                ? (planCnt > 0 ? ((isSavePlan ? ModL10n.T("存档·", "Save·") : ModL10n.T("预案·", "Pre·")) + planCnt + ModL10n.T("项", "")) : ModL10n.T("运行中", "Active"))
+                : ModL10n.T("可用", "Ready");
+            DrawFeatureRow(
+                ModStorage.ResearchQueueAutoEnabled,
+                delegate(bool v) { ModStorage.ResearchQueueAutoEnabled = v; ModStorage.Save(); },
+                ModL10n.T("研究计划", "Research Queue"),
+                ModL10n.T("互动科技树规划多套预案或按存档隔离，后台自动推进研发", "Visual tech tree with preset/save routes & auto-queue"),
+                rBadge, ModStorage.ResearchQueueAutoEnabled ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_TECHTREE); }, true);
+
+            DrawFeatureRow(
+                ModStorage.ShowGeyserTracker,
+                delegate(bool v) { ModStorage.ShowGeyserTracker = v; ModStorage.Save(); },
+                ModL10n.T("喷泉周期提示", "Geyser Timer"),
+                ModL10n.T("镜头附近或指定间歇泉的喷发/休眠倒计时悬浮提示", "Live countdown overlay for nearby or selected geysers"),
+                ModStorage.ShowGeyserTracker ? ModL10n.T("显示中", "Showing") : ModL10n.T("可用", "Ready"),
+                ModStorage.ShowGeyserTracker ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_GEYSER); }, _inSave);
+            ModUiTheme.EndCard();
+
+            // 2. 物流与补给
+            ModUiTheme.BeginCard(ModL10n.T("物流与补给", "Logistics & Supply"));
+            string nmBadge = !ModStorage.NoManualEnabled
+                ? ModL10n.T("可用", "Ready")
+                : (ModStorage.NoManualBlockAll ? ModL10n.T("全禁·白名单", "Block All") : ModL10n.F("已禁 {0} 类", "{0} blocked", ModStorage.NoManualBlocked.Count));
+            DrawFeatureRow(
+                ModStorage.NoManualEnabled,
+                delegate(bool v) { ModStorage.NoManualEnabled = v; ModStorage.Save(); SyncLogisticsToGame(true); },
+                ModL10n.T("禁止人力运送", "No Manual Delivery"),
+                ModL10n.T("仅允许自动清扫器供料，支持白名单优先与紧急任务保护", "Restrict delivery to Auto-Sweepers with allowlist & urgent guard"),
+                nmBadge, ModStorage.NoManualEnabled ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_NOMANUAL); }, _inSave);
+
+            string efModeName = ModEffPresetLabel(ModStorage.EffPreset);
+            int efTone = ModStorage.EffSupplyEnabled ? (ModStorage.EffMagicMode > 0 ? 4 : 1) : 0;
+            DrawFeatureRow(
+                ModStorage.EffSupplyEnabled,
+                delegate(bool v) { ModStorage.EffSupplyEnabled = v; ModStorage.Save(); SyncLogisticsToGame(true); },
+                ModL10n.T("高效补给", "Efficient Supply"),
+                ModL10n.T("4 档一键后勤、扩容负重清扫器强化、缺料雷达与可选魔改瞬补", "4-mode smart supply, arm/carry boost, radar & optional magic refill"),
+                ModStorage.EffSupplyEnabled ? efModeName : ModL10n.T("可用", "Ready"),
+                efTone,
+                delegate { OpenFloatingWindow(WIN_EFFSUPPLY); }, _inSave);
+            ModUiTheme.EndCard();
+
+            // 3. 复制人与打印舱
+            ModUiTheme.BeginCard(ModL10n.T("复制人与打印舱", "Duplicants & Printing Pod"));
+            string profBadge = ModStorage.ProfileAutoApply
+                ? ModL10n.T("自动·", "Auto·") + ModL10n.ProfileDisplayName(ModStorage.DefaultProfileName)
+                : ModL10n.F("{0} 套方案", "{0} presets", ModStorage.Profiles.Count);
+            DrawFeatureRow(
+                ModStorage.ProfileAutoApply,
+                delegate(bool v) { ModStorage.ProfileAutoApply = v; ModStorage.Save(); },
+                ModL10n.T("打印舱方案", "Printing Pod Presets"),
+                ModL10n.T("自定义理想小人模板、随机属性范围，开舱自动套用或直改活体", "Custom templates with Min-Max ranges & auto-apply on pod open"),
+                profBadge, ModStorage.ProfileAutoApply ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_DUPEPROFILES); }, true);
+
+            string podBadge = !_inSave
+                ? ModL10n.T("待入存档", "Load Save")
+                : (_podOpen ? ModL10n.T("选人已开", "Pod Open") : (_podAvailable ? ModL10n.T("可打印", "Ready") : ModL10n.T("可用", "Available")));
+            DrawFeatureRow(
+                _showImmReroll,
+                delegate(bool v) { if (v) OpenFloatingWindow(WIN_IMMREROLL); else _showImmReroll = false; },
+                ModL10n.T("移民候选重抽", "Immigrant Reroll"),
+                ModL10n.T("三步隔离预览/重抽/确认替换候选小人与补给包，支持指定兴趣", "3-step staged reroll & confirm for Dupes and care packages"),
+                podBadge, _podOpen ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_IMMREROLL); }, _inSave);
+            ModUiTheme.EndCard();
+
+            // 4. 只读覆盖层
+            ModUiTheme.BeginCard(ModL10n.T("只读覆盖层", "Live Read-Only Overlays"));
+            DrawFeatureRow(
+                ModStorage.ShowInfoCard,
+                delegate(bool v) { ModStorage.ShowInfoCard = v; ModStorage.Save(); },
+                ModL10n.T("增强信息卡", "Hover Info Card"),
+                ModL10n.T("鼠标悬停显示元素、温度、房间、病菌、辐射、信号与库存", "Hover tile card with element, room, germs, rads, logic & storage"),
+                ModStorage.ShowInfoCard ? ModL10n.T("显示中", "Showing") : ModL10n.T("可用", "Ready"),
+                ModStorage.ShowInfoCard ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_INFO); }, _inSave);
+
+            DrawFeatureRow(
+                ModStorage.ShowGasOverlay,
+                delegate(bool v) { ModStorage.ShowGasOverlay = v; ModStorage.Save(); },
+                ModL10n.T("气体分布视图", "Gas Distribution Map"),
+                ModL10n.T("元素/气压/温度/氧气热图，质量排行筛选与双击跳转", "Element/pressure/temp/O2 map with rank filter & camera jump"),
+                ModStorage.ShowGasOverlay ? ModL10n.T("显示中", "Showing") : ModL10n.T("可用", "Ready"),
+                ModStorage.ShowGasOverlay ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_GAS); }, _inSave);
+
+            DrawFeatureRow(
+                ModStorage.ShowMapOverlay,
+                delegate(bool v) { ModStorage.ShowMapOverlay = v; ModStorage.Save(); },
+                ModL10n.T("实时元素地图", "Live Element Map"),
+                ModL10n.T("全星系缩放小地图，支持透视迷雾、温度图及复制人/泉标", "Zoomable world minimap with fog reveal, temp, Dupes & geysers"),
+                ModStorage.ShowMapOverlay ? ModL10n.T("显示中", "Showing") : ModL10n.T("可用", "Ready"),
+                ModStorage.ShowMapOverlay ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_MAP); }, _inSave);
+
+            DrawFeatureRow(
+                ModStorage.ShowAutoOverlay,
+                delegate(bool v) { ModStorage.ShowAutoOverlay = v; ModStorage.Save(); },
+                ModL10n.T("自动化信号视图", "Automation Signal Map"),
+                ModL10n.T("可视化红绿信号网、悬停高亮、异常诊断与点击定位", "Signal network viewer with hover highlight & anomaly checks"),
+                ModStorage.ShowAutoOverlay ? ModL10n.T("显示中", "Showing") : ModL10n.T("可用", "Ready"),
+                ModStorage.ShowAutoOverlay ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_AUTO); }, _inSave);
             ModUiTheme.EndCard();
 
             GUILayout.EndScrollView();
+        }
+
+        static string ModEffPresetLabel(string presetKey)
+        {
+            string p = (presetKey ?? "fast").Trim().ToLowerInvariant();
+            if (p == "eco") return ModL10n.T("省腿防断料", "Eco");
+            if (p == "super") return ModL10n.T("超级后勤", "Super");
+            if (p == "magic") return ModL10n.T("魔改瞬补", "Magic");
+            if (p == "custom") return ModL10n.T("自定义", "Custom");
+            return ModL10n.T("高效物流", "Fast");
+        }
+
+        void DrawFeatureRow(bool enabled, System.Action<bool> onToggle, string title, string desc, string badgeText, int badgeTone, System.Action onOpen, bool canOpen)
+        {
+            GUILayout.BeginHorizontal();
+            bool next = ModUiTheme.DrawSwitch(enabled, 40f, 20f);
+            if (next != enabled && onToggle != null) onToggle(next);
+            GUILayout.Space(6f);
+            GUIStyle nStyle = new GUIStyle(ModUiTheme.BoldLabelStyle);
+            nStyle.wordWrap = false;
+            GUILayout.Label(title, nStyle, GUILayout.Width(124f), GUILayout.Height(22f));
+            GUIStyle dStyle = new GUIStyle(ModUiTheme.SubLabelStyle);
+            dStyle.wordWrap = false;
+            dStyle.clipping = TextClipping.Clip;
+            GUILayout.Label(desc, dStyle, GUILayout.ExpandWidth(true), GUILayout.Height(22f));
+            ModUiTheme.DrawBadge(badgeText, badgeTone, GUILayout.Width(104f), GUILayout.Height(22f));
+            bool prevEn = GUI.enabled;
+            GUI.enabled = prevEn && canOpen;
+            if (GUILayout.Button(ModL10n.T("打开…", "Open…"), ModUiTheme.ButtonStyle, GUILayout.Width(76f), GUILayout.Height(24f)))
+            {
+                if (onOpen != null) onOpen();
+            }
+            GUI.enabled = prevEn;
+            GUILayout.EndHorizontal();
+            GUILayout.Space(3f);
         }
 
         bool IsModSaveModeActive()
@@ -308,12 +432,12 @@ namespace ONITrainerMod
                         active = np;
                     }
                 }
-                if (GUILayout.Button(ModL10n.T("清空当前", "Clear"), ModUiTheme.ButtonStyle, GUILayout.Width(68f)) && active != null)
+                if (GUILayout.Button(ModL10n.T("清空当前", "Clear"), ModUiTheme.ButtonStyle, GUILayout.Width(76f)) && active != null)
                 {
                     active.TechIds.Clear();
                     ModStorage.Save();
                 }
-                if (GUILayout.Button(ModL10n.T("删除预案", "Delete"), ModUiTheme.DangerButtonStyle, GUILayout.Width(74f)) && active != null && presets.Count > 1)
+                if (GUILayout.Button(ModL10n.T("删除预案", "Delete"), ModUiTheme.DangerButtonStyle, GUILayout.Width(80f)) && active != null && presets.Count > 1)
                 {
                     ModStorage.ResearchPlans.Remove(active);
                     List<ModResearchPlan> rem = ModStorage.GetResearchPresets();
@@ -410,7 +534,7 @@ namespace ONITrainerMod
                     string tag = isCur ? ModL10n.T(" [当前]", " [Live]") : (miss ? ModL10n.T(" [已删除]", " [Missing]") : "");
                     GUILayout.BeginHorizontal();
                     GUILayout.Label(sp.Name + tag + " · " + sp.TechIds.Count + ModL10n.T("项", " techs"), ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-                    if (GUILayout.Button(ModL10n.T("清理", "Remove"), ModUiTheme.DangerButtonStyle, GUILayout.Width(58f)))
+                    if (GUILayout.Button(ModL10n.T("清理", "Remove"), ModUiTheme.DangerButtonStyle, GUILayout.Width(66f)))
                     {
                         ModStorage.DeleteSaveResearchPlan(sp.SaveKey);
                         break;
@@ -913,6 +1037,14 @@ namespace ONITrainerMod
 
         void DrawTechTreeWindow(int id)
         {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("研究计划 · 互动科技树", "Research Planner · Interactive Tech Tree"),
+                ModL10n.T("预案 / 存档模式 · 后台自动研发", "Presets / Save Mode · Auto-Queue"),
+                false, ref _techTreeShaded, out closed);
+            if (closed) { _showTechTree = false; return; }
+            if (_techTreeShaded) return;
+
             EnsureTechTreeStyles();
             EnsureModArrowTex();
             if (_inSave && string.IsNullOrEmpty(_saveKey)) RefreshSaveIdentity();
@@ -921,15 +1053,18 @@ namespace ONITrainerMod
             if (_inSave && _techGraph == null) RefreshTechGraph();
             if (_inSave && !_ttSpritesLoaded) EnsureModTechSprites();
 
-            // Compact top bar (mode toggle + presets/save name + zoom controls)
+            // Compact top bar (view switch + mode toggle + presets/save name + zoom controls)
             GUILayout.BeginHorizontal();
-            if (ModUiTheme.ToggleButton(ModL10n.T("预案", "Preset"), !isSaveMode, GUILayout.Width(56f)))
+            if (ModUiTheme.ToggleButton(ModL10n.T("互动科技树", "Tech Graph"), _ttViewMode == 0, GUILayout.Width(96f))) _ttViewMode = 0;
+            if (ModUiTheme.ToggleButton(ModL10n.T("路线管理", "Route Manager"), _ttViewMode == 1, GUILayout.Width(106f))) _ttViewMode = 1;
+            GUILayout.Space(6f);
+            if (ModUiTheme.ToggleButton(ModL10n.T("预案", "Preset"), !isSaveMode, GUILayout.Width(58f)))
             {
                 if (!string.IsNullOrEmpty(_saveKey)) ModStorage.SetSaveResearchMode(_saveKey, false, ModStorage.ActiveResearchPlanName);
                 else { ModStorage.ResearchActiveMode = "preset"; ModStorage.Save(); }
                 isSaveMode = false; active = GetCurrentModUiPlan();
             }
-            if (ModUiTheme.ToggleButton(ModL10n.T("存档", "Save"), isSaveMode, GUILayout.Width(52f)))
+            if (ModUiTheme.ToggleButton(ModL10n.T("存档", "Save"), isSaveMode, GUILayout.Width(56f)))
             {
                 if (!string.IsNullOrEmpty(_saveKey))
                 {
@@ -942,7 +1077,7 @@ namespace ONITrainerMod
             if (!isSaveMode)
             {
                 List<ModResearchPlan> presets = ModStorage.GetResearchPresets();
-                for (int i = 0; i < presets.Count; i++)
+                for (int i = 0; i < Math.Min(3, presets.Count); i++)
                 {
                     ModResearchPlan rp = presets[i];
                     bool isSel = active != null && string.Equals(rp.Name, active.Name, StringComparison.OrdinalIgnoreCase);
@@ -960,19 +1095,28 @@ namespace ONITrainerMod
                 GUILayout.Label(ModL10n.T("当前存档：", "Save: ") + (!string.IsNullOrEmpty(_saveName) ? _saveName : "—"), ModUiTheme.BoldLabelStyle);
             }
             GUILayout.FlexibleSpace();
-            if (ModUiTheme.ToggleButton(ModL10n.T("自动", "Auto"), _ttDlcFilter == "auto", GUILayout.Width(50f))) _ttDlcFilter = "auto";
-            if (ModUiTheme.ToggleButton(ModL10n.T("眼冒", "SO"), _ttDlcFilter == "exp1", GUILayout.Width(44f))) _ttDlcFilter = "exp1";
-            if (ModUiTheme.ToggleButton(ModL10n.T("本体", "Base"), _ttDlcFilter == "base", GUILayout.Width(48f))) _ttDlcFilter = "base";
-            if (GUILayout.Button(ModL10n.T("刷新", "Sync"), ModUiTheme.ButtonStyle, GUILayout.Width(52f)) && _inSave) RefreshTechGraph();
-            if (GUILayout.Button("−", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Max(0.36f, _ttZoom / 1.18f);
-            if (GUILayout.Button("+", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Min(1.65f, _ttZoom * 1.18f);
-            if (GUILayout.Button(ModL10n.T("适应", "Fit"), ModUiTheme.ChipOffStyle, GUILayout.Width(44f)))
+            if (_ttViewMode == 0)
             {
-                _ttZoom = 0.68f;
-                _ttPan = new Vector2(14f, 14f);
+                if (ModUiTheme.ToggleButton(ModL10n.T("自动", "Auto"), _ttDlcFilter == "auto", GUILayout.Width(48f))) _ttDlcFilter = "auto";
+                if (ModUiTheme.ToggleButton(ModL10n.T("眼冒", "SO"), _ttDlcFilter == "exp1", GUILayout.Width(48f))) _ttDlcFilter = "exp1";
+                if (ModUiTheme.ToggleButton(ModL10n.T("本体", "Base"), _ttDlcFilter == "base", GUILayout.Width(48f))) _ttDlcFilter = "base";
+                if (GUILayout.Button(ModL10n.T("刷新", "Sync"), ModUiTheme.ButtonStyle, GUILayout.Width(56f)) && _inSave) RefreshTechGraph();
+                if (GUILayout.Button("−", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Max(0.36f, _ttZoom / 1.18f);
+                if (GUILayout.Button("+", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Min(1.65f, _ttZoom * 1.18f);
+                if (GUILayout.Button(ModL10n.T("适应", "Fit"), ModUiTheme.ChipOffStyle, GUILayout.Width(48f)))
+                {
+                    _ttZoom = 0.68f;
+                    _ttPan = new Vector2(14f, 14f);
+                }
             }
-            if (GUILayout.Button("×", ModUiTheme.DangerButtonStyle, GUILayout.Width(28f))) _showTechTree = false;
             GUILayout.EndHorizontal();
+
+            if (_ttViewMode == 1)
+            {
+                GUILayout.Space(4f);
+                DrawWorkshopResearchQueue();
+                return;
+            }
 
             if (!string.IsNullOrEmpty(_researchErrText))
             {
@@ -1321,7 +1465,8 @@ namespace ONITrainerMod
             }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 26f));
+            if (ModUiTheme.DrawResizeGrip(ref _techTreeRect, WIN_TECHTREE, 680f, 440f, 1480f, 920f))
+                _rectsDirty = true;
         }
 
         void AddModTechWithPrereqs(List<string> list, string techId)
@@ -1478,313 +1623,6 @@ namespace ONITrainerMod
                 EnsureModTechSprites();
                 _ttPan = new Vector2(14f, 14f);
                 _ttZoom = 0.68f;
-            }
-        }
-
-        void DrawWorkshopLogistics()
-        {
-            GUI.enabled = _inSave;
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.F("扫描建筑列表 ({0})", "Scan Buildings ({0})", _logisticsBuildings.Count), ModUiTheme.AccButtonStyle)) RefreshLogisticsBuildings();
-            if (GUILayout.Button(ModL10n.T("应用并刷新状态", "Apply Rules"), ModUiTheme.ButtonStyle)) SyncLogisticsToGame(true);
-            GUILayout.FlexibleSpace();
-            _logiFilter = ModUiTheme.LabeledInput(ModL10n.T("筛选建筑", "Filter"), _logiFilter, 56f, 140f);
-            GUILayout.EndHorizontal();
-            GUILayout.Space(4f);
-
-            ModUiTheme.BeginCard(ModL10n.T("禁止手动搬运（仅自动清扫器供料）", "No Manual Delivery (Auto-Sweeper Only)"));
-            GUILayout.BeginHorizontal();
-            bool nmOn = GUILayout.Toggle(ModStorage.NoManualEnabled, ModL10n.T("启用禁止手动", "Enable"));
-            bool nmArm = GUILayout.Toggle(ModStorage.NoManualSweeperOnly, ModL10n.T("仅限清扫器覆盖范围", "Sweeper Range Only"));
-            bool nmUrg = GUILayout.Toggle(ModStorage.NoManualProtectUrgent, ModL10n.T("保留建造/维修/食物", "Allow Urgent/Food"));
-            bool nmCan = GUILayout.Toggle(ModStorage.NoManualCancelActive, ModL10n.T("打断正在搬运的复制人", "Cancel Active"));
-            bool nmAll = GUILayout.Toggle(ModStorage.NoManualBlockAll, ModL10n.T("全部拦截(白名单除外)", "Block All (Except Allowlist)"));
-            if (nmOn != ModStorage.NoManualEnabled || nmArm != ModStorage.NoManualSweeperOnly ||
-                nmUrg != ModStorage.NoManualProtectUrgent || nmCan != ModStorage.NoManualCancelActive || nmAll != ModStorage.NoManualBlockAll)
-            {
-                ModStorage.NoManualEnabled = nmOn;
-                ModStorage.NoManualSweeperOnly = nmArm;
-                ModStorage.NoManualProtectUrgent = nmUrg;
-                ModStorage.NoManualCancelActive = nmCan;
-                ModStorage.NoManualBlockAll = nmAll;
-                ModStorage.Save();
-                SyncLogisticsToGame(false);
-            }
-            GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
-
-            ModUiTheme.BeginCard(ModL10n.T("高效补给设置", "Efficient Supply Settings"));
-            GUILayout.BeginHorizontal();
-            bool efOn = GUILayout.Toggle(ModStorage.EffSupplyEnabled, ModL10n.T("启用高效补给", "Enable"), GUILayout.Width(100f));
-            _effRefillStr = ModUiTheme.LabeledInput(ModL10n.T("补货%", "Refill%"), _effRefillStr, 46f, 34f);
-            _effLowStr = ModUiTheme.LabeledInput(ModL10n.T("低库存%", "Low%"), _effLowStr, 48f, 34f);
-            _effHystStr = ModUiTheme.LabeledInput(ModL10n.T("滞回%", "Hyst%"), _effHystStr, 42f, 34f);
-            _effBoostStr = ModUiTheme.LabeledInput(ModL10n.T("提权+", "Boost+"), _effBoostStr, 46f, 34f);
-            bool efMerge = GUILayout.Toggle(ModStorage.EffMergeDup, ModL10n.T("合并重复搬运", "Merge Tasks"));
-            if (efOn != ModStorage.EffSupplyEnabled || efMerge != ModStorage.EffMergeDup)
-            {
-                ModStorage.EffSupplyEnabled = efOn;
-                ModStorage.EffMergeDup = efMerge;
-                ModStorage.Save();
-                SyncLogisticsToGame(false);
-            }
-            if (GUILayout.Button(ModL10n.T("保存数值", "Apply"), ModUiTheme.ChipOnStyle, GUILayout.Width(68f)))
-            {
-                int iv;
-                if (int.TryParse(_effRefillStr, out iv)) ModStorage.EffRefillPct = Math.Max(5, Math.Min(80, iv));
-                if (int.TryParse(_effLowStr, out iv)) ModStorage.EffLowPct = Math.Max(5, Math.Min(50, iv));
-                if (int.TryParse(_effHystStr, out iv)) ModStorage.EffHystPct = Math.Max(5, Math.Min(30, iv));
-                if (int.TryParse(_effBoostStr, out iv)) ModStorage.EffPriorityBoost = Math.Max(5, Math.Min(50, iv));
-                ModStorage.Save();
-                SyncLogisticsToGame(true);
-            }
-            GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
-
-            if (_inSave && _logisticsBuildings.Count == 0) RefreshLogisticsBuildings();
-            _logiBldScroll = GUILayout.BeginScrollView(_logiBldScroll, GUILayout.Height(210f));
-            string kw = (_logiFilter ?? "").Trim();
-            for (int i = 0; i < _logisticsBuildings.Count; i++)
-            {
-                ModLogisticsBldRow b = _logisticsBuildings[i];
-                if (kw.Length > 0 && b.DisplayName.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0 &&
-                    b.PrefabId.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                bool blk = ModStorage.NoManualBlocked.Contains(b.PrefabId);
-                bool wht = ModStorage.NoManualWhitelist.Contains(b.PrefabId);
-                bool exc = ModStorage.EffExcluded.Contains(b.PrefabId);
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(ModL10n.F("{0} ({1} · {2}台/臂覆{3})", "{0} ({1} · {2} total/{3} swept)", b.DisplayName, b.PrefabId, b.Count, b.ArmCovered),
-                    ModUiTheme.LabelStyle, GUILayout.ExpandWidth(true));
-                if (ModUiTheme.ToggleButton(ModL10n.T("禁手搬", "Block"), blk, GUILayout.Width(60f)))
-                {
-                    if (blk) ModStorage.NoManualBlocked.Remove(b.PrefabId);
-                    else { ModStorage.NoManualBlocked.Add(b.PrefabId); ModStorage.NoManualWhitelist.Remove(b.PrefabId); }
-                    ModStorage.Save(); SyncLogisticsToGame(false);
-                }
-                if (ModUiTheme.ToggleButton(ModL10n.T("白名单", "Allow"), wht, GUILayout.Width(60f)))
-                {
-                    if (wht) ModStorage.NoManualWhitelist.Remove(b.PrefabId);
-                    else { ModStorage.NoManualWhitelist.Add(b.PrefabId); ModStorage.NoManualBlocked.Remove(b.PrefabId); }
-                    ModStorage.Save(); SyncLogisticsToGame(false);
-                }
-                if (ModUiTheme.ToggleButton(ModL10n.T("排除高效", "Exclude"), exc, GUILayout.Width(72f)))
-                {
-                    if (exc) ModStorage.EffExcluded.Remove(b.PrefabId);
-                    else ModStorage.EffExcluded.Add(b.PrefabId);
-                    ModStorage.Save(); SyncLogisticsToGame(false);
-                }
-                GUILayout.EndHorizontal();
-            }
-            GUILayout.EndScrollView();
-            GUI.enabled = true;
-        }
-
-        void DrawWorkshopPodAndProfiles()
-        {
-            GUI.enabled = _inSave;
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("读取打印舱状态", "Refresh Pod State"), ModUiTheme.AccButtonStyle)) RefreshImmigrantState();
-            if (GUILayout.Button(ModL10n.T("激活打印舱", "Ready Printing Pod"), ModUiTheme.ButtonStyle))
-            {
-                string p, e;
-                if (ExecOk("HELPERCMD PRINTPOD", out p, out e)) { Log(ModL10n.T("[完成] 打印舱已激活", "[Done] Printing Pod ready"), true); RefreshImmigrantState(); }
-                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-            }
-            GUILayout.Label(ModL10n.F("状态：{0} · 选人界面：{1}", "Pod: {0} · Window: {1}",
-                _podAvailable ? ModL10n.T("可打印", "Ready") : (_podTime.ToString("0.#", CultureInfo.InvariantCulture) + "s"),
-                _podOpen ? ModL10n.T("已打开", "Open") : ModL10n.T("未打开", "Closed")), ModUiTheme.SubLabelStyle);
-            GUILayout.EndHorizontal();
-
-            ModUiTheme.BeginCard(ModL10n.T("打印舱当前候选（打开选人界面后可实时重抽或套用方案）", "Current Printing Pod Slots (Open Pod UI in-game to reroll or apply)"));
-            GUILayout.BeginHorizontal();
-            _rerollModel = ModUiTheme.LabeledInput(ModL10n.T("类型(auto/standard/bionic)", "Type (auto/standard/bionic)"), _rerollModel, 175f, 70f);
-            _rerollApt = ModUiTheme.LabeledInput(ModL10n.T("保底兴趣(-随机)", "Guarantee Interest (-=Any)"), _rerollApt, 145f, 80f);
-            GUILayout.EndHorizontal();
-            _podScroll = GUILayout.BeginScrollView(_podScroll, GUILayout.Height(150f));
-            for (int i = 0; i < _podSlots.Count; i++)
-            {
-                ModPodSlotRow s = _podSlots[i];
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(ModL10n.F("槽位{0}", "Slot {0}", s.Index + 1) +
-                    (s.IsPackage ? ModL10n.T(" [补给] ", " [Care Pkg] ") : ModL10n.T(" [人员] ", " [Dupe] ")) + s.Title + " · " + s.Detail,
-                    ModUiTheme.LabelStyle, GUILayout.ExpandWidth(true));
-                if (s.IsPackage)
-                {
-                    if (GUILayout.Button(ModL10n.T("重抽补给", "Reroll Pkg"), ModUiTheme.ChipOffStyle, GUILayout.Width(80f)))
-                    {
-                        string p, e;
-                        if (ExecOk("HELPERCMD IMMIGRANT_RESHUFFLE_PKG " + s.Index, out p, out e)) RefreshImmigrantState();
-                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                    }
-                }
-                else
-                {
-                    if (GUILayout.Button(ModL10n.T("重抽候选", "Reroll"), ModUiTheme.ChipOffStyle, GUILayout.Width(68f)))
-                    {
-                        string p, e;
-                        if (ExecOk("HELPERCMD IMMIGRANT_REROLL_PREVIEW " + s.Index + " " + _rerollModel + " " + _rerollApt, out p, out e))
-                            RefreshImmigrantState();
-                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                    }
-                    if (s.IsStaged && GUILayout.Button(ModL10n.T("确认生效", "Commit"), ModUiTheme.AccButtonStyle, GUILayout.Width(68f)))
-                    {
-                        string p, e;
-                        if (ExecOk("HELPERCMD IMMIGRANT_COMMIT " + s.Index, out p, out e)) RefreshImmigrantState();
-                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                    }
-                    if (ModStorage.Profiles.Count > 0 && _selProfileIdx < ModStorage.Profiles.Count &&
-                        GUILayout.Button(ModL10n.T("套用选中方案", "Apply Preset"), ModUiTheme.ChipOnStyle, GUILayout.Width(96f)))
-                    {
-                        ModDupeProfile prof = ModStorage.Profiles[_selProfileIdx];
-                        string b64 = prof.EncodePayloadBase64();
-                        string p, e;
-                        if (ExecOk("HELPERCMD IMMIGRANT_APPLY_PROFILE " + s.Index + " 1 " + b64, out p, out e))
-                        {
-                            Log(ModL10n.F("[完成] 已将方案「{0}」写入槽位 {1}", "[Done] Preset '{0}' applied to slot {1}", ModL10n.ProfileDisplayName(prof.Name), s.Index + 1), true);
-                            RefreshImmigrantState();
-                        }
-                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                    }
-                }
-                GUILayout.EndHorizontal();
-            }
-            GUILayout.EndScrollView();
-            ModUiTheme.EndCard();
-
-            ModUiTheme.BeginCard(ModL10n.F("复制人预设方案库 ({0} 个)", "Duplicant Presets ({0})", ModStorage.Profiles.Count));
-            _profileScroll = GUILayout.BeginScrollView(_profileScroll, GUILayout.Height(110f));
-            for (int i = 0; i < ModStorage.Profiles.Count; i++)
-            {
-                ModDupeProfile p = ModStorage.Profiles[i];
-                GUILayout.BeginHorizontal();
-                if (ModUiTheme.ToggleButton(ModL10n.ProfileDisplayName(p.Name) + " [" + p.Model + "] " + ModL10n.T("特质:", "Traits:") + string.Join(",", p.Traits.ToArray()), _selProfileIdx == i, GUILayout.ExpandWidth(true)))
-                    _selProfileIdx = i;
-                if (GUILayout.Button(ModL10n.T("套用给第1名活体复制人", "Apply to 1st Dupe"), ModUiTheme.ChipOffStyle, GUILayout.Width(145f)))
-                {
-                    if (_dupesFull.Count == 0) RefreshDupesFull();
-                    if (_dupesFull.Count > 0)
-                    {
-                        EnsureBackupOnce();
-                        string resp, err;
-                        if (ExecOk("HELPERCMD DUPPROFILE_APPLY_LIVE " + _dupesFull[0].InstId + " " + p.EncodePayloadBase64(), out resp, out err))
-                            Log(ModL10n.F("[完成] 已将方案「{0}」套用至 {1}", "[Done] Applied '{0}' to {1}", ModL10n.ProfileDisplayName(p.Name), _dupesFull[0].Name), true);
-                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(err), true);
-                    }
-                }
-                if (GUILayout.Button("×", ModUiTheme.DangerButtonStyle, GUILayout.Width(28f)))
-                {
-                    ModStorage.Profiles.RemoveAt(i);
-                    ModStorage.Save();
-                    if (_selProfileIdx >= ModStorage.Profiles.Count) _selProfileIdx = 0;
-                    break;
-                }
-                GUILayout.EndHorizontal();
-            }
-            GUILayout.EndScrollView();
-
-            GUILayout.BeginHorizontal();
-            _newProfName = ModUiTheme.LabeledInput(ModL10n.T("方案名", "Name"), _newProfName, 48f, 84f);
-            _newProfModel = ModUiTheme.LabeledInput(ModL10n.T("型号", "Type"), _newProfModel, 34f, 64f);
-            _newProfAttrAll = ModUiTheme.LabeledInput(ModL10n.T("12属性", "Attrs"), _newProfAttrAll, 46f, 36f);
-            _newProfTraits = ModUiTheme.LabeledInput(ModL10n.T("特质(逗号分隔)", "Traits (CSV)"), _newProfTraits, 84f, 136f);
-            if (GUILayout.Button(ModL10n.T("新增方案", "Save Preset"), ModUiTheme.AccButtonStyle, GUILayout.Width(76f)))
-            {
-                int v = 10;
-                int.TryParse(_newProfAttrAll, out v);
-                ModDupeProfile np = new ModDupeProfile { Name = _newProfName.Trim(), Model = _newProfModel.Trim() };
-                for (int i = 0; i < ModStorage.DupeAttrDefs.GetLength(0); i++) np.Attrs[ModStorage.DupeAttrDefs[i, 0]] = v;
-                string[] ts = (_newProfTraits ?? "").Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int i = 0; i < ts.Length; i++) np.Traits.Add(ts[i].Trim());
-                ModStorage.Profiles.Add(np);
-                ModStorage.Save();
-                _selProfileIdx = ModStorage.Profiles.Count - 1;
-                Log(ModL10n.T("[完成] 已保存方案：", "[Done] Preset saved: ") + np.Name, true);
-            }
-            GUILayout.EndHorizontal();
-            ModUiTheme.EndCard();
-            GUI.enabled = true;
-        }
-
-        void RefreshLogisticsBuildings()
-        {
-            _logisticsBuildings.Clear();
-            string p, e;
-            if (!ExecOk("HELPERCMD LOGISTICS_BUILDINGS", out p, out e)) return;
-            string[] lines = p.Replace("\r\n", "\n").Split('\n');
-            for (int i = 1; i < lines.Length; i++)
-            {
-                string[] c = lines[i].Split('|');
-                if (c.Length < 6) continue;
-                _logisticsBuildings.Add(new ModLogisticsBldRow
-                {
-                    PrefabId = c[0],
-                    DisplayName = c[1],
-                    Count = ParseI(c, 2),
-                    HasMd = c[3] == "1",
-                    HasStorage = c[4] == "1",
-                    ArmCovered = ParseI(c, 5)
-                });
-            }
-        }
-
-        void SyncLogisticsToGame(bool verbose)
-        {
-            if (!_inSave) return;
-            string p, e;
-            ExecOk("HELPERCMD NOMANUAL_SET " + ModStorage.EncodeNoManualPayload(ModStorage.NoManualEnabled), out p, out e);
-            _noManualStatText = p ?? e ?? "";
-            ExecOk("HELPERCMD EFFSUPPLY_SET " + ModStorage.EncodeEffSupplyPayload(ModStorage.EffSupplyEnabled), out p, out e);
-            _effSupplyStatText = p ?? e ?? "";
-            int mask = (ModStorage.NoManualEnabled ? 1 : 0) | (ModStorage.EffSupplyEnabled ? 2 : 0);
-            ExecOk("LOGISTICSMASK " + mask.ToString(CultureInfo.InvariantCulture), out p, out e);
-            if (verbose) Log(ModL10n.T("[完成] 补给规则已应用", "[Done] Delivery rules applied"), true);
-        }
-
-        void RefreshImmigrantState()
-        {
-            _podSlots.Clear();
-            string p, e;
-            if (!ExecOk("HELPERCMD IMMIGRANT_STATE", out p, out e)) return;
-            string[] lines = p.Replace("\r\n", "\n").Split('\n');
-            string[] hdr = lines[0].Split(' ');
-            for (int i = 0; i < hdr.Length; i++)
-            {
-                int col = hdr[i].IndexOf(':');
-                if (col <= 0) continue;
-                string k = hdr[i].Substring(0, col);
-                string v = hdr[i].Substring(col + 1);
-                if (k == "available") _podAvailable = v == "1";
-                else if (k == "time") float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _podTime);
-                else if (k == "open") _podOpen = v == "1";
-            }
-            for (int i = 1; i < lines.Length; i++)
-            {
-                string[] c = lines[i].Split('|');
-                if (c.Length < 5) continue;
-                bool isPkg = c[0] == "PKG";
-                int idx = ParseI(c, 1);
-                if (isPkg)
-                {
-                    _podSlots.Add(new ModPodSlotRow
-                    {
-                        IsPackage = true,
-                        Index = idx,
-                        Title = c[4],
-                        Detail = "数量 " + (c.Length > 5 ? c[5] : "")
-                    });
-                }
-                else
-                {
-                    _podSlots.Add(new ModPodSlotRow
-                    {
-                        IsPackage = false,
-                        Index = idx,
-                        IsStaged = c[2] == "1",
-                        Title = c[4],
-                        Model = c.Length > 5 ? c[5] : "",
-                        Detail = (c.Length > 7 ? c[7] : "") + " / " + (c.Length > 8 ? c[8] : "")
-                    });
-                }
             }
         }
     }

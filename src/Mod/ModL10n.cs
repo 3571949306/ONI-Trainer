@@ -7,10 +7,17 @@ namespace ONITrainerMod
     {
         static bool s_isEnglish;
         static bool? s_testOverride;
+        public static int LanguageOverride; // 0=auto, 1=zh, 2=en
 
         public static bool IsEnglish
         {
-            get { return s_testOverride.HasValue ? s_testOverride.Value : s_isEnglish; }
+            get
+            {
+                if (s_testOverride.HasValue) return s_testOverride.Value;
+                if (LanguageOverride == 1) return false;
+                if (LanguageOverride == 2) return true;
+                return s_isEnglish;
+            }
         }
 
         internal static void SetTestOverride(bool? forceEnglish)
@@ -120,6 +127,23 @@ namespace ONITrainerMod
             if (rawName == "基建挖建 (高挖建跑)") return "Builder & Digger";
             if (rawName == "仿生精锐 (DLC3)") return "Bionic Ace (DLC3)";
             return rawName;
+        }
+
+        public static string GeyserCategoryName(string cat)
+        {
+            if (string.Equals(cat, "water_geyser", StringComparison.OrdinalIgnoreCase)) return T("水源/液体泉", "Water & Liquid");
+            if (string.Equals(cat, "gas_vent", StringComparison.OrdinalIgnoreCase)) return T("气体喷孔", "Gas Vents");
+            if (string.Equals(cat, "metal_volcano", StringComparison.OrdinalIgnoreCase)) return T("金属火山", "Metal Volcanoes");
+            if (string.Equals(cat, "magma_special", StringComparison.OrdinalIgnoreCase)) return T("岩浆与特殊", "Magma & Special");
+            return T("其他", "Other");
+        }
+
+        public static string GradeLabel(int grade)
+        {
+            if (grade == 1) return "S";
+            if (grade == 2) return "A";
+            if (grade == 3) return "B";
+            return "C";
         }
 
         public static string HumanizeErr(string raw)

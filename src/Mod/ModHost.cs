@@ -20,23 +20,72 @@ namespace ONITrainerMod
         const int WIN_AUTO = 26007;
         const int WIN_GUIDE = 26008;
         const int WIN_TECHTREE = 26009;
+        const int WIN_EFFSUPPLY = 26010;
+        const int WIN_NOMANUAL = 26011;
+        const int WIN_IMMREROLL = 26012;
+        const int WIN_DUPEPROFILES = 26013;
+        const int WIN_DUPEEDIT = 26014;
+        const int WIN_DUPESKILL = 26015;
+        const int WIN_GEYSEREDIT = 26016;
+        const int WIN_DIAG = 26017;
+        const int WIN_SEED = 26018;
+        const int WIN_ELEMPICKER = 26019;
+        const int WIN_SETTINGS = 26020;
 
         bool _showMain;
+        bool _mainShaded;
         bool _showTechTree;
-        bool _capsuleExpanded;
+        bool _techTreeShaded;
+        bool _showEffSupply;
+        bool _effSupplyShaded;
+        bool _showNoManual;
+        bool _noManualShaded;
+        bool _showImmReroll;
+        bool _immRerollShaded;
+        bool _showDupeProfiles;
+        bool _dupeProfilesShaded;
+        bool _showDupeEdit;
+        bool _dupeEditShaded;
+        bool _showDupeSkill;
+        bool _dupeSkillShaded;
+        bool _showGeyserEdit;
+        bool _geyserEditShaded;
+        bool _showDiag;
+        bool _diagShaded;
+        bool _showSeed;
+        bool _seedShaded;
+        bool _showElemPicker;
+        bool _elemPickerShaded;
+        bool _showSettings;
+        bool _settingsShaded;
+
+        bool _infoShaded;
+        bool _geyserShaded;
+        bool _gasShaded;
+        bool _mapShaded;
+        bool _autoShaded;
+        bool _guideShaded;
+
+        int _pendingFrontWinId = -1;
         int _tabIndex;
         bool _inSave;
         float _enteredSaveAt;
         float _nextColonyPollAt;
+        float _nextSpeedPollAt;
         float _nextLangPollAt;
         float _nextResearchStepAt;
+        float _nextPodWatchAt;
+        int _lastAutoAppliedPodHash;
         bool _pendingRestoreToggles;
         float _restoreTogglesAt;
         bool _moraleRestoreRetry;
-        float _capsuleAlpha = 0.42f;
+        bool _gamePaused;
         bool _autoBackupDoneThisSave;
         bool _selfTestDone;
         bool _guiRenderedOnce;
+        float _clearLogConfirmUntil;
+        int _capturingHotkeyIdx = -1;
+        readonly System.Random _modRng = new System.Random();
 
         // 3-layer click-through & keyboard isolation state
         int _lastInputFrame = -1;
@@ -59,6 +108,7 @@ namespace ONITrainerMod
 
         string _colonyInfoText = "";
         string _achText = "";
+        bool _achIsSafe = true;
         string _savePathCache = "";
         string _saveKey = "";
         string _saveName = "";
@@ -78,6 +128,17 @@ namespace ONITrainerMod
         Rect _mapRect;
         Rect _autoRect;
         Rect _techTreeRect;
+        Rect _effSupplyRect;
+        Rect _noManualRect;
+        Rect _immRerollRect;
+        Rect _dupeProfilesRect;
+        Rect _dupeEditRect;
+        Rect _dupeSkillRect;
+        Rect _geyserEditRect;
+        Rect _diagRect;
+        Rect _seedRect;
+        Rect _elemPickerRect;
+        Rect _settingsRect;
 
         readonly List<string> _logs = new List<string>();
         Vector2 _logScroll;
@@ -106,8 +167,9 @@ namespace ONITrainerMod
             }
             Instance = this;
             DontDestroyOnLoad(gameObject);
-            ModL10n.RefreshFromGame();
             ModStorage.EnsureLoaded();
+            ModL10n.LanguageOverride = ModStorage.LanguageMode;
+            ModL10n.RefreshFromGame();
             _showGuide = !ModStorage.GuideDismissed;
             _lastScreenW = Screen.width;
             _lastScreenH = Screen.height;
@@ -121,17 +183,28 @@ namespace ONITrainerMod
         {
             float vw = ModUiTheme.VirtualWidth;
             float vh = ModUiTheme.VirtualHeight;
-            float cx = ModStorage.CapsuleX >= 0f ? ModStorage.CapsuleX : Math.Max(12f, (vw - 440f) * 0.5f);
-            _capsuleRect = new Rect(cx, Math.Max(4f, ModStorage.CapsuleY), 440f, 38f);
-            _mainRect = new Rect(ModStorage.MainX, ModStorage.MainY, 790f, 600f);
+            float cx = ModStorage.CapsuleX >= 0f ? ModStorage.CapsuleX : Math.Max(12f, (vw - 560f) * 0.5f);
+            _capsuleRect = new Rect(cx, Math.Max(4f, ModStorage.CapsuleY), 560f, 38f);
+            _mainRect = new Rect(ModStorage.MainX, ModStorage.MainY, Math.Max(780f, ModStorage.MainW), Math.Max(520f, ModStorage.MainH));
             float ix = ModStorage.InfoX >= 0f ? ModStorage.InfoX : Math.Max(16f, vw - 356f);
             _infoRect = new Rect(ix, ModStorage.InfoY, 340f, 310f);
             float gx = ModStorage.GeyserX >= 0f ? ModStorage.GeyserX : Math.Max(16f, vw - 356f);
-            _geyserRect = new Rect(gx, ModStorage.GeyserY, 340f, 220f);
-            _gasRect = new Rect(ModStorage.GasX, ModStorage.GasY, 560f, 470f);
-            _mapRect = new Rect(ModStorage.MapX, ModStorage.MapY, 560f, 470f);
-            _autoRect = new Rect(ModStorage.AutoX, ModStorage.AutoY, 600f, 470f);
-            _techTreeRect = new Rect(ModStorage.TechTreeX, ModStorage.TechTreeY, 960f, 600f);
+            _geyserRect = new Rect(gx, ModStorage.GeyserY, 340f, 228f);
+            _gasRect = new Rect(ModStorage.GasX, ModStorage.GasY, 580f, 480f);
+            _mapRect = new Rect(ModStorage.MapX, ModStorage.MapY, 580f, 480f);
+            _autoRect = new Rect(ModStorage.AutoX, ModStorage.AutoY, 620f, 480f);
+            _techTreeRect = new Rect(ModStorage.TechTreeX, ModStorage.TechTreeY, 960f, 610f);
+            _effSupplyRect = new Rect(ModStorage.EffSupplyX, ModStorage.EffSupplyY, 920f, 620f);
+            _noManualRect = new Rect(ModStorage.NoManualX, ModStorage.NoManualY, 880f, 580f);
+            _immRerollRect = new Rect(ModStorage.ImmRerollX, ModStorage.ImmRerollY, 880f, 560f);
+            _dupeProfilesRect = new Rect(ModStorage.DupeProfX, ModStorage.DupeProfY, 920f, 600f);
+            _dupeEditRect = new Rect(ModStorage.DupeEditX, ModStorage.DupeEditY, 780f, 540f);
+            _dupeSkillRect = new Rect(ModStorage.DupeSkillX, ModStorage.DupeSkillY, 480f, 420f);
+            _geyserEditRect = new Rect(ModStorage.GeyserEditX, ModStorage.GeyserEditY, 900f, 580f);
+            _diagRect = new Rect(ModStorage.DiagX, ModStorage.DiagY, 900f, 540f);
+            _seedRect = new Rect(ModStorage.SeedX, ModStorage.SeedY, 940f, 620f);
+            _elemPickerRect = new Rect(ModStorage.ElemPickX, ModStorage.ElemPickY, 500f, 520f);
+            _settingsRect = new Rect(ModStorage.SettingsX, ModStorage.SettingsY, 600f, 540f);
             InitGuideRect(vw, vh);
         }
 
@@ -144,6 +217,78 @@ namespace ONITrainerMod
             _lastScreenW = w;
             _lastScreenH = h;
             InitWindowRects();
+        }
+
+        void OpenFloatingWindow(int winId)
+        {
+            _pendingFrontWinId = winId;
+            switch (winId)
+            {
+                case WIN_MAIN: _showMain = true; _mainShaded = false; break;
+                case WIN_INFO: ModStorage.ShowInfoCard = true; _infoShaded = false; ModStorage.Save(); break;
+                case WIN_GEYSER: ModStorage.ShowGeyserTracker = true; _geyserShaded = false; ModStorage.Save(); break;
+                case WIN_GAS: ModStorage.ShowGasOverlay = true; _gasShaded = false; _nextGasPollAt = 0f; ModStorage.Save(); break;
+                case WIN_MAP: ModStorage.ShowMapOverlay = true; _mapShaded = false; _nextMapPollAt = 0f; ModStorage.Save(); break;
+                case WIN_AUTO: ModStorage.ShowAutoOverlay = true; _autoShaded = false; _nextAutoPollAt = 0f; ModStorage.Save(); break;
+                case WIN_TECHTREE:
+                    _showTechTree = true; _techTreeShaded = false;
+                    if (_inSave && _techGraph == null) RefreshTechGraph();
+                    break;
+                case WIN_EFFSUPPLY:
+                    _showEffSupply = true; _effSupplyShaded = false;
+                    if (_inSave) { RefreshEffRadar(); if (_logisticsBuildings.Count == 0) RefreshLogisticsBuildings(); }
+                    break;
+                case WIN_NOMANUAL:
+                    _showNoManual = true; _noManualShaded = false;
+                    if (_inSave) { RefreshNoManualStatus(); RefreshLogisticsBuildings(); }
+                    break;
+                case WIN_IMMREROLL:
+                    _showImmReroll = true; _immRerollShaded = false;
+                    if (_inSave) { EnsureSkillGroupsLoaded(); RefreshImmigrantState(); }
+                    break;
+                case WIN_DUPEPROFILES:
+                    _showDupeProfiles = true; _dupeProfilesShaded = false;
+                    if (_inSave) { EnsureSkillGroupsLoaded(); RefreshTraitCatalog(); RefreshTraitRules(); RefreshDupesFull(); }
+                    break;
+                case WIN_DUPEEDIT:
+                    _showDupeEdit = true; _dupeEditShaded = false;
+                    if (_inSave) { RefreshDupesFull(); RefreshTraitCatalog(); }
+                    break;
+                case WIN_DUPESKILL:
+                    _showDupeSkill = true; _dupeSkillShaded = false;
+                    if (_inSave) RefreshDupeSkills();
+                    break;
+                case WIN_GEYSEREDIT:
+                    _showGeyserEdit = true; _geyserEditShaded = false;
+                    if (_inSave) { RefreshGeysers(); RefreshGeyserCatalog(); }
+                    break;
+                case WIN_DIAG:
+                    _showDiag = true; _diagShaded = false;
+                    if (_inSave) RefreshDiagnostics();
+                    break;
+                case WIN_SEED:
+                    _showSeed = true; _seedShaded = false;
+                    EnsureClustersLoaded();
+                    break;
+                case WIN_ELEMPICKER:
+                    _showElemPicker = true; _elemPickerShaded = false;
+                    if (_inSave) EnsureElementsLoaded();
+                    break;
+                case WIN_SETTINGS:
+                    _showSettings = true; _settingsShaded = false;
+                    break;
+            }
+        }
+
+        void CloseAllOverlays()
+        {
+            ModStorage.ShowInfoCard = false;
+            ModStorage.ShowGeyserTracker = false;
+            ModStorage.ShowGasOverlay = false;
+            ModStorage.ShowMapOverlay = false;
+            ModStorage.ShowAutoOverlay = false;
+            ModStorage.Save();
+            Log(ModL10n.T("[完成] 已关闭全部只读覆盖层浮窗", "[Done] All live overlay windows closed"), true);
         }
 
         void Update()
@@ -170,14 +315,19 @@ namespace ONITrainerMod
             if (_inSave)
             {
                 if (_pendingRestoreToggles && Time.unscaledTime >= _restoreTogglesAt)
-                {
                     RestoreSavedTogglesMod();
+
+                if (Time.unscaledTime >= _nextSpeedPollAt)
+                {
+                    _nextSpeedPollAt = Time.unscaledTime + 0.15f;
+                    PollSpeedStatusMod();
                 }
 
                 if (Time.unscaledTime >= _nextColonyPollAt)
                 {
                     _nextColonyPollAt = Time.unscaledTime + 2.0f;
                     RefreshColonyHeader();
+                    if (_tabIndex == 2) RefreshUndoStatus();
                 }
 
                 if (ModStorage.ResearchQueueAutoEnabled && Time.unscaledTime >= _nextResearchStepAt)
@@ -186,10 +336,14 @@ namespace ONITrainerMod
                     TryAutoStepResearchPlan();
                 }
 
-                if (!_selfTestDone && _guiRenderedOnce && Time.unscaledTime - _enteredSaveAt >= 0.8f)
+                if (ModStorage.ProfileAutoApply && Time.unscaledTime >= _nextPodWatchAt)
                 {
-                    TryRunSelfTestTrigger();
+                    _nextPodWatchAt = Time.unscaledTime + 1.2f;
+                    TickPodAutoApplyWatcher();
                 }
+
+                if (!_selfTestDone && _guiRenderedOnce && Time.unscaledTime - _enteredSaveAt >= 0.8f)
+                    TryRunSelfTestTrigger();
             }
 
             if (_seedSearchActive)
@@ -212,6 +366,8 @@ namespace ONITrainerMod
             _researchErrText = "";
             _researchLastLogKey = "";
             _achText = "";
+            _achIsSafe = true;
+            _lastAutoAppliedPodHash = 0;
             ClearRuntimeCaches();
 
             if (entered)
@@ -219,12 +375,14 @@ namespace ONITrainerMod
                 _enteredSaveAt = Time.unscaledTime;
                 _nextColonyPollAt = 0f;
                 _nextResearchStepAt = Time.unscaledTime + 1.4f;
+                _nextPodWatchAt = Time.unscaledTime + 2.0f;
                 _pendingRestoreToggles = true;
                 _restoreTogglesAt = Time.unscaledTime + 0.8f;
                 _moraleRestoreRetry = false;
                 RefreshSaveIdentity();
                 RefreshColonyHeader();
                 RefreshAchievementHeader();
+                RefreshUndoStatus();
                 SyncLogisticsToGame(false);
                 Log(ModL10n.T("[状态] 已进入殖民地存档 · 功能就绪", "[Ready] Entered colony save · All tools active"), true);
             }
@@ -243,13 +401,22 @@ namespace ONITrainerMod
             _dupesSkill.Clear();
             _dupesFull.Clear();
             _traitCatalog.Clear();
+            _traitRules.Clear();
+            _skillGroups.Clear();
             _geysers.Clear();
             _geyserCatalog.Clear();
             _logisticsBuildings.Clear();
-            _diagText = "";
+            _effRadarRows.Clear();
+            _effEventRows.Clear();
+            _noManualEventRows.Clear();
+            _diagHasData = false;
+            _diagWorlds.Clear();
+            _diagDebris.Clear();
             _snapshots.Clear();
             _snapLoaded = false;
             _speedActive = 1f;
+            _gamePaused = false;
+            _nextSpeedPollAt = 0f;
             _stressCapActive = -1f;
             _moraleExpActive = -1f;
             _moraleBoostActive = -1;
@@ -257,6 +424,60 @@ namespace ONITrainerMod
             _survivalMask = 0;
             _printPodLock = false;
             _techGraph = null;
+            _undoCount = 0;
+            _undoLabel = "";
+        }
+
+        void TickPodAutoApplyWatcher()
+        {
+            ModDupeProfile defProf = FindDefaultProfile();
+            if (defProf == null) return;
+            string p, e;
+            if (!ExecOk("HELPERCMD IMMIGRANT_STATE", out p, out e) || string.IsNullOrEmpty(p)) return;
+            string[] lines = p.Replace("\r\n", "\n").Split('\n');
+            bool open = false;
+            int hash = 0;
+            string[] hdr = lines[0].Split(' ');
+            for (int i = 0; i < hdr.Length; i++)
+            {
+                int col = hdr[i].IndexOf(':');
+                if (col <= 0) continue;
+                string k = hdr[i].Substring(0, col);
+                string v = hdr[i].Substring(col + 1);
+                if (k == "open") open = (v == "1");
+                else if (k == "screenHash") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out hash);
+            }
+            if (!open) { _lastAutoAppliedPodHash = 0; return; }
+            if (hash == 0 || hash == _lastAutoAppliedPodHash) return;
+
+            for (int i = 1; i < lines.Length; i++)
+            {
+                if (!lines[i].StartsWith("CHAR|", StringComparison.Ordinal)) continue;
+                string[] c = lines[i].Split('|');
+                if (c.Length < 2) continue;
+                int slotIdx = ParseI(c, 1);
+                string rp, re;
+                if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD IMMIGRANT_APPLY_PROFILE {0} 1 {1}",
+                    slotIdx, defProf.RollPayloadBase64(_modRng)), out rp, out re))
+                {
+                    _lastAutoAppliedPodHash = hash;
+                    Log(ModL10n.F("[打印舱方案] 已自动将默认方案「{0}」套用至槽位 {1}",
+                        "[Pod Preset] Auto-applied default '{0}' to slot {1}",
+                        ModL10n.ProfileDisplayName(defProf.Name), slotIdx + 1), true);
+                    if (_showImmReroll) RefreshImmigrantState();
+                    break;
+                }
+            }
+        }
+
+        ModDupeProfile FindDefaultProfile()
+        {
+            for (int i = 0; i < ModStorage.Profiles.Count; i++)
+            {
+                if (string.Equals(ModStorage.Profiles[i].Name, ModStorage.DefaultProfileName, StringComparison.OrdinalIgnoreCase))
+                    return ModStorage.Profiles[i];
+            }
+            return ModStorage.Profiles.Count > 0 ? ModStorage.Profiles[0] : null;
         }
 
         void RestoreSavedTogglesMod()
@@ -270,6 +491,7 @@ namespace ONITrainerMod
                 if (ExecOk("STRESS " + ModStorage.SavedStressCap.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
                     _stressCapActive = ModStorage.SavedStressCap;
+                    _stressInput = _stressCapActive.ToString("0", CultureInfo.InvariantCulture);
                     restored.Add(ModL10n.T("压力≤", "Stress<=") + _stressCapActive.ToString("0.#", CultureInfo.InvariantCulture) + "%");
                 }
             }
@@ -278,6 +500,7 @@ namespace ONITrainerMod
                 if (ExecOk("HELPERCMD MORALEALL " + ModStorage.SavedMoraleBoost.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
                     _moraleBoostActive = ModStorage.SavedMoraleBoost;
+                    _moraleInput = _moraleBoostActive.ToString(CultureInfo.InvariantCulture);
                     if (p != null && p.IndexOf("done:0", StringComparison.OrdinalIgnoreCase) >= 0 && !_moraleRestoreRetry)
                     {
                         _moraleRestoreRetry = true;
@@ -295,6 +518,7 @@ namespace ONITrainerMod
                 if (ExecOk("MORALEEXP " + ModStorage.SavedMoraleExp.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
                     _moraleExpActive = ModStorage.SavedMoraleExp;
+                    _moraleExpInput = _moraleExpActive.ToString("0", CultureInfo.InvariantCulture);
                     restored.Add(ModL10n.T("需求≤", "Need<=") + _moraleExpActive.ToString("0.#", CultureInfo.InvariantCulture));
                 }
             }
@@ -303,6 +527,7 @@ namespace ONITrainerMod
                 if (ExecOk("HELPERCMD WORKSPEED " + ModStorage.SavedWorkSpeed.ToString("0.#", CultureInfo.InvariantCulture), out p, out e))
                 {
                     _workSpeedActive = ModStorage.SavedWorkSpeed;
+                    _workSpeedInput = _workSpeedActive.ToString("0", CultureInfo.InvariantCulture);
                     restored.Add(ModL10n.T("效率+", "Work+") + _workSpeedActive.ToString("0.#", CultureInfo.InvariantCulture));
                 }
             }
@@ -359,7 +584,7 @@ namespace ONITrainerMod
                 if (!string.IsNullOrEmpty(sp))
                 {
                     _saveKey = "path_" + ShortModHash8(sp.ToLowerInvariant());
-                    try { _saveName = System.IO.Path.GetFileNameWithoutExtension(sp); } catch { _saveName = sp; }
+                    try { _saveName = Path.GetFileNameWithoutExtension(sp); } catch { _saveName = sp; }
                     ModStorage.GetOrCreateSaveResearchPlan(_saveKey, _saveName, sp, null, false);
                 }
             }
@@ -452,13 +677,33 @@ namespace ONITrainerMod
 
         void HandleGlobalHotkeys()
         {
+            if (_capturingHotkeyIdx >= 0)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    _capturingHotkeyIdx = -1;
+                    return;
+                }
+                for (int i = 0; i < s_bindableKeys.Length; i++)
+                {
+                    if (Input.GetKeyDown(s_bindableKeys[i]))
+                    {
+                        AssignHotkey(_capturingHotkeyIdx, s_bindableKeys[i]);
+                        _capturingHotkeyIdx = -1;
+                        return;
+                    }
+                }
+                return;
+            }
+
             if (!ModStorage.HotkeysEnabled) return;
             if (_typingInMod) return;
 
             bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            if ((alt && Input.GetKeyDown(KeyCode.BackQuote)) || Input.GetKeyDown(KeyCode.F11))
+            if ((alt && Input.GetKeyDown(KeyCode.BackQuote)) || (ModStorage.HkToggleMain != KeyCode.None && Input.GetKeyDown(ModStorage.HkToggleMain)))
             {
                 _showMain = !_showMain;
+                if (_showMain) _pendingFrontWinId = WIN_MAIN;
                 Log(_showMain
                     ? ModL10n.T("[热键] 已展开主面板", "[Hotkey] Main panel opened")
                     : ModL10n.T("[热键] 已收起主面板", "[Hotkey] Main panel hidden"), false);
@@ -466,7 +711,8 @@ namespace ONITrainerMod
             }
             if (alt && Input.GetKeyDown(KeyCode.Z))
             {
-                _capsuleExpanded = !_capsuleExpanded;
+                ModStorage.ShowCapsule = !ModStorage.ShowCapsule;
+                ModStorage.Save();
                 return;
             }
             if (!_inSave) return;
@@ -475,32 +721,53 @@ namespace ONITrainerMod
             if (alt && Input.GetKeyDown(KeyCode.Alpha2)) { SetGameSpeed(3f); return; }
             if (alt && Input.GetKeyDown(KeyCode.Alpha3)) { SetGameSpeed(7f); return; }
 
-            if (Input.GetKeyDown(KeyCode.F5)) { DoResearchAll(); }
-            else if (Input.GetKeyDown(KeyCode.F6)) { DoSkillAddAll(); }
-            else if (Input.GetKeyDown(KeyCode.F7)) { DoSkillMaxAll(); }
-            else if (Input.GetKeyDown(KeyCode.F8)) { DoSpawnSelectedElementAtCursor(); }
-            else if (Input.GetKeyDown(KeyCode.F9)) { DoResearchCurrentPath(); }
-            else if (Input.GetKeyDown(KeyCode.F10))
+            // When the mouse is over a Mod window (_weBlockedGame == true), KInputManager.devToolFocus suppresses game hotkeys.
+            // Intercept Space / Tab here so pause & speed cycling still work seamlessly without double-triggering.
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            if (_weBlockedGame && !alt && !ctrl && !shift)
             {
-                _showMain = true;
-                _tabIndex = 1;
-                RefreshDupeSkills();
+                if (Input.GetKeyDown(KeyCode.Space)) { ToggleGamePauseMod(); return; }
+                if (Input.GetKeyDown(KeyCode.Tab)) { CycleGameSpeedMod(); return; }
             }
+
+            if (ModStorage.HkResearchAll != KeyCode.None && Input.GetKeyDown(ModStorage.HkResearchAll)) DoResearchAll();
+            else if (ModStorage.HkSkillAdd != KeyCode.None && Input.GetKeyDown(ModStorage.HkSkillAdd)) DoSkillAddAll();
+            else if (ModStorage.HkSkillMax != KeyCode.None && Input.GetKeyDown(ModStorage.HkSkillMax)) DoSkillMaxAll();
+            else if (ModStorage.HkSpawnCursor != KeyCode.None && Input.GetKeyDown(ModStorage.HkSpawnCursor)) DoSpawnSelectedElementAtCursor();
+            else if (ModStorage.HkResearchPath != KeyCode.None && Input.GetKeyDown(ModStorage.HkResearchPath)) DoResearchCurrentPath();
+            else if (ModStorage.HkDupeSkill != KeyCode.None && Input.GetKeyDown(ModStorage.HkDupeSkill)) OpenFloatingWindow(WIN_DUPESKILL);
+        }
+
+        static Rect EffectiveWindowRect(Rect r, bool shaded)
+        {
+            return shaded ? new Rect(r.x, r.y, r.width, 42f) : r;
         }
 
         bool IsVirtualPointOverAnyVisibleModRect(Vector2 virtPt)
         {
-            if (_capsuleRect.Contains(virtPt)) return true;
-            if (_showGuide && _guideRect.Contains(virtPt)) return true;
-            if (_showMain && _mainRect.Contains(virtPt)) return true;
-            if (_showTechTree && _techTreeRect.Contains(virtPt)) return true;
+            if (ModStorage.ShowCapsule && _capsuleRect.Contains(virtPt)) return true;
+            if (_showGuide && EffectiveWindowRect(_guideRect, _guideShaded).Contains(virtPt)) return true;
+            if (_showMain && EffectiveWindowRect(_mainRect, _mainShaded).Contains(virtPt)) return true;
+            if (_showTechTree && EffectiveWindowRect(_techTreeRect, _techTreeShaded).Contains(virtPt)) return true;
+            if (_showEffSupply && EffectiveWindowRect(_effSupplyRect, _effSupplyShaded).Contains(virtPt)) return true;
+            if (_showNoManual && EffectiveWindowRect(_noManualRect, _noManualShaded).Contains(virtPt)) return true;
+            if (_showImmReroll && EffectiveWindowRect(_immRerollRect, _immRerollShaded).Contains(virtPt)) return true;
+            if (_showDupeProfiles && EffectiveWindowRect(_dupeProfilesRect, _dupeProfilesShaded).Contains(virtPt)) return true;
+            if (_showDupeEdit && EffectiveWindowRect(_dupeEditRect, _dupeEditShaded).Contains(virtPt)) return true;
+            if (_showDupeSkill && EffectiveWindowRect(_dupeSkillRect, _dupeSkillShaded).Contains(virtPt)) return true;
+            if (_showGeyserEdit && EffectiveWindowRect(_geyserEditRect, _geyserEditShaded).Contains(virtPt)) return true;
+            if (_showDiag && EffectiveWindowRect(_diagRect, _diagShaded).Contains(virtPt)) return true;
+            if (_showSeed && EffectiveWindowRect(_seedRect, _seedShaded).Contains(virtPt)) return true;
+            if (_showElemPicker && EffectiveWindowRect(_elemPickerRect, _elemPickerShaded).Contains(virtPt)) return true;
+            if (_showSettings && EffectiveWindowRect(_settingsRect, _settingsShaded).Contains(virtPt)) return true;
             if (_inSave)
             {
-                if (ModStorage.ShowInfoCard && _infoRect.Contains(virtPt)) return true;
-                if (ModStorage.ShowGeyserTracker && _geyserRect.Contains(virtPt)) return true;
-                if (ModStorage.ShowGasOverlay && _gasRect.Contains(virtPt)) return true;
-                if (ModStorage.ShowMapOverlay && _mapRect.Contains(virtPt)) return true;
-                if (ModStorage.ShowAutoOverlay && _autoRect.Contains(virtPt)) return true;
+                if (ModStorage.ShowInfoCard && EffectiveWindowRect(_infoRect, _infoShaded).Contains(virtPt)) return true;
+                if (ModStorage.ShowGeyserTracker && EffectiveWindowRect(_geyserRect, _geyserShaded).Contains(virtPt)) return true;
+                if (ModStorage.ShowGasOverlay && EffectiveWindowRect(_gasRect, _gasShaded).Contains(virtPt)) return true;
+                if (ModStorage.ShowMapOverlay && EffectiveWindowRect(_mapRect, _mapShaded).Contains(virtPt)) return true;
+                if (ModStorage.ShowAutoOverlay && EffectiveWindowRect(_autoRect, _autoShaded).Contains(virtPt)) return true;
             }
             return false;
         }
@@ -672,12 +939,15 @@ namespace ONITrainerMod
                 else if (k == "dupes") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out dupes);
                 else if (k == "stress") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out stress);
                 else if (k == "morale") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out morale);
+                else if (k == "paused") _gamePaused = (v == "1");
+                else if (k == "speed") { float spv; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out spv) && spv > 0.05f) _speedActive = spv; }
             }
             if (cycle > 0)
             {
+                double pctShown = pct <= 1.05 ? (pct * 100.0) : pct;
                 _colonyInfoText = ModL10n.F("第 {0} 周期 ({1:0}%) · {2} 人 · 均压 {3:0.#}% · 士气 {4:0.#}",
                     "Cycle {0} ({1:0}%) · {2} Dupes · Stress {3:0.#}% · Morale {4:0.#}",
-                    cycle, pct * 100.0, dupes, stress < 0 ? 0 : stress, morale < 0 ? 0 : morale);
+                    cycle, pctShown, dupes, stress < 0 ? 0 : stress, morale < 0 ? 0 : morale);
             }
         }
 
@@ -686,15 +956,16 @@ namespace ONITrainerMod
             string p, err;
             if (ExecOk("HELPERCMD ACHIEVEMENTSTATE", out p, out err))
             {
-                _achText = p.Contains("debug:0") && p.Contains("sandbox:0")
-                    ? ModL10n.T("成就正常", "Achievements Active")
-                    : ModL10n.T("沙盒/调试模式已开启", "Debug/Sandbox Mode");
+                _achIsSafe = p.Contains("debug:0") && p.Contains("sandbox:0");
+                _achText = _achIsSafe
+                    ? ModL10n.T("Mod 模式（成就已禁用）", "Mod Mode (Achievements Disabled)")
+                    : ModL10n.T("Mod + 沙盒/调试（成就已禁用）", "Mod + Sandbox/Debug (Achievements Disabled)");
             }
         }
 
         void EnsureBackupOnce()
         {
-            if (_autoBackupDoneThisSave || !_inSave) return;
+            if (!ModStorage.AutoBackupEnabled || _autoBackupDoneThisSave || !_inSave) return;
             _autoBackupDoneThisSave = true;
             string sp = ResolveSavePath();
             if (!string.IsNullOrEmpty(sp))
@@ -748,7 +1019,7 @@ namespace ONITrainerMod
         {
             string line = "[" + System.DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "] " + msg;
             _logs.Add(line);
-            if (_logs.Count > 150) _logs.RemoveAt(0);
+            if (_logs.Count > 200) _logs.RemoveAt(0);
             _logScroll.y = 100000f;
             if (showToast)
             {
@@ -764,6 +1035,16 @@ namespace ONITrainerMod
             ModUiTheme.EnsureInitialized();
             SyncRectsFromStorageOnScreenChange();
 
+            // Prevent IMGUI from letting Space/Tab activate focused buttons or jump focus while in-game.
+            Event topEv = Event.current;
+            if (_inSave && !_typingInMod && _capturingHotkeyIdx < 0 && topEv != null &&
+                (topEv.type == EventType.KeyDown || topEv.type == EventType.KeyUp) &&
+                !topEv.alt && !topEv.control && !topEv.shift &&
+                (topEv.keyCode == KeyCode.Space || topEv.keyCode == KeyCode.Tab))
+            {
+                topEv.Use();
+            }
+
             if (Event.current.type == EventType.MouseDown)
             {
                 Vector2 evVirt = ModUiTheme.ScreenToVirtual(Event.current.mousePosition);
@@ -778,135 +1059,162 @@ namespace ONITrainerMod
             float vw = ModUiTheme.VirtualWidth;
             float vh = ModUiTheme.VirtualHeight;
 
-            // 1. Mini Floating Capsule (auto width, single line, drag-remembered)
-            string capText = _inSave ? _colonyInfoText : ModL10n.T("ONI-Trainer · 主菜单", "ONI-Trainer · Main Menu");
-            float textW = ModUiTheme.CapsuleLabelStyle != null
-                ? ModUiTheme.CapsuleLabelStyle.CalcSize(new GUIContent(capText)).x
-                : (capText.Length * 11f);
-            float rightBtnsW = _inSave ? 228f : 114f;
-            float minCapW = _capsuleExpanded ? 510f : (_inSave ? 440f : 310f);
-            float targetCapW = Math.Max(minCapW, textW + rightBtnsW + 42f);
-            float maxCapW = Math.Max(300f, vw - 16f);
-            if (targetCapW > maxCapW) targetCapW = maxCapW;
-            _capsuleRect.width = targetCapW;
-            _capsuleRect.height = _capsuleExpanded ? 124f : 38f;
-            if (ModStorage.CapsuleX < 0f)
-                _capsuleRect.x = Math.Max(12f, (vw - _capsuleRect.width) * 0.5f);
-
-            bool capHover = _capsuleRect.Contains(Event.current.mousePosition);
-            float targetAlpha = (capHover || _capsuleExpanded || _showMain || _showGuide) ? ModStorage.HoverOpacity : ModStorage.IdleOpacity;
-            _capsuleAlpha = Mathf.MoveTowards(_capsuleAlpha, targetAlpha, Time.unscaledDeltaTime * 3.5f);
-
-            Color prevCol = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, _capsuleAlpha);
-            _capsuleRect = ClampVirtualRect(_capsuleRect, vw, vh);
-            Rect capBefore = _capsuleRect;
-            _capsuleRect = GUI.Window(WIN_CAPSULE, _capsuleRect, DrawCapsuleWindow, "", ModUiTheme.CapsuleStyle);
-            if (MovedByUser(capBefore, _capsuleRect))
+            // 1. Compact status capsule: save status + one button to open the main window
+            if (ModStorage.ShowCapsule)
             {
-                ModStorage.CapsuleX = _capsuleRect.x;
-                ModStorage.CapsuleY = _capsuleRect.y;
-                _rectsDirty = true;
+                string capText = CapsuleStatusText();
+                float textW = ModUiTheme.CapsuleLabelStyle != null
+                    ? ModUiTheme.CapsuleLabelStyle.CalcSize(new GUIContent(capText)).x
+                    : (capText.Length * 11f);
+                float targetCapW = Math.Max(300f, textW + 150f);
+                float maxCapW = Math.Max(300f, vw - 16f);
+                if (targetCapW > maxCapW) targetCapW = maxCapW;
+                _capsuleRect.width = targetCapW;
+                _capsuleRect.height = 34f;
+                if (ModStorage.CapsuleX < 0f)
+                    _capsuleRect.x = Math.Max(12f, (vw - _capsuleRect.width) * 0.5f);
+
+                _capsuleRect = ClampVirtualRect(_capsuleRect, vw, vh);
+                Rect capBefore = _capsuleRect;
+                _capsuleRect = GUI.Window(WIN_CAPSULE, _capsuleRect, DrawCapsuleWindow, "", ModUiTheme.CapsuleStyle);
+                if (MovedByUser(capBefore, _capsuleRect))
+                {
+                    ModStorage.CapsuleX = _capsuleRect.x;
+                    ModStorage.CapsuleY = _capsuleRect.y;
+                    _rectsDirty = true;
+                }
             }
-            GUI.color = prevCol;
 
             // 2. Toast notification beneath capsule (non-interactive)
             if (!string.IsNullOrEmpty(_toastMsg) && Time.unscaledTime < _toastUntil)
             {
-                Rect tr = new Rect(_capsuleRect.x, _capsuleRect.yMax + 4f, Math.Max(360f, _capsuleRect.width), 24f);
+                Rect tr = ModStorage.ShowCapsule
+                    ? new Rect(_capsuleRect.x, _capsuleRect.yMax + 4f, Math.Max(360f, _capsuleRect.width), 24f)
+                    : new Rect(Math.Max(12f, (vw - 420f) * 0.5f), 12f, 420f, 24f);
                 GUI.Label(tr, _toastMsg, _toastIsErr ? ModUiTheme.ToastErrStyle : ModUiTheme.ToastOkStyle);
             }
 
-            // 3. Main 7-Tab Window
+            // 3. EXE-Style Floating Main Window
             if (_showMain)
             {
-                _mainRect = ClampVirtualRect(_mainRect, vw, vh);
-                Rect mainBefore = _mainRect;
-                _mainRect = GUI.Window(WIN_MAIN, _mainRect, DrawMainWindow,
-                    ModL10n.T("ONI-Trainer 修改器 v2.3", "ONI-Trainer v2.3"),
-                    ModUiTheme.WindowStyle);
-                if (MovedByUser(mainBefore, _mainRect))
+                Rect drawR = EffectiveWindowRect(_mainRect, _mainShaded);
+                drawR = ClampVirtualRect(drawR, vw, vh);
+                Rect mainBefore = drawR;
+                Rect outR = GUI.Window(WIN_MAIN, drawR, DrawMainWindow, "", ModUiTheme.WindowStyle);
+                if (MovedByUser(mainBefore, outR))
                 {
+                    _mainRect.x = outR.x;
+                    _mainRect.y = outR.y;
                     ModStorage.MainX = _mainRect.x;
                     ModStorage.MainY = _mainRect.y;
                     _rectsDirty = true;
                 }
+                else
+                {
+                    _mainRect.x = outR.x;
+                    _mainRect.y = outR.y;
+                }
             }
 
-            // 4. Floating Overlays (in save)
+            // 4. Dedicated Pop-Out Floating Windows (matching EXE dialogs)
+            DrawManagedWindow(WIN_EFFSUPPLY, _showEffSupply, ref _effSupplyRect, _effSupplyShaded, DrawEffSupplyWindow,
+                ModStorage.EffMagicMode > 0 ? ModUiTheme.FloatingPurpleWindowStyle : ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.EffSupplyX = r.x; ModStorage.EffSupplyY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_NOMANUAL, _showNoManual, ref _noManualRect, _noManualShaded, DrawNoManualWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.NoManualX = r.x; ModStorage.NoManualY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_IMMREROLL, _showImmReroll, ref _immRerollRect, _immRerollShaded, DrawImmRerollWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.ImmRerollX = r.x; ModStorage.ImmRerollY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_DUPEPROFILES, _showDupeProfiles, ref _dupeProfilesRect, _dupeProfilesShaded, DrawDupeProfilesWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.DupeProfX = r.x; ModStorage.DupeProfY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_DUPEEDIT, _showDupeEdit, ref _dupeEditRect, _dupeEditShaded, DrawDupeEditWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.DupeEditX = r.x; ModStorage.DupeEditY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_DUPESKILL, _showDupeSkill, ref _dupeSkillRect, _dupeSkillShaded, DrawDupeSkillWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.DupeSkillX = r.x; ModStorage.DupeSkillY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_GEYSEREDIT, _showGeyserEdit, ref _geyserEditRect, _geyserEditShaded, DrawGeyserEditWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.GeyserEditX = r.x; ModStorage.GeyserEditY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_DIAG, _showDiag, ref _diagRect, _diagShaded, DrawDiagWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.DiagX = r.x; ModStorage.DiagY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_SEED, _showSeed, ref _seedRect, _seedShaded, DrawSeedWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.SeedX = r.x; ModStorage.SeedY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_ELEMPICKER, _showElemPicker, ref _elemPickerRect, _elemPickerShaded, DrawElemPickerWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.ElemPickX = r.x; ModStorage.ElemPickY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_SETTINGS, _showSettings, ref _settingsRect, _settingsShaded, DrawSettingsWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.SettingsX = r.x; ModStorage.SettingsY = r.y; }, vw, vh);
+
+            // 5. Live In-Save Overlays
             if (_inSave)
             {
-                if (ModStorage.ShowInfoCard)
-                {
-                    _infoRect = ClampVirtualRect(_infoRect, vw, vh);
-                    Rect b = _infoRect;
-                    _infoRect = GUI.Window(WIN_INFO, _infoRect, DrawInfoCardWindow, ModL10n.T("增强信息卡", "Hover Info Card"), ModUiTheme.FloatingWindowStyle);
-                    if (MovedByUser(b, _infoRect)) { ModStorage.InfoX = _infoRect.x; ModStorage.InfoY = _infoRect.y; _rectsDirty = true; }
-                }
-                if (ModStorage.ShowGeyserTracker)
-                {
-                    _geyserRect = ClampVirtualRect(_geyserRect, vw, vh);
-                    Rect b = _geyserRect;
-                    _geyserRect = GUI.Window(WIN_GEYSER, _geyserRect, DrawGeyserTrackerWindow, ModL10n.T("喷泉周期提示", "Geyser Timer"), ModUiTheme.FloatingWindowStyle);
-                    if (MovedByUser(b, _geyserRect)) { ModStorage.GeyserX = _geyserRect.x; ModStorage.GeyserY = _geyserRect.y; _rectsDirty = true; }
-                }
-                if (ModStorage.ShowGasOverlay)
-                {
-                    _gasRect = ClampVirtualRect(_gasRect, vw, vh);
-                    Rect b = _gasRect;
-                    _gasRect = GUI.Window(WIN_GAS, _gasRect, DrawGasOverlayWindow, ModL10n.T("气体分布视图", "Gas Distribution Map"), ModUiTheme.FloatingWindowStyle);
-                    if (MovedByUser(b, _gasRect)) { ModStorage.GasX = _gasRect.x; ModStorage.GasY = _gasRect.y; _rectsDirty = true; }
-                }
-                if (ModStorage.ShowMapOverlay)
-                {
-                    _mapRect = ClampVirtualRect(_mapRect, vw, vh);
-                    Rect b = _mapRect;
-                    _mapRect = GUI.Window(WIN_MAP, _mapRect, DrawMapOverlayWindow, ModL10n.T("实时元素地图", "Live Element Map"), ModUiTheme.FloatingWindowStyle);
-                    if (MovedByUser(b, _mapRect)) { ModStorage.MapX = _mapRect.x; ModStorage.MapY = _mapRect.y; _rectsDirty = true; }
-                }
-                if (ModStorage.ShowAutoOverlay)
-                {
-                    _autoRect = ClampVirtualRect(_autoRect, vw, vh);
-                    Rect b = _autoRect;
-                    _autoRect = GUI.Window(WIN_AUTO, _autoRect, DrawAutoOverlayWindow, ModL10n.T("自动化信号视图", "Automation Signal Map"), ModUiTheme.FloatingWindowStyle);
-                    if (MovedByUser(b, _autoRect)) { ModStorage.AutoX = _autoRect.x; ModStorage.AutoY = _autoRect.y; _rectsDirty = true; }
-                }
+                DrawManagedWindow(WIN_INFO, ModStorage.ShowInfoCard, ref _infoRect, _infoShaded, DrawInfoCardWindow,
+                    ModUiTheme.FloatingWindowStyle,
+                    delegate(Rect r) { ModStorage.InfoX = r.x; ModStorage.InfoY = r.y; }, vw, vh);
+                DrawManagedWindow(WIN_GEYSER, ModStorage.ShowGeyserTracker, ref _geyserRect, _geyserShaded, DrawGeyserTrackerWindow,
+                    ModUiTheme.FloatingWindowStyle,
+                    delegate(Rect r) { ModStorage.GeyserX = r.x; ModStorage.GeyserY = r.y; }, vw, vh);
+                DrawManagedWindow(WIN_GAS, ModStorage.ShowGasOverlay, ref _gasRect, _gasShaded, DrawGasOverlayWindow,
+                    ModUiTheme.FloatingWindowStyle,
+                    delegate(Rect r) { ModStorage.GasX = r.x; ModStorage.GasY = r.y; }, vw, vh);
+                DrawManagedWindow(WIN_MAP, ModStorage.ShowMapOverlay, ref _mapRect, _mapShaded, DrawMapOverlayWindow,
+                    ModUiTheme.FloatingWindowStyle,
+                    delegate(Rect r) { ModStorage.MapX = r.x; ModStorage.MapY = r.y; }, vw, vh);
+                DrawManagedWindow(WIN_AUTO, ModStorage.ShowAutoOverlay, ref _autoRect, _autoShaded, DrawAutoOverlayWindow,
+                    ModUiTheme.FloatingWindowStyle,
+                    delegate(Rect r) { ModStorage.AutoX = r.x; ModStorage.AutoY = r.y; }, vw, vh);
             }
 
-            // 4b. Pop-out Interactive Tech Tree Planner
-            if (_showTechTree)
-            {
-                _techTreeRect = ClampVirtualRect(_techTreeRect, vw, vh);
-                Rect tb = _techTreeRect;
-                _techTreeRect = GUI.Window(WIN_TECHTREE, _techTreeRect, DrawTechTreeWindow,
-                    ModL10n.T("研究计划 · 互动科技树", "Research Planner · Interactive Tech Tree"),
-                    ModUiTheme.WindowStyle);
-                if (MovedByUser(tb, _techTreeRect))
-                {
-                    ModStorage.TechTreeX = _techTreeRect.x;
-                    ModStorage.TechTreeY = _techTreeRect.y;
-                    _rectsDirty = true;
-                }
-            }
+            // 6. Pop-out Interactive Tech Tree Planner
+            DrawManagedWindow(WIN_TECHTREE, _showTechTree, ref _techTreeRect, _techTreeShaded, DrawTechTreeWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.TechTreeX = r.x; ModStorage.TechTreeY = r.y; }, vw, vh);
 
-            // 5. First-Launch Paged Guide Window (front-most)
-            if (_showGuide)
+            // 7. First-Launch Paged Guide Window (front-most)
+            DrawManagedWindow(WIN_GUIDE, _showGuide, ref _guideRect, _guideShaded, DrawGuideWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.GuideX = r.x; ModStorage.GuideY = r.y; }, vw, vh);
+
+            if (_pendingFrontWinId > 0)
             {
-                _guideRect = ClampVirtualRect(_guideRect, vw, vh);
-                Rect gBefore = _guideRect;
-                _guideRect = GUI.Window(WIN_GUIDE, _guideRect, DrawGuideWindow,
-                    ModL10n.T("新手引导与功能总览", "Quick Start & Feature Guide"),
-                    ModUiTheme.WindowStyle);
-                if (MovedByUser(gBefore, _guideRect))
-                {
-                    ModStorage.GuideX = _guideRect.x;
-                    ModStorage.GuideY = _guideRect.y;
-                    _rectsDirty = true;
-                }
+                GUI.BringWindowToFront(_pendingFrontWinId);
+                _pendingFrontWinId = -1;
             }
 
             GUI.matrix = prevMat;
             FlushDirtyRectsIfNeeded(false);
+        }
+
+        void DrawManagedWindow(int winId, bool visible, ref Rect backingRect, bool shaded, GUI.WindowFunction fn, GUIStyle style, Action<Rect> onMoved, float vw, float vh)
+        {
+            if (!visible) return;
+            Rect drawR = EffectiveWindowRect(backingRect, shaded);
+            drawR = ClampVirtualRect(drawR, vw, vh);
+            Rect before = drawR;
+            Rect outR = GUI.Window(winId, drawR, fn, "", style);
+            backingRect.x = outR.x;
+            backingRect.y = outR.y;
+            if (MovedByUser(before, outR))
+            {
+                if (onMoved != null) onMoved(backingRect);
+                _rectsDirty = true;
+            }
         }
 
         static bool MovedByUser(Rect before, Rect after)
@@ -929,8 +1237,8 @@ namespace ONITrainerMod
 
         static Rect ClampVirtualRect(Rect r, float vw, float vh)
         {
-            if (r.width > vw - 16f) r.width = Math.Max(260f, vw - 16f);
-            if (r.height > vh - 16f) r.height = Math.Max(120f, vh - 16f);
+            if (r.width > vw - 12f) r.width = Math.Max(260f, vw - 12f);
+            if (r.height > vh - 12f) r.height = Math.Max(42f, vh - 12f);
             if (r.x < 4f) r.x = 4f;
             if (r.y < 4f) r.y = 4f;
             if (r.xMax > vw - 4f) r.x = Math.Max(4f, vw - r.width - 4f);
@@ -938,100 +1246,205 @@ namespace ONITrainerMod
             return r;
         }
 
-        void DrawCapsuleWindow(int id)
+        string CapsuleStatusText()
         {
-            string capText = _inSave ? _colonyInfoText : ModL10n.T("ONI-Trainer · 主菜单", "ONI-Trainer · Main Menu");
-
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("⋮⋮", ModUiTheme.DragGripStyle, GUILayout.Width(14f), GUILayout.Height(24f));
-            GUILayout.Label(capText, ModUiTheme.CapsuleLabelStyle, GUILayout.ExpandWidth(true), GUILayout.Height(24f));
-            if (_inSave)
-            {
-                if (GUILayout.Button("0.5×", Math.Abs(_speedActive - 0.5f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(36f), GUILayout.Height(24f))) SetGameSpeed(0.5f);
-                if (GUILayout.Button("1×", Math.Abs(_speedActive - 1f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(1f);
-                if (GUILayout.Button("3×", Math.Abs(_speedActive - 3f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(3f);
-                if (GUILayout.Button("5×", Math.Abs(_speedActive - 5f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(5f);
-                if (GUILayout.Button("7×", Math.Abs(_speedActive - 7f) < 0.01f ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f), GUILayout.Height(24f))) SetGameSpeed(7f);
-            }
-            if (GUILayout.Button(_capsuleExpanded ? "▲" : "▼", ModUiTheme.ChipOffStyle, GUILayout.Width(26f), GUILayout.Height(24f)))
-                _capsuleExpanded = !_capsuleExpanded;
-            if (GUILayout.Button(_showMain ? ModL10n.T("收起", "Hide") : ModL10n.T("主面板", "Panel"),
-                _showMain ? ModUiTheme.ChipOnStyle : ModUiTheme.AccButtonStyle, GUILayout.Width(58f), GUILayout.Height(24f)))
-                _showMain = !_showMain;
-            GUILayout.EndHorizontal();
-
-            if (_capsuleExpanded)
-            {
-                GUILayout.Space(5f);
-                GUILayout.BeginHorizontal();
-                GUI.enabled = _inSave;
-                if (GUILayout.Button(ModL10n.T("F5全科技", "F5 Tech"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f))) DoResearchAll();
-                if (GUILayout.Button(ModL10n.T("F6技能+1", "F6 +1 Skill"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f))) DoSkillAddAll();
-                if (GUILayout.Button(ModL10n.T("F7全精通", "F7 Max Skill"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f))) DoSkillMaxAll();
-                if (GUILayout.Button(ModL10n.T("揭开全图", "Reveal Map"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f))) DoRevealMap();
-                if (GUILayout.Button(ModL10n.T("全员补满", "Heal All"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f))) DoHealAllNow();
-                GUI.enabled = true;
-                GUILayout.EndHorizontal();
-
-                GUILayout.Space(3f);
-                GUILayout.BeginHorizontal();
-                GUI.enabled = _inSave;
-                if (ModUiTheme.ToggleButton(ModL10n.T("信息卡", "Info Card"), ModStorage.ShowInfoCard, GUILayout.Height(24f))) { ModStorage.ShowInfoCard = !ModStorage.ShowInfoCard; ModStorage.Save(); }
-                if (ModUiTheme.ToggleButton(ModL10n.T("喷泉提示", "Geyser Timer"), ModStorage.ShowGeyserTracker, GUILayout.Height(24f))) { ModStorage.ShowGeyserTracker = !ModStorage.ShowGeyserTracker; ModStorage.Save(); }
-                if (ModUiTheme.ToggleButton(ModL10n.T("气体图", "Gas Map"), ModStorage.ShowGasOverlay, GUILayout.Height(24f))) { ModStorage.ShowGasOverlay = !ModStorage.ShowGasOverlay; ModStorage.Save(); }
-                if (ModUiTheme.ToggleButton(ModL10n.T("元素图", "Element Map"), ModStorage.ShowMapOverlay, GUILayout.Height(24f))) { ModStorage.ShowMapOverlay = !ModStorage.ShowMapOverlay; ModStorage.Save(); }
-                if (ModUiTheme.ToggleButton(ModL10n.T("信号图", "Signal Map"), ModStorage.ShowAutoOverlay, GUILayout.Height(24f))) { ModStorage.ShowAutoOverlay = !ModStorage.ShowAutoOverlay; ModStorage.Save(); }
-                GUI.enabled = true;
-                GUILayout.EndHorizontal();
-            }
-
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, _capsuleExpanded ? 124f : 38f));
+            if (!_inSave)
+                return ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
+            string s = _colonyInfoText;
+            if (_gamePaused) s += ModL10n.T(" · 已暂停", " · Paused");
+            return s;
         }
 
-        void DrawMainWindow(int id)
+        void DrawCapsuleWindow(int id)
         {
             GUILayout.BeginHorizontal();
-            GUILayout.Label(_colonyInfoText, ModUiTheme.CapsuleLabelStyle, GUILayout.ExpandWidth(true), GUILayout.Height(24f));
-            if (!string.IsNullOrEmpty(_achText))
-                GUILayout.Label(_achText, _achText == ModL10n.T("成就正常", "Achievements Active") ? ModUiTheme.BadgeOkStyle : ModUiTheme.BadgeWarnStyle);
-            if (GUILayout.Button(ModL10n.T("引导 ?", "Guide ?"), ModUiTheme.ChipOffStyle, GUILayout.Width(64f), GUILayout.Height(24f)))
-                OpenGuide(0);
-            if (GUILayout.Button(ModL10n.T("隐藏 (Alt+~)", "Hide (Alt+~)"), ModUiTheme.ChipOffStyle, GUILayout.Width(96f), GUILayout.Height(24f)))
-                _showMain = false;
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(4f);
-            string[] tabs = new string[]
+            GUILayout.Label("⋮⋮", ModUiTheme.DragGripStyle, GUILayout.Width(14f), GUILayout.Height(22f));
+            Rect dotR = GUILayoutUtility.GetRect(10f, 22f, GUILayout.Width(10f), GUILayout.Height(22f));
+            ModUiTheme.DrawCircle(new Rect(dotR.x + 1f, dotR.y + 7f, 8f, 8f), _inSave ? (_gamePaused ? ModUiTheme.Warn : ModUiTheme.Acc) : ModUiTheme.Warn);
+            GUILayout.Label(CapsuleStatusText(), ModUiTheme.CapsuleLabelStyle, GUILayout.ExpandWidth(true), GUILayout.Height(22f));
+            if (GUILayout.Button(_showMain ? ModL10n.T("收起主窗口", "Hide Panel") : ModL10n.T("打开主窗口", "Open Panel"),
+                _showMain ? ModUiTheme.ChipOnStyle : ModUiTheme.AccButtonStyle, GUILayout.Width(96f), GUILayout.Height(22f)))
             {
-                ModL10n.T("常用功能", "General"),
-                ModL10n.T("复制人", "Duplicants"),
-                ModL10n.T("物质与喷泉", "World & Geysers"),
-                ModL10n.T("实用辅助", "Utilities"),
-                ModL10n.T("快照与体检", "Snapshots"),
-                ModL10n.T("种子预览", "Seeds"),
-                ModL10n.T("设置与记录", "Settings")
-            };
-            GUILayout.BeginHorizontal();
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                if (GUILayout.Button(tabs[i], _tabIndex == i ? ModUiTheme.AccButtonStyle : ModUiTheme.ButtonStyle))
-                    _tabIndex = i;
+                _showMain = !_showMain;
+                if (_showMain) _pendingFrontWinId = WIN_MAIN;
             }
             GUILayout.EndHorizontal();
+            GUI.DragWindow(new Rect(0f, 0f, 10000f, 34f));
+        }
+        void DrawMainWindow(int id)
+        {
+            // EXE-style top brand header bar
+            Rect hdr = GUILayoutUtility.GetRect(100f, _mainShaded ? 32f : 62f, GUILayout.ExpandWidth(true), GUILayout.Height(_mainShaded ? 32f : 62f));
+            ModUiTheme.DrawSolidRect(hdr, ModUiTheme.Card);
+            ModUiTheme.DrawSolidRect(new Rect(hdr.x, hdr.y, 4f, hdr.height), ModUiTheme.Acc);
+
+            if (_mainShaded)
+            {
+                GUI.Label(new Rect(hdr.x + 12f, hdr.y + 4f, 170f, 24f), ModL10n.T("ONI 修改器", "ONI Trainer"), ModUiTheme.BrandTitleStyle);
+                GUI.Label(new Rect(hdr.x + 150f, hdr.y + 5f, Math.Max(40f, hdr.width - 230f), 22f), _colonyInfoText, ModUiTheme.CapsuleLabelStyle);
+                if (GUI.Button(new Rect(hdr.xMax - 56f, hdr.y + 5f, 24f, 22f), "□", ModUiTheme.ChipOffStyle)) _mainShaded = false;
+                if (GUI.Button(new Rect(hdr.xMax - 28f, hdr.y + 5f, 24f, 22f), "×", ModUiTheme.DangerButtonStyle)) _showMain = false;
+                GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, hdr.width - 58f), 34f));
+                return;
+            }
+
+            GUI.Label(new Rect(hdr.x + 14f, hdr.y + 4f, 165f, 26f), ModL10n.T("ONI 修改器", "ONI Trainer"), ModUiTheme.BrandTitleStyle);
+            GUIStyle subSt = new GUIStyle(ModUiTheme.SubLabelStyle);
+            subSt.wordWrap = false;
+            subSt.clipping = TextClipping.Clip;
+            GUI.Label(new Rect(hdr.x + 15f, hdr.y + 27f, Math.Max(120f, hdr.width - 520f), 16f),
+                ModL10n.T("游戏内悬浮修改器 · 全功能直达（Mod 模式禁用成就）", "In-Game Floating Trainer · Full Suite (Mod Disables Achievements)"), subSt);
+            GUI.Label(new Rect(hdr.x + 15f, hdr.y + 43f, Math.Max(180f, hdr.width - 30f), 16f),
+                ModL10n.T("游戏状态：", "Colony: ") + _colonyInfoText, subSt);
+
+            float rightX = hdr.xMax - 6f;
+            rightX -= 26f;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "×", ModUiTheme.DangerButtonStyle)) _showMain = false;
+            rightX -= 28f;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "−", ModUiTheme.ChipOffStyle)) _mainShaded = true;
+            rightX -= 174f;
+            GUIStyle stStyle = !_inSave ? ModUiTheme.BadgeNeutralStyle : (_achIsSafe ? ModUiTheme.BadgeOkStyle : ModUiTheme.BadgeWarnStyle);
+            string stTxt = !_inSave
+                ? ModL10n.T("● 等待进入存档…", "● Waiting for save…")
+                : (_achIsSafe ? ModL10n.T("● 已连接存档 · 功能就绪", "● Colony Active · Ready") : ModL10n.T("● 沙盒/调试已开", "● Sandbox/Debug"));
+            GUI.Label(new Rect(rightX, hdr.y + 8f, 168f, 26f), stTxt, stStyle);
+            rightX -= 32f;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 28f, 26f), "?", ModUiTheme.ButtonStyle)) OpenGuide(0);
+            rightX -= 64f;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 60f, 26f), ModL10n.T("设置", "Settings"), ModUiTheme.ButtonStyle)) OpenFloatingWindow(WIN_SETTINGS);
+            rightX -= 64f;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 60f, 26f), ModL10n.T("浮窗", "HUD"),
+                ModStorage.ShowCapsule ? ModUiTheme.ChipOnStyle : ModUiTheme.ButtonStyle))
+            {
+                ModStorage.ShowCapsule = !ModStorage.ShowCapsule;
+                ModStorage.Save();
+            }
+            rightX -= 114f;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 110f, 26f), ModL10n.T("开局种子筛选", "Seed Explorer"), ModUiTheme.AccButtonStyle))
+                OpenFloatingWindow(WIN_SEED);
+
             GUILayout.Space(6f);
 
+            // Center 5 EXE-style rounded pill tabs
+            string[] tabs = new string[]
+            {
+                ModL10n.T("常用基础", "General"),
+                ModL10n.T("复制人", "Duplicants"),
+                ModL10n.T("物质与世界", "World & Matter"),
+                ModL10n.T("工具与存档", "Tools & Saves"),
+                ModL10n.T("实用辅助", "Utility Suite")
+            };
+            _tabIndex = ModUiTheme.DrawPillTabs(_tabIndex, tabs, 32f);
+            GUILayout.Space(6f);
+
+            GUILayout.BeginVertical(GUILayout.ExpandHeight(true));
             switch (_tabIndex)
             {
                 case 0: DrawTabCommon(); break;
                 case 1: DrawTabDupes(); break;
                 case 2: DrawTabWorldAndGeysers(); break;
-                case 3: DrawTabWorkshop(); break;
-                case 4: DrawTabToolsAndSnapshots(); break;
-                case 5: DrawTabSeedsAndPreview(); break;
-                case 6: DrawTabSettingsAndLogs(); break;
+                case 3: DrawTabToolsAndSnapshots(); break;
+                default: DrawTabWorkshop(); break;
+            }
+            GUILayout.EndVertical();
+
+            // Bottom persistent compact execution log bar (matching EXE MainForm)
+            DrawBottomExecutionLogBar();
+
+            float vw = ModUiTheme.VirtualWidth;
+            float vh = ModUiTheme.VirtualHeight;
+            if (ModUiTheme.DrawResizeGrip(ref _mainRect, WIN_MAIN, 780f, 520f, Math.Max(820f, vw - 16f), Math.Max(540f, vh - 16f)))
+            {
+                ModStorage.MainW = _mainRect.width;
+                ModStorage.MainH = _mainRect.height;
+                _rectsDirty = true;
             }
 
-            GUI.DragWindow(new Rect(0f, 0f, 10000f, 28f));
+            GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, hdr.width - 420f), 64f));
+        }
+
+        void DrawBottomExecutionLogBar()
+        {
+            GUILayout.Space(4f);
+            GUILayout.BeginVertical(ModUiTheme.CardStyle);
+            GUILayout.BeginHorizontal();
+            GUIStyle lh = new GUIStyle(ModUiTheme.BoldLabelStyle);
+            lh.wordWrap = false;
+            lh.normal.textColor = ModUiTheme.Acc;
+            GUILayout.Label(ModL10n.T("执行记录", "Activity Log"), lh, GUILayout.Width(68f));
+            GUIStyle ls = new GUIStyle(ModUiTheme.SubLabelStyle);
+            ls.wordWrap = false;
+            GUILayout.Label(ModL10n.T("实时反馈操作状态与结果（共 " + _logs.Count + " 条）", "Live status feedback (" + _logs.Count + " entries)"), ls, GUILayout.ExpandWidth(true));
+            if (GUILayout.Button(ModStorage.LogBarCollapsed ? ModL10n.T("展开 ▴", "Show ▴") : ModL10n.T("收起 ▾", "Hide ▾"),
+                ModUiTheme.ChipOffStyle, GUILayout.Width(66f), GUILayout.Height(20f)))
+            {
+                ModStorage.LogBarCollapsed = !ModStorage.LogBarCollapsed;
+                ModStorage.Save();
+            }
+            if (GUILayout.Button(ModL10n.T("导出", "Export"), ModUiTheme.ChipOffStyle, GUILayout.Width(48f), GUILayout.Height(20f)))
+                ExportActivityLog();
+            bool confirming = Time.unscaledTime < _clearLogConfirmUntil;
+            if (GUILayout.Button(confirming ? ModL10n.T("确认清空?", "Confirm?") : ModL10n.T("清空记录", "Clear"),
+                confirming ? ModUiTheme.DangerButtonStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(74f), GUILayout.Height(20f)))
+            {
+                if (confirming)
+                {
+                    _logs.Clear();
+                    _clearLogConfirmUntil = 0f;
+                }
+                else
+                {
+                    _clearLogConfirmUntil = Time.unscaledTime + 3.0f;
+                }
+            }
+            GUILayout.EndHorizontal();
+
+            if (!ModStorage.LogBarCollapsed)
+            {
+                GUILayout.Space(3f);
+                GUILayout.BeginVertical(ModUiTheme.LogBoxStyle);
+                _logScroll = GUILayout.BeginScrollView(_logScroll, GUILayout.Height(76f));
+                int start = Math.Max(0, _logs.Count - 80);
+                for (int i = start; i < _logs.Count; i++)
+                {
+                    string line = _logs[i];
+                    Color prev = GUI.color;
+                    if (line.Contains("[失败]") || line.Contains("[Failed]")) GUI.color = ModUiTheme.Err;
+                    else if (line.Contains("[完成]") || line.Contains("[Done]") || line.Contains("[就绪]") || line.Contains("[Ready]")) GUI.color = ModUiTheme.Acc;
+                    else if (line.Contains("[保护]") || line.Contains("[Backup]") || line.Contains("[状态]") || line.Contains("[Status]") || line.Contains("[提示]")) GUI.color = ModUiTheme.Warn;
+                    GUILayout.Label(line, ModUiTheme.SubLabelStyle);
+                    GUI.color = prev;
+                }
+                GUILayout.EndScrollView();
+                GUILayout.EndVertical();
+            }
+            GUILayout.EndVertical();
+        }
+
+        void ExportActivityLog()
+        {
+            try
+            {
+                string outP = Path.Combine(ModStorage.DataRoot, "mod_log.txt");
+                File.WriteAllLines(outP, _logs.ToArray(), new System.Text.UTF8Encoding(false));
+                Log(ModL10n.T("[完成] 记录已导出：", "[Done] Log exported: ") + outP, true);
+            }
+            catch (Exception ex) { Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(ex.Message), true); }
+        }
+
+        void OpenFolderSafe(string dirPath)
+        {
+            if (string.IsNullOrEmpty(dirPath)) return;
+            try
+            {
+                if (!Directory.Exists(dirPath)) Directory.CreateDirectory(dirPath);
+                Application.OpenURL("file:///" + dirPath.Replace('\\', '/'));
+            }
+            catch
+            {
+                try { System.Diagnostics.Process.Start("explorer.exe", dirPath); }
+                catch (Exception ex) { Log(ModL10n.T("[失败] 无法打开目录：", "[Failed] Cannot open folder: ") + ex.Message, true); }
+            }
         }
 
         void PersistWindowRects()
@@ -1040,6 +1453,8 @@ namespace ONITrainerMod
             ModStorage.CapsuleY = _capsuleRect.y;
             ModStorage.MainX = _mainRect.x;
             ModStorage.MainY = _mainRect.y;
+            ModStorage.MainW = _mainRect.width;
+            ModStorage.MainH = _mainRect.height;
             ModStorage.InfoX = _infoRect.x;
             ModStorage.InfoY = _infoRect.y;
             ModStorage.GeyserX = _geyserRect.x;
@@ -1052,6 +1467,28 @@ namespace ONITrainerMod
             ModStorage.AutoY = _autoRect.y;
             ModStorage.TechTreeX = _techTreeRect.x;
             ModStorage.TechTreeY = _techTreeRect.y;
+            ModStorage.EffSupplyX = _effSupplyRect.x;
+            ModStorage.EffSupplyY = _effSupplyRect.y;
+            ModStorage.NoManualX = _noManualRect.x;
+            ModStorage.NoManualY = _noManualRect.y;
+            ModStorage.ImmRerollX = _immRerollRect.x;
+            ModStorage.ImmRerollY = _immRerollRect.y;
+            ModStorage.DupeProfX = _dupeProfilesRect.x;
+            ModStorage.DupeProfY = _dupeProfilesRect.y;
+            ModStorage.DupeEditX = _dupeEditRect.x;
+            ModStorage.DupeEditY = _dupeEditRect.y;
+            ModStorage.DupeSkillX = _dupeSkillRect.x;
+            ModStorage.DupeSkillY = _dupeSkillRect.y;
+            ModStorage.GeyserEditX = _geyserEditRect.x;
+            ModStorage.GeyserEditY = _geyserEditRect.y;
+            ModStorage.DiagX = _diagRect.x;
+            ModStorage.DiagY = _diagRect.y;
+            ModStorage.SeedX = _seedRect.x;
+            ModStorage.SeedY = _seedRect.y;
+            ModStorage.ElemPickX = _elemPickerRect.x;
+            ModStorage.ElemPickY = _elemPickerRect.y;
+            ModStorage.SettingsX = _settingsRect.x;
+            ModStorage.SettingsY = _settingsRect.y;
             ModStorage.GuideX = _guideRect.x;
             ModStorage.GuideY = _guideRect.y;
             _rectsDirty = false;
@@ -1214,7 +1651,6 @@ namespace ONITrainerMod
             chk("SPEED_1", ExecOk("SPEED 1", out p, out err), err ?? "");
             chk("CLEANUP", ExecOk("CLEANUP 1 1 1 1", out p, out err), err ?? "");
 
-            // New v2.3.0 checks: Harmony patches, 3-layer input isolation, capsule layout, EN/ZH auto L10n
             chk("PATCH_KINPUT", ModEntry.KInputPatched, "KInputManager.Update patch inactive");
             chk("PATCH_VIM", ModEntry.VirtualInputPatched, "VirtualInputModule.Process patch inactive");
 
@@ -1239,7 +1675,7 @@ namespace ONITrainerMod
 
             chk("CAPSULE_LAYOUT",
                 ModUiTheme.CapsuleLabelStyle != null && !ModUiTheme.CapsuleLabelStyle.wordWrap &&
-                _capsuleRect.height >= 38f && _capsuleRect.width >= 440f,
+                _capsuleRect.height >= 30f && _capsuleRect.width >= 260f,
                 string.Format(CultureInfo.InvariantCulture, "w={0} h={1}", _capsuleRect.width, _capsuleRect.height));
 
             try

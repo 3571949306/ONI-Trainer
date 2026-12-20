@@ -8,34 +8,49 @@ using ONITrainer.Ui;
 
 namespace ONITrainer.Features
 {
-    // 工坊功能 · M2-①：高效补给（补货阈值合并 + 滞回防抖低库存加权 + 重复空闲任务归并）
+    // 工坊功能 · 高效补给 v2：4 档一键模式 + 零黑话通俗微调 + 全图缺料雷达 + 可选魔改瞬补
     internal sealed class EfficientSupplyForm : Form
     {
         const int BG = 0x111318, CARD = 0x1B1F28, CARD2 = 0x20242E, INPUT = 0x252B36;
         const int ACC = 0x36D6A4, ACC_BG = 0x173B33, ACC_BD = 0x2A6B59, ACC_DARK = 0x0E231C;
+        const int MAG = 0xB88CFF, MAG_BG = 0x2C2142, MAG_BD = 0x6F50A6;
         const int TXT = 0xF2F5F8, SUB = 0x99A3B2, BORDER = 0x343C4A, WARN = 0xF2C45B, ERR = 0xF0747B, ERR_BG = 0x3A1B20;
+
+        static readonly int[] CapMultValues = { 1, 2, 3, 4, 5 };
+        static readonly int[] CarryKgValues = { 0, 400, 800, 1500, 2000, 4000 };
+        static readonly int[] ArmRangeValues = { 0, 1, 2, 3, 4, 6 };
+        static readonly int[] ArmWeightValues = { 1, 2, 3, 4, 5 };
+        static readonly int[] ArmSpeedValues = { 100, 150, 200, 300 };
+        static readonly int[] UrgentPriValues = { 7, 8, 9 };
 
         readonly LogisticsService _service;
         readonly Action<string> _log;
         readonly Font _fontReg = new Font("Microsoft YaHei UI", 9F);
-        readonly Font _fontSmall = new Font("Microsoft YaHei UI", 8.5F);
+        readonly Font _fontSmall = new Font("Microsoft YaHei UI", 8.25F);
         readonly Font _fontBold = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-        readonly Font _fontCardTitle = new Font("Microsoft YaHei UI", 9.75F, FontStyle.Bold);
+        readonly Font _fontCardTitle = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
+        readonly System.Windows.Forms.Timer _autoTimer = new System.Windows.Forms.Timer();
 
-        UiBadge _badgeStatus, _statTuned, _statBoosted, _statMerged;
-        UiButton _btnApply, _btnDisable, _btnClose, _btnRefreshBlds, _btnAddExcl, _btnRemoveExcl, _btnClearExcl;
-        UiButton _btnRefreshStatus, _btnClearLog;
-        NumericUpDown _numRefillPct, _numLowPct, _numHystPct, _numBoost;
-        UiCheck _chkMergeDup;
-        ComboBox _cboExclPick;
-        ListBox _lstExcluded, _lstEvents;
-        Label _lblHystPreview;
-        TextBox _txtEventDetail;
+        UiBadge _badgeStatus, _statTuned, _statBoosted, _statArms, _statMagic;
+        UiButton _btnApply, _btnDisable, _btnClose;
+        UiButton _btnPreEco, _btnPreFast, _btnPreSuper, _btnPreMagic;
+        UiButton _btnRefreshBlds, _btnAddExcl, _btnRemoveExcl, _btnClearExcl;
+        UiButton _btnTabRadar, _btnTabLogs;
+        UiButton _btnFocus, _btnRefillOne, _btnExcludeSel, _btnRefreshStatus;
+
+        Label _lblSummary;
+        ComboBox _cboCapMult, _cboCarryKg, _cboArmRange, _cboArmWeight, _cboArmSpeed, _cboUrgentPri, _cboMagicMode, _cboExclPick;
+        NumericUpDown _numRefillPct, _numUrgentPct;
+        UiCheck _chkFillFull, _chkUrgentBoost, _chkUrgentCrit, _chkMergeDup;
+        ListBox _lstExcluded, _lstRadar, _lstEvents;
+        TextBox _txtDetail;
 
         EfficientSupplyConfig _cfg;
         readonly Dictionary<string, string> _displayByPrefab = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool _suppressUi;
         bool _busy;
+        bool _lastEnabled;
+        bool _showRadar = true;
 
         sealed class ExclItem
         {
@@ -50,8 +65,8 @@ namespace ONITrainer.Features
             _log = log;
             _cfg = LogisticsStore.GetEfficientSupplyConfig();
 
-            Text = "高效补给 · 合并补货与滞回防抖（工坊功能）";
-            ClientSize = new Size(880, 580);
+            Text = "高效补给 · 智能后勤与可选魔改";
+            ClientSize = new Size(940, 646);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -65,6 +80,16 @@ namespace ONITrainer.Features
             BuildUi();
             DpiHelper.ScaleLayout(this);
             LoadUiFromConfig();
+
+            _autoTimer.Interval = 3000;
+            _autoTimer.Tick += delegate
+            {
+                if (!IsDisposed && Visible && !_busy) RefreshAsync(false, true);
+            };
+            FormClosing += delegate
+            {
+                try { _autoTimer.Stop(); _autoTimer.Dispose(); } catch { }
+            };
         }
 
         static Color C(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF); }
@@ -80,12 +105,12 @@ namespace ONITrainer.Features
 
         void BuildUi()
         {
-            // ---------- 顶部状态与动作栏 ----------
+            // ---------- 顶部状态与总开关 ----------
             UiCard gTop = new UiCard
             {
                 Text = "",
                 Location = new Point(16, 10),
-                Size = new Size(848, 58),
+                Size = new Size(908, 54),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
                 ForeColor = C(TXT)
@@ -93,94 +118,211 @@ namespace ONITrainer.Features
 
             _badgeStatus = new UiBadge
             {
-                Text = "未开启 · 设备按游戏原补货阈值",
+                Text = "未开启 · 设备按游戏原版逻辑运行",
                 ForeColor = C(SUB),
                 BackColor = C(INPUT),
                 BorderColor = C(BORDER),
                 Font = _fontSmall,
-                Location = new Point(12, 15),
-                Size = new Size(320, 28)
+                Location = new Point(12, 13),
+                Size = new Size(490, 28)
             };
             gTop.Controls.Add(_badgeStatus);
 
-            _btnApply = Btn("保存并应用", 468, 13, 124, 32, true, false);
+            _btnApply = Btn("开启并应用", 532, 11, 126, 32, true, false);
             _btnApply.Click += (s, e) => ApplyAndSave(true);
             gTop.Controls.Add(_btnApply);
 
-            _btnDisable = Btn("停用并恢复原值", 602, 13, 148, 32, false, true);
+            _btnDisable = Btn("停用并还原", 668, 11, 134, 32, false, true);
             _btnDisable.Click += (s, e) => ApplyAndSave(false);
             gTop.Controls.Add(_btnDisable);
 
-            _btnClose = Btn("关闭", 760, 13, 76, 32, false, false);
+            _btnClose = Btn("关闭", 812, 11, 82, 32, false, false);
             _btnClose.Click += (s, e) => Close();
             gTop.Controls.Add(_btnClose);
             Controls.Add(gTop);
 
-            // ---------- 左侧参数与排除列表 ----------
-            UiCard gLeft = new UiCard
+            // ---------- 一键 4 档模式 ----------
+            UiCard gPresets = new UiCard
             {
-                Text = "补给合并与滞回防抖参数",
-                Location = new Point(16, 76),
-                Size = new Size(436, 464),
+                Text = "一键选择后勤模式（点一下自动配好全部参数）",
+                Location = new Point(16, 72),
+                Size = new Size(908, 86),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
                 ForeColor = C(ACC),
                 Font = _fontCardTitle
             };
 
-            AddParamRow(gLeft, 30, "单次补货触发阈值 (%)", 5, 80, out _numRefillPct, "越小越少高频零碎搬运");
-            AddParamRow(gLeft, 66, "低库存优先阈值 (%)", 5, 50, out _numLowPct, "低于此值视为急缺");
-            AddParamRow(gLeft, 102, "滞回防抖回差 (%)", 5, 30, out _numHystPct, "防止临界点反复跳变");
+            _btnPreEco = PresetBtn("🟢 省腿防断料\n原版数值 · 防零碎搬运", 12, 26, 212, 48, "eco");
+            _btnPreFast = PresetBtn("🚀 高效物流（推荐）\n料仓×2 · 负重+800 · 臂+2格", 236, 26, 212, 48, "fast");
+            _btnPreSuper = PresetBtn("⚡ 超级后勤\n料仓×4 · 负重+2000 · 臂+4格", 460, 26, 212, 48, "super");
+            _btnPreMagic = PresetBtn("✨ 魔改瞬补\n全图自动瞬移补满 · 告别跑腿", 684, 26, 212, 48, "magic");
+            gPresets.Controls.Add(_btnPreEco);
+            gPresets.Controls.Add(_btnPreFast);
+            gPresets.Controls.Add(_btnPreSuper);
+            gPresets.Controls.Add(_btnPreMagic);
+            Controls.Add(gPresets);
 
-            _numRefillPct.ValueChanged += (s, e) => OnParamChanged();
-            _numLowPct.ValueChanged += (s, e) => OnParamChanged();
-            _numHystPct.ValueChanged += (s, e) => OnParamChanged();
-
-            _lblHystPreview = new Label
+            // ---------- 左侧：通俗参数微调 + 排除建筑 ----------
+            UiCard gLeft = new UiCard
             {
-                Text = "滞回区间：余量 ≤ 15% 提权，回升至 ≥ 25% 才撤回",
+                Text = "通俗参数微调（想改哪里调哪里）",
+                Location = new Point(16, 166),
+                Size = new Size(452, 446),
+                BackColor = C(CARD),
+                BorderColor = C(BORDER),
                 ForeColor = C(ACC),
+                Font = _fontCardTitle
+            };
+
+            _lblSummary = new Label
+            {
+                Text = "",
+                ForeColor = C(0xD8E3EE),
                 BackColor = C(BG),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = _fontSmall,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(8, 0, 8, 0),
-                Location = new Point(14, 136),
-                Size = new Size(408, 26),
-                AutoEllipsis = true
+                Padding = new Padding(8, 4, 8, 4),
+                Location = new Point(12, 26),
+                Size = new Size(428, 44)
             };
-            gLeft.Controls.Add(_lblHystPreview);
+            gLeft.Controls.Add(_lblSummary);
 
-            AddParamRow(gLeft, 172, "低库存优先级加权", 5, 50, out _numBoost, "权重增量 (+5~+50)");
-            _numBoost.ValueChanged += (s, e) => OnParamChanged();
+            // Row 1: 料仓扩容 + 触发补货%
+            gLeft.Controls.Add(Lbl("机器料仓扩容", 12, 81, 88, TXT));
+            _cboCapMult = MakeCombo(102, 78, 98, new object[] { "1× 原版", "2× 两倍", "3× 三倍", "4× 四倍", "5× 五倍" });
+            _cboCapMult.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboCapMult);
 
-            _chkMergeDup = new UiCheck
+            gLeft.Controls.Add(Lbl("余量低于", 214, 81, 60, SUB));
+            _numRefillPct = new NumericUpDown
             {
-                Text = "合并同设备重复空闲搬运（保留最大量，5 秒防抖）",
+                Location = new Point(276, 78),
+                Size = new Size(56, 26),
+                Minimum = 5,
+                Maximum = 80,
+                Value = 25,
+                BackColor = C(INPUT),
+                ForeColor = C(TXT),
+                Font = _fontSmall
+            };
+            _numRefillPct.ValueChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_numRefillPct);
+            gLeft.Controls.Add(Lbl("% 开始补货", 338, 81, 100, SUB));
+
+            // Row 2: 一趟补满
+            _chkFillFull = new UiCheck
+            {
+                Text = "每次补货尽量一趟补满（治好小人零碎送一点）",
                 ForeColor = C(TXT),
                 BackColor = C(CARD),
-                Font = _fontReg,
-                Location = new Point(14, 208),
-                Size = new Size(408, 24)
+                Font = _fontSmall,
+                Location = new Point(12, 112),
+                Size = new Size(428, 22)
             };
-            _chkMergeDup.CheckedChanged += (s, e) => { if (!_suppressUi) _cfg.MergeDuplicateIdle = _chkMergeDup.Checked; };
+            _chkFillFull.CheckedChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_chkFillFull);
+
+            // Row 3: 全员搬运负重
+            gLeft.Controls.Add(Lbl("小人搬运负重", 12, 145, 88, TXT));
+            _cboCarryKg = MakeCombo(102, 142, 134, new object[] { "不增加", "+400 kg", "+800 kg", "+1500 kg", "+2000 kg", "+4000 kg" });
+            _cboCarryKg.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboCarryKg);
+            gLeft.Controls.Add(Lbl("（配合扩容一趟扛满）", 244, 145, 196, SUB));
+
+            // Row 4: 自动清扫器强化
+            gLeft.Controls.Add(Lbl("自动清扫器", 12, 179, 76, TXT));
+            gLeft.Controls.Add(Lbl("范围", 92, 179, 32, SUB));
+            _cboArmRange = MakeCombo(124, 176, 62, new object[] { "+0格", "+1格", "+2格", "+3格", "+4格", "+6格" });
+            _cboArmRange.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboArmRange);
+
+            gLeft.Controls.Add(Lbl("抓重", 196, 179, 32, SUB));
+            _cboArmWeight = MakeCombo(228, 176, 62, new object[] { "1×", "2×", "3×", "4×", "5×" });
+            _cboArmWeight.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboArmWeight);
+
+            gLeft.Controls.Add(Lbl("臂速", 300, 179, 32, SUB));
+            _cboArmSpeed = MakeCombo(332, 176, 66, new object[] { "1×", "1.5×", "2×", "3×" });
+            _cboArmSpeed.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboArmSpeed);
+
+            // Row 5: 真·断料插队
+            _chkUrgentBoost = new UiCheck
+            {
+                Text = "快断料自动插队",
+                ForeColor = C(TXT),
+                BackColor = C(CARD),
+                Font = _fontSmall,
+                Location = new Point(12, 212),
+                Size = new Size(134, 22)
+            };
+            _chkUrgentBoost.CheckedChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_chkUrgentBoost);
+
+            gLeft.Controls.Add(Lbl("低于", 150, 214, 32, SUB));
+            _numUrgentPct = new NumericUpDown
+            {
+                Location = new Point(182, 211),
+                Size = new Size(52, 24),
+                Minimum = 5,
+                Maximum = 50,
+                Value = 20,
+                BackColor = C(INPUT),
+                ForeColor = C(TXT),
+                Font = _fontSmall
+            };
+            _numUrgentPct.ValueChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_numUrgentPct);
+
+            gLeft.Controls.Add(Lbl("% 临时升至", 238, 214, 72, SUB));
+            _cboUrgentPri = MakeCombo(312, 210, 74, new object[] { "7 级", "8 级", "9 级" });
+            _cboUrgentPri.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboUrgentPri);
+
+            // Row 6: 仅保核心
+            _chkUrgentCrit = new UiCheck
+            {
+                Text = "仅插队关键设备（发电 / 供氧 / 净水 / 食物 / 畜牧）",
+                ForeColor = C(SUB),
+                BackColor = C(CARD),
+                Font = _fontSmall,
+                Location = new Point(12, 241),
+                Size = new Size(428, 22)
+            };
+            _chkUrgentCrit.CheckedChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_chkUrgentCrit);
+
+            // Row 7: 合并重复空单
+            _chkMergeDup = new UiCheck
+            {
+                Text = "合并同一台机器的重复待领单（减少小人白跑）",
+                ForeColor = C(TXT),
+                BackColor = C(CARD),
+                Font = _fontSmall,
+                Location = new Point(12, 269),
+                Size = new Size(428, 22)
+            };
+            _chkMergeDup.CheckedChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_chkMergeDup);
 
-            gLeft.Controls.Add(new Label
+            // Row 8: 魔改瞬补
+            gLeft.Controls.Add(Lbl("✨ 魔改瞬补", 12, 302, 86, MAG));
+            _cboMagicMode = MakeCombo(102, 299, 338, new object[]
             {
-                Text = "排除优化的建筑（跳过以下建筑，保留其游戏原补货节奏）",
-                ForeColor = C(SUB),
-                BackColor = Color.Transparent,
-                Font = _fontSmall,
-                Location = new Point(14, 242),
-                Size = new Size(408, 20),
-                AutoEllipsis = true
+                "关闭（只强化小人和机械臂，正常搬运）",
+                "全图实料瞬补（从同星地面/箱子瞬移，不凭空刷物）",
+                "无限免料直充（有库存先瞬移，缺原料直接补满）"
             });
+            _cboMagicMode.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
+            gLeft.Controls.Add(_cboMagicMode);
 
+            // Exclusion list
+            gLeft.Controls.Add(Lbl("不优化的建筑（跳过以下建筑，保持原样）", 12, 334, 428, SUB));
             _cboExclPick = new ComboBox
             {
-                Location = new Point(14, 268),
-                Size = new Size(224, 26),
+                Location = new Point(12, 355),
+                Size = new Size(256, 24),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
@@ -189,18 +331,20 @@ namespace ONITrainer.Features
             };
             gLeft.Controls.Add(_cboExclPick);
 
-            _btnRefreshBlds = Btn("刷新建筑", 246, 267, 84, 28, false, false);
-            _btnRefreshBlds.Click += (s, e) => RefreshAsync(true);
+            _btnRefreshBlds = Btn("刷新列表", 274, 354, 80, 26, false, false);
+            _btnRefreshBlds.Font = _fontSmall;
+            _btnRefreshBlds.Click += (s, e) => RefreshAsync(true, false);
             gLeft.Controls.Add(_btnRefreshBlds);
 
-            _btnAddExcl = Btn("加入排除", 338, 267, 84, 28, false, false);
+            _btnAddExcl = Btn("加入跳过", 360, 354, 80, 26, false, false);
+            _btnAddExcl.Font = _fontSmall;
             _btnAddExcl.Click += (s, e) => AddSelectedExcluded();
             gLeft.Controls.Add(_btnAddExcl);
 
             _lstExcluded = new ListBox
             {
-                Location = new Point(14, 302),
-                Size = new Size(408, 112),
+                Location = new Point(12, 384),
+                Size = new Size(324, 52),
                 BackColor = C(CARD2),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -209,123 +353,160 @@ namespace ONITrainer.Features
             };
             gLeft.Controls.Add(_lstExcluded);
 
-            _btnRemoveExcl = Btn("移除选中排除", 14, 422, 128, 30, false, false);
+            _btnRemoveExcl = Btn("移除选中", 344, 384, 96, 24, false, false);
+            _btnRemoveExcl.Font = _fontSmall;
             _btnRemoveExcl.Click += (s, e) => RemoveSelectedExcluded();
             gLeft.Controls.Add(_btnRemoveExcl);
 
-            _btnClearExcl = Btn("清空排除列表", 152, 422, 120, 30, false, false);
+            _btnClearExcl = Btn("清空", 344, 412, 96, 24, false, false);
+            _btnClearExcl.Font = _fontSmall;
             _btnClearExcl.Click += (s, e) => { _cfg.ExcludedPrefabs.Clear(); RefreshExcludedList(); };
             gLeft.Controls.Add(_btnClearExcl);
             Controls.Add(gLeft);
 
-            // ---------- 右侧运行状态与优化日志 ----------
+            // ---------- 右侧：全图缺料雷达 & 优化记录 ----------
             UiCard gRight = new UiCard
             {
-                Text = "实时状态与优化记录",
-                Location = new Point(462, 76),
-                Size = new Size(402, 464),
+                Text = "全图缺料雷达 · 实时监控",
+                Location = new Point(478, 166),
+                Size = new Size(446, 446),
                 BackColor = C(CARD),
                 BorderColor = C(BORDER),
                 ForeColor = C(ACC),
                 Font = _fontCardTitle
             };
 
-            _statTuned = StatBadge(12, 28, 122, "已优化 0 台");
-            _statBoosted = StatBadge(140, 28, 122, "急缺提权 0 项");
-            _statMerged = StatBadge(268, 28, 122, "合并重复 0 次");
+            _statTuned = StatBadge(12, 26, 101, "扩容 0 台");
+            _statBoosted = StatBadge(119, 26, 101, "插队 0 项");
+            _statArms = StatBadge(226, 26, 101, "强化臂 0 台");
+            _statMagic = StatBadge(333, 26, 101, "瞬补 0 次");
             gRight.Controls.Add(_statTuned);
             gRight.Controls.Add(_statBoosted);
-            gRight.Controls.Add(_statMerged);
+            gRight.Controls.Add(_statArms);
+            gRight.Controls.Add(_statMagic);
+
+            _btnTabRadar = Btn("📡 全图缺料雷达", 12, 58, 208, 28, true, false);
+            _btnTabRadar.Font = _fontSmall;
+            _btnTabRadar.Click += (s, e) => SwitchRightTab(true);
+            gRight.Controls.Add(_btnTabRadar);
+
+            _btnTabLogs = Btn("📋 优化记录", 226, 58, 208, 28, false, false);
+            _btnTabLogs.Font = _fontSmall;
+            _btnTabLogs.Click += (s, e) => SwitchRightTab(false);
+            gRight.Controls.Add(_btnTabLogs);
+
+            _lstRadar = new ListBox
+            {
+                Location = new Point(12, 92),
+                Size = new Size(422, 272),
+                BackColor = C(CARD2),
+                ForeColor = C(TXT),
+                BorderStyle = BorderStyle.FixedSingle,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = 28,
+                IntegralHeight = false,
+                Font = _fontSmall
+            };
+            _lstRadar.DrawItem += DrawRadarItem;
+            _lstRadar.SelectedIndexChanged += (s, e) => UpdateDetailFromSelection();
+            _lstRadar.DoubleClick += (s, e) => FocusSelectedRadar();
+            gRight.Controls.Add(_lstRadar);
 
             _lstEvents = new ListBox
             {
-                Location = new Point(12, 62),
-                Size = new Size(378, 300),
+                Location = new Point(12, 92),
+                Size = new Size(422, 272),
                 BackColor = C(CARD2),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,
                 DrawMode = DrawMode.OwnerDrawFixed,
                 ItemHeight = 24,
                 IntegralHeight = false,
-                Font = _fontSmall
+                Font = _fontSmall,
+                Visible = false
             };
             _lstEvents.DrawItem += DrawEventItem;
-            _lstEvents.SelectedIndexChanged += (s, e) =>
-            {
-                LogisticsEventDto ev = _lstEvents.SelectedItem as LogisticsEventDto;
-                _txtEventDetail.Text = ev != null ? ev.ToString() : "点选上方任意事件可在此查看完整详情。";
-            };
+            _lstEvents.SelectedIndexChanged += (s, e) => UpdateDetailFromSelection();
             gRight.Controls.Add(_lstEvents);
 
-            _txtEventDetail = new TextBox
+            _txtDetail = new TextBox
             {
-                Location = new Point(12, 368),
-                Size = new Size(378, 46),
+                Location = new Point(12, 370),
+                Size = new Size(422, 34),
                 Multiline = true,
                 ReadOnly = true,
                 BackColor = C(BG),
                 ForeColor = C(0xC9D2DF),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = _fontSmall,
-                Text = "首次优化前自动保存原设备参数；点「刷新运行状态」可查看最新记录。"
+                Text = "点选雷达中的缺料机器，可直接飞镜头定位或一键补满。"
             };
-            gRight.Controls.Add(_txtEventDetail);
+            gRight.Controls.Add(_txtDetail);
 
-            _btnRefreshStatus = Btn("刷新运行状态", 12, 422, 124, 30, false, false);
-            _btnRefreshStatus.Click += (s, e) => RefreshAsync(false);
+            _btnFocus = Btn("🎯 飞过去", 12, 410, 96, 28, false, false);
+            _btnFocus.Font = _fontSmall;
+            _btnFocus.Click += (s, e) => FocusSelectedRadar();
+            gRight.Controls.Add(_btnFocus);
+
+            _btnRefillOne = Btn("⚡ 立刻补满", 114, 410, 112, 28, false, false);
+            _btnRefillOne.Font = _fontSmall;
+            _btnRefillOne.BackColor = C(MAG_BG);
+            _btnRefillOne.ForeColor = C(MAG);
+            _btnRefillOne.FlatAppearance.BorderColor = C(MAG_BD);
+            _btnRefillOne.Click += (s, e) => RefillSelectedRadar();
+            gRight.Controls.Add(_btnRefillOne);
+
+            _btnExcludeSel = Btn("🚫 跳过此类", 232, 410, 104, 28, false, false);
+            _btnExcludeSel.Font = _fontSmall;
+            _btnExcludeSel.Click += (s, e) => ExcludeSelectedRadar();
+            gRight.Controls.Add(_btnExcludeSel);
+
+            _btnRefreshStatus = Btn("🔄 刷新", 342, 410, 92, 28, false, false);
+            _btnRefreshStatus.Font = _fontSmall;
+            _btnRefreshStatus.Click += (s, e) => RefreshAsync(false, false);
             gRight.Controls.Add(_btnRefreshStatus);
-
-            _btnClearLog = Btn("清空记录", 144, 422, 104, 30, false, false);
-            _btnClearLog.Click += (s, e) => ClearEvents();
-            gRight.Controls.Add(_btnClearLog);
             Controls.Add(gRight);
 
             Controls.Add(new Label
             {
-                Text = "首次优化前自动备份每台设备原补货阈值；关闭开关、换档或退出修改器时完整还原，不污染存档。",
+                Text = "所有强化仅在内存实时生效：停用、切换存档或退出修改器会自动 100% 还原游戏原值，绝不污染存档。",
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
-                Location = new Point(16, 548),
-                Size = new Size(848, 22),
+                Location = new Point(16, 619),
+                Size = new Size(908, 20),
                 AutoEllipsis = true
             });
         }
 
-        void AddParamRow(UiCard card, int y, string title, int min, int max, out NumericUpDown num, string note)
+        Label Lbl(string t, int x, int y, int w, int rgb)
         {
-            card.Controls.Add(new Label
+            return new Label
             {
-                Text = title,
-                ForeColor = C(TXT),
-                BackColor = Color.Transparent,
-                Font = _fontReg,
-                Location = new Point(14, y + 3),
-                Size = new Size(176, 22),
-                AutoEllipsis = true
-            });
-            num = new NumericUpDown
-            {
-                Location = new Point(196, y),
-                Size = new Size(76, 26),
-                Minimum = min,
-                Maximum = max,
-                Value = min,
-                BackColor = C(INPUT),
-                ForeColor = C(TXT),
-                Font = _fontReg
-            };
-            card.Controls.Add(num);
-            card.Controls.Add(new Label
-            {
-                Text = note,
-                ForeColor = C(SUB),
+                Text = t,
+                ForeColor = C(rgb),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
-                Location = new Point(280, y + 4),
-                Size = new Size(146, 20),
+                Location = new Point(x, y),
+                Size = new Size(w, 20),
                 AutoEllipsis = true
-            });
+            };
+        }
+
+        ComboBox MakeCombo(int x, int y, int w, object[] items)
+        {
+            ComboBox cbo = new ComboBox
+            {
+                Location = new Point(x, y),
+                Size = new Size(w, 24),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = C(INPUT),
+                ForeColor = C(TXT),
+                FlatStyle = FlatStyle.Flat,
+                Font = _fontSmall
+            };
+            cbo.Items.AddRange(items);
+            return cbo;
         }
 
         UiBadge StatBadge(int x, int y, int w, string text)
@@ -340,6 +521,22 @@ namespace ONITrainer.Features
                 Location = new Point(x, y),
                 Size = new Size(w, 26)
             };
+        }
+
+        UiButton PresetBtn(string text, int x, int y, int w, int h, string presetKey)
+        {
+            UiButton b = new UiButton
+            {
+                Text = text,
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                Font = _fontSmall,
+                Cursor = Cursors.Hand,
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+            b.FlatAppearance.BorderSize = 1;
+            b.Click += delegate { SelectPreset(presetKey); };
+            return b;
         }
 
         UiButton Btn(string t, int x, int y, int w, int h, bool accent, bool danger)
@@ -379,8 +576,12 @@ namespace ONITrainer.Features
             base.OnShown(e);
             float scale = DpiHelper.GetDpiScale(this);
             if (scale > 1.01f)
+            {
+                _lstRadar.ItemHeight = (int)Math.Round(28 * scale);
                 _lstEvents.ItemHeight = (int)Math.Round(24 * scale);
-            RefreshAsync(true);
+            }
+            RefreshAsync(true, false);
+            _autoTimer.Start();
         }
 
         void PostUi(Action act)
@@ -394,49 +595,154 @@ namespace ONITrainer.Features
             catch { }
         }
 
+        static int FindIndex(int[] arr, int val, int fallbackIdx)
+        {
+            for (int i = 0; i < arr.Length; i++)
+                if (arr[i] == val) return i;
+            return fallbackIdx;
+        }
+
         void LoadUiFromConfig()
         {
             _suppressUi = true;
             try
             {
-                _numRefillPct.Value = ClampInt(_cfg.RefillThresholdPct, 5, 80);
-                _numLowPct.Value = ClampInt(_cfg.LowStockThresholdPct, 5, 50);
-                _numHystPct.Value = ClampInt(_cfg.HysteresisGapPct, 5, 30);
-                _numBoost.Value = ClampInt(_cfg.PriorityBoost, 5, 50);
+                _cboCapMult.SelectedIndex = FindIndex(CapMultValues, _cfg.CapMultiplier, 1);
+                _numRefillPct.Value = Math.Max(5, Math.Min(80, _cfg.RefillThresholdPct));
+                _chkFillFull.Checked = _cfg.FillToFull;
+                _cboCarryKg.SelectedIndex = FindIndex(CarryKgValues, _cfg.CarryBonusKg, 2);
+                _cboArmRange.SelectedIndex = FindIndex(ArmRangeValues, _cfg.ArmRangeBonus, 2);
+                _cboArmWeight.SelectedIndex = FindIndex(ArmWeightValues, _cfg.ArmWeightMult, 1);
+                _cboArmSpeed.SelectedIndex = FindIndex(ArmSpeedValues, _cfg.ArmSpeedPct, 1);
+                _chkUrgentBoost.Checked = _cfg.UrgentBoost;
+                _numUrgentPct.Value = Math.Max(5, Math.Min(50, _cfg.UrgentThresholdPct));
+                _cboUrgentPri.SelectedIndex = FindIndex(UrgentPriValues, _cfg.UrgentPriorityLevel, 2);
+                _chkUrgentCrit.Checked = _cfg.UrgentCriticalOnly;
                 _chkMergeDup.Checked = _cfg.MergeDuplicateIdle;
+                _cboMagicMode.SelectedIndex = Math.Max(0, Math.Min(2, _cfg.MagicMode));
             }
             finally
             {
                 _suppressUi = false;
             }
+            UpdatePresetHighlight();
+            UpdateSummaryText();
             PopulateBuildingCombo(null);
             RefreshExcludedList();
-            UpdateHystPreview();
         }
 
-        static int ClampInt(int v, int min, int max)
+        void SelectPreset(string presetKey)
         {
-            if (v < min) return min;
-            if (v > max) return max;
-            return v;
+            _cfg.ApplyPreset(presetKey);
+            LoadUiFromConfig();
+            if (_lastEnabled && !_busy)
+                ApplyAndSave(true);
         }
 
-        void OnParamChanged()
+        void OnCustomParamChanged()
         {
             if (_suppressUi) return;
+            _cfg.Preset = "custom";
+            _cfg.CapMultiplier = CapMultValues[Math.Max(0, _cboCapMult.SelectedIndex)];
             _cfg.RefillThresholdPct = (int)_numRefillPct.Value;
-            _cfg.LowStockThresholdPct = (int)_numLowPct.Value;
-            _cfg.HysteresisGapPct = (int)_numHystPct.Value;
-            _cfg.PriorityBoost = (int)_numBoost.Value;
-            UpdateHystPreview();
+            _cfg.FillToFull = _chkFillFull.Checked;
+            _cfg.CarryBonusKg = CarryKgValues[Math.Max(0, _cboCarryKg.SelectedIndex)];
+            _cfg.ArmRangeBonus = ArmRangeValues[Math.Max(0, _cboArmRange.SelectedIndex)];
+            _cfg.ArmWeightMult = ArmWeightValues[Math.Max(0, _cboArmWeight.SelectedIndex)];
+            _cfg.ArmSpeedPct = ArmSpeedValues[Math.Max(0, _cboArmSpeed.SelectedIndex)];
+            _cfg.UrgentBoost = _chkUrgentBoost.Checked;
+            _cfg.UrgentThresholdPct = (int)_numUrgentPct.Value;
+            _cfg.UrgentPriorityLevel = UrgentPriValues[Math.Max(0, _cboUrgentPri.SelectedIndex)];
+            _cfg.UrgentCriticalOnly = _chkUrgentCrit.Checked;
+            _cfg.MergeDuplicateIdle = _chkMergeDup.Checked;
+            _cfg.MagicMode = Math.Max(0, _cboMagicMode.SelectedIndex);
+            UpdatePresetHighlight();
+            UpdateSummaryText();
         }
 
-        void UpdateHystPreview()
+        void StylePresetBtn(UiButton btn, bool active, bool isMagic)
         {
-            int low = (int)_numLowPct.Value;
-            int exit = low + (int)_numHystPct.Value;
-            _lblHystPreview.Text = string.Format(CultureInfo.InvariantCulture,
-                "滞回区间：余量 ≤ {0}% 触发提权，回升至 ≥ {1}% 才撤回", low, exit);
+            if (active)
+            {
+                btn.BackColor = C(isMagic ? MAG_BG : ACC_BG);
+                btn.ForeColor = C(isMagic ? MAG : ACC);
+                btn.FlatAppearance.BorderColor = C(isMagic ? MAG : ACC);
+            }
+            else
+            {
+                btn.BackColor = C(0x232936);
+                btn.ForeColor = C(TXT);
+                btn.FlatAppearance.BorderColor = C(BORDER);
+            }
+        }
+
+        void UpdatePresetHighlight()
+        {
+            string p = (_cfg.Preset ?? "").ToLowerInvariant();
+            StylePresetBtn(_btnPreEco, p == "eco", false);
+            StylePresetBtn(_btnPreFast, p == "fast", false);
+            StylePresetBtn(_btnPreSuper, p == "super", false);
+            StylePresetBtn(_btnPreMagic, p == "magic", true);
+        }
+
+        void UpdateSummaryText()
+        {
+            string cap = _cfg.CapMultiplier > 1 ? ("机器料仓 ×" + _cfg.CapMultiplier) : "料仓原版";
+            string carry = _cfg.CarryBonusKg > 0 ? ("小人负重 +" + _cfg.CarryBonusKg + "kg") : "负重原版";
+            string arm = (_cfg.ArmRangeBonus > 0 || _cfg.ArmWeightMult > 1 || _cfg.ArmSpeedPct > 100)
+                ? string.Format(CultureInfo.InvariantCulture, "清扫器 +{0}格/{1}×重/{2:0.#}×速", _cfg.ArmRangeBonus, _cfg.ArmWeightMult, _cfg.ArmSpeedPct / 100f)
+                : "清扫器原版";
+            string line1 = string.Format(CultureInfo.InvariantCulture, "当前效果：{0} · 低于 {1}% {2} · {3} · {4}",
+                cap, _cfg.RefillThresholdPct, _cfg.FillToFull ? "一次补满" : "补货", carry, arm);
+
+            string urg = _cfg.UrgentBoost
+                ? string.Format(CultureInfo.InvariantCulture, "断料≤{0}%自动升{1}级{2}", _cfg.UrgentThresholdPct, _cfg.UrgentPriorityLevel, _cfg.UrgentCriticalOnly ? "(仅核心)" : "")
+                : "关闭断料插队";
+            string mag = _cfg.MagicMode == 2
+                ? "✨ 魔改：无限免料直充"
+                : (_cfg.MagicMode == 1 ? "✨ 魔改：全图实料瞬补" : "魔改瞬补：关");
+            _lblSummary.Text = line1 + "\r\n补充规则：" + urg + " · " + (_cfg.MergeDuplicateIdle ? "合并重复空单" : "不合并空单") + " · " + mag;
+            _lblSummary.ForeColor = _cfg.MagicMode > 0 ? C(MAG) : C(0xD8E3EE);
+        }
+
+        void SwitchRightTab(bool radar)
+        {
+            _showRadar = radar;
+            _lstRadar.Visible = radar;
+            _lstEvents.Visible = !radar;
+            _btnFocus.Enabled = radar;
+            _btnRefillOne.Enabled = radar;
+            _btnExcludeSel.Enabled = radar;
+            _btnTabRadar.BackColor = C(radar ? ACC : 0x2A3140);
+            _btnTabRadar.ForeColor = C(radar ? ACC_DARK : TXT);
+            _btnTabRadar.FlatAppearance.BorderColor = C(radar ? 0x59E5B8 : BORDER);
+            _btnTabLogs.BackColor = C(!radar ? ACC : 0x2A3140);
+            _btnTabLogs.ForeColor = C(!radar ? ACC_DARK : TXT);
+            _btnTabLogs.FlatAppearance.BorderColor = C(!radar ? 0x59E5B8 : BORDER);
+            UpdateDetailFromSelection();
+        }
+
+        void UpdateDetailFromSelection()
+        {
+            if (_showRadar)
+            {
+                ShortageRadarItem r = _lstRadar.SelectedItem as ShortageRadarItem;
+                if (r != null)
+                {
+                    _txtDetail.Text = string.Format(CultureInfo.InvariantCulture,
+                        "{0} ({1}) · 原料 {2} {3:0.#}/{4:0.#} kg ({5}%) · 坐标 ({6},{7}) · 状态：{8}",
+                        r.DisplayName, r.PrefabId, r.MaterialName, r.StoredKg, r.CapacityKg, r.Pct, r.CellX, r.CellY, r.StatusText);
+                }
+                else
+                {
+                    _txtDetail.Text = "点选上方任意机器，可「飞过去」排查、「立刻补满」或「跳过此类」。";
+                }
+            }
+            else
+            {
+                LogisticsEventDto ev = _lstEvents.SelectedItem as LogisticsEventDto;
+                _txtDetail.Text = ev != null ? ev.ToString() : "点选上方任意记录查看详情。";
+            }
         }
 
         void PopulateBuildingCombo(List<LogisticsBuildingDto> live)
@@ -460,7 +766,6 @@ namespace ONITrainer.Features
                     }
                 }
             }
-
             List<ExclItem> items = new List<ExclItem>();
             foreach (LogisticsBuildingDto b in all.Values)
             {
@@ -471,7 +776,6 @@ namespace ONITrainer.Features
                 });
             }
             items.Sort((a, b) => string.Compare(a.Label, b.Label, StringComparison.CurrentCulture));
-
             _cboExclPick.Items.Clear();
             for (int i = 0; i < items.Count; i++) _cboExclPick.Items.Add(items[i]);
             if (_cboExclPick.Items.Count > 0) _cboExclPick.SelectedIndex = 0;
@@ -515,31 +819,51 @@ namespace ONITrainer.Features
         void UpdateStatusUi(EfficientSupplyStatusDto st)
         {
             if (st == null) return;
+            _lastEnabled = st.Enabled;
             if (st.Enabled)
             {
+                string modeLabel = EfficientSupplyConfig.PresetDisplayName(st.Preset);
+                string magicTag = st.MagicMode == 2 ? " · 无限直充" : (st.MagicMode == 1 ? " · 实料瞬补" : "");
                 _badgeStatus.Text = string.Format(CultureInfo.InvariantCulture,
-                    "运行中 · 优化 {0} 台 · 低库存 {1} 项", st.TunedMachines, st.BoostedChores);
-                _badgeStatus.ForeColor = C(ACC);
-                _badgeStatus.BackColor = C(ACC_BG);
-                _badgeStatus.BorderColor = C(ACC_BD);
+                    "运行中 [{0}{1}] · 扩容 {2} 台 · 负重+{3}kg ({4}人)",
+                    modeLabel, magicTag, st.TunedMachines, st.CarryBonusKg, st.CarryDupes);
+                _badgeStatus.ForeColor = C(st.MagicMode > 0 ? MAG : ACC);
+                _badgeStatus.BackColor = C(st.MagicMode > 0 ? MAG_BG : ACC_BG);
+                _badgeStatus.BorderColor = C(st.MagicMode > 0 ? MAG_BD : ACC_BD);
             }
             else
             {
-                _badgeStatus.Text = "未开启 · 设备按游戏原补货阈值";
+                _badgeStatus.Text = "未开启 · 设备按游戏原版逻辑运行";
                 _badgeStatus.ForeColor = C(SUB);
                 _badgeStatus.BackColor = C(INPUT);
                 _badgeStatus.BorderColor = C(BORDER);
             }
 
-            _statTuned.Text = "已优化 " + st.TunedMachines + " 台";
-            _statBoosted.Text = "急缺提权 " + st.BoostedChores + " 项";
-            _statMerged.Text = "合并重复 " + st.MergedTotal + " 次";
+            _statTuned.Text = "扩容 " + st.TunedMachines + " 台";
+            _statBoosted.Text = "插队 " + st.BoostedChores + " 项";
+            _statArms.Text = "强化臂 " + st.BoostedArms + " 台";
+            _statMagic.Text = "瞬补 " + st.MagicRefills + " 次";
+
+            int prevMdId = 0;
+            ShortageRadarItem prevSel = _lstRadar.SelectedItem as ShortageRadarItem;
+            if (prevSel != null) prevMdId = prevSel.MdInstId;
+
+            _lstRadar.BeginUpdate();
+            _lstRadar.Items.Clear();
+            int reselect = -1;
+            for (int i = 0; i < st.Shortages.Count; i++)
+            {
+                _lstRadar.Items.Add(st.Shortages[i]);
+                if (prevMdId != 0 && st.Shortages[i].MdInstId == prevMdId) reselect = i;
+            }
+            if (reselect >= 0) _lstRadar.SelectedIndex = reselect;
+            _lstRadar.EndUpdate();
 
             _lstEvents.BeginUpdate();
-            _lstEvents.SelectedIndex = -1;
             _lstEvents.Items.Clear();
             for (int i = 0; i < st.Events.Count; i++) _lstEvents.Items.Add(st.Events[i]);
             _lstEvents.EndUpdate();
+            UpdateDetailFromSelection();
         }
 
         void SetBusy(bool busy)
@@ -549,12 +873,14 @@ namespace ONITrainer.Features
             _btnDisable.Enabled = !busy;
             _btnRefreshBlds.Enabled = !busy;
             _btnRefreshStatus.Enabled = !busy;
+            _btnRefillOne.Enabled = !busy && _showRadar;
         }
 
-        void RefreshAsync(bool includeBuildings)
+        void RefreshAsync(bool includeBuildings, bool silent)
         {
             if (_service == null || _busy) return;
-            SetBusy(true);
+            if (!silent) SetBusy(true);
+            else _busy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err = null;
@@ -568,7 +894,8 @@ namespace ONITrainer.Features
                         RefreshExcludedList();
                     }
                     UpdateStatusUi(st);
-                    SetBusy(false);
+                    if (!silent) SetBusy(false);
+                    else _busy = false;
                 });
             });
         }
@@ -592,18 +919,24 @@ namespace ONITrainer.Features
                     if (ok)
                     {
                         UpdateStatusUi(st);
-                        if (_log != null) _log(enableFeature
-                            ? string.Format(CultureInfo.InvariantCulture,
-                                "[工坊] 高效补给已应用（补货≤{0}% · 急缺≤{1}%/回差{2}% · 权重+{3}）",
-                                snap.RefillThresholdPct, snap.LowStockThresholdPct, snap.HysteresisGapPct, snap.PriorityBoost)
-                            : "[工坊] 高效补给已停用并还原设备原补货阈值");
+                        if (_log != null)
+                        {
+                            if (enableFeature)
+                                _log(string.Format(CultureInfo.InvariantCulture,
+                                    "[工坊] 高效补给已启用 [{0}]（料仓×{1} · 负重+{2}kg · 清扫器+{3}格 · 魔改={4}）",
+                                    EfficientSupplyConfig.PresetDisplayName(snap.Preset),
+                                    snap.CapMultiplier, snap.CarryBonusKg, snap.ArmRangeBonus,
+                                    snap.MagicMode == 2 ? "无限直充" : (snap.MagicMode == 1 ? "实料瞬补" : "关")));
+                            else
+                                _log("[工坊] 高效补给已停用并完整还原所有设备、清扫器与复制人负重");
+                        }
                     }
                     else
                     {
                         string msg = UiMessage.Humanize(err ?? "下发高效补给参数失败");
                         _badgeStatus.Text = "应用失败";
                         _badgeStatus.ForeColor = C(ERR);
-                        _txtEventDetail.Text = msg;
+                        _txtDetail.Text = msg;
                         if (_log != null) _log("[失败] 高效补给：" + (err ?? "未知"));
                         MessageBox.Show(this, msg, "ONI 修改器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
@@ -611,19 +944,112 @@ namespace ONITrainer.Features
             });
         }
 
-        void ClearEvents()
+        void FocusSelectedRadar()
         {
-            if (_service == null || _busy) return;
+            ShortageRadarItem r = _lstRadar.SelectedItem as ShortageRadarItem;
+            if (r == null || r.CellX < 0 || r.CellY < 0)
+            {
+                _txtDetail.Text = "请先选中一台有效的缺料机器。";
+                return;
+            }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string err;
-                _service.ClearEfficientSupplyLog(out err);
+                _service.FocusCellXY(r.CellX, r.CellY, out err);
+            });
+        }
+
+        void RefillSelectedRadar()
+        {
+            ShortageRadarItem r = _lstRadar.SelectedItem as ShortageRadarItem;
+            if (r == null || r.MdInstId == 0)
+            {
+                _txtDetail.Text = "请先选中一台机器再点「立刻补满」。";
+                return;
+            }
+            bool allowSpawn = (_cfg.MagicMode == 2);
+            SetBusy(true);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string err;
+                string resp = _service.RefillOneMachine(r.MdInstId, allowSpawn, out err);
+                EfficientSupplyStatusDto st = _service.QueryEfficientSupplyStatus(out err);
                 PostUi(delegate
                 {
-                    _lstEvents.Items.Clear();
-                    _txtEventDetail.Text = "记录已清空。";
+                    SetBusy(false);
+                    UpdateStatusUi(st);
+                    if (resp != null)
+                    {
+                        _txtDetail.Text = "已完成补满：" + r.DisplayName + "（" + resp + "）";
+                        if (_log != null) _log("[工坊] 急救补满 " + r.DisplayName + "：" + resp);
+                    }
+                    else if (err != null && err.Contains("no-stock") && !allowSpawn)
+                    {
+                        DialogResult dr = MessageBox.Show(this,
+                            "当前星球没有找到足够的【" + r.MaterialName + "】空闲库存。\r\n\r\n是否直接凭空生成并补满这台【" + r.DisplayName + "】？",
+                            "ONI 修改器 · 魔改直充确认",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                        if (dr == DialogResult.Yes)
+                        {
+                            SetBusy(true);
+                            ThreadPool.QueueUserWorkItem(delegate
+                            {
+                                string e2;
+                                string r2 = _service.RefillOneMachine(r.MdInstId, true, out e2);
+                                EfficientSupplyStatusDto st2 = _service.QueryEfficientSupplyStatus(out e2);
+                                PostUi(delegate
+                                {
+                                    SetBusy(false);
+                                    UpdateStatusUi(st2);
+                                    _txtDetail.Text = r2 != null
+                                        ? ("已免料直充补满：" + r.DisplayName + "（" + r2 + "）")
+                                        : ("直充失败：" + (e2 ?? "该材料暂不支持直充"));
+                                });
+                            });
+                        }
+                    }
+                    else
+                    {
+                        _txtDetail.Text = "补满失败：" + UiMessage.Humanize(err ?? "可能已满或暂不支持");
+                    }
                 });
             });
+        }
+
+        void ExcludeSelectedRadar()
+        {
+            ShortageRadarItem r = _lstRadar.SelectedItem as ShortageRadarItem;
+            if (r == null || string.IsNullOrEmpty(r.PrefabId)) return;
+            _cfg.ExcludedPrefabs.Add(r.PrefabId);
+            RefreshExcludedList();
+            _txtDetail.Text = "已将【" + r.DisplayName + "】加入跳过列表，点「开启并应用」即可生效。";
+        }
+
+        void DrawRadarItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= _lstRadar.Items.Count) return;
+            ShortageRadarItem r = _lstRadar.Items[e.Index] as ShortageRadarItem;
+            if (r == null) return;
+            bool sel = (e.State & DrawItemState.Selected) != 0;
+            using (SolidBrush brBg = new SolidBrush(sel ? C(0x2B3748) : C(CARD2)))
+                e.Graphics.FillRectangle(brBg, e.Bounds);
+
+            Color fg = r.StatusText.Contains("暂停") || r.StatusText.Contains("排除")
+                ? C(SUB)
+                : (r.Pct <= 15 ? C(ERR) : (r.Pct <= 35 ? C(WARN) : C(ACC)));
+
+            string left = string.Format(CultureInfo.InvariantCulture, "[{0,3}%] {1} · {2}",
+                r.Pct, r.DisplayName, r.MaterialName);
+            string right = string.Format(CultureInfo.InvariantCulture, "{0:0.#}/{1:0.#}kg · {2}",
+                r.StoredKg, r.CapacityKg, r.StatusText);
+
+            int split = Math.Max(150, e.Bounds.Width - 175);
+            TextRenderer.DrawText(e.Graphics, left, _fontSmall,
+                new Rectangle(e.Bounds.Left + 6, e.Bounds.Top, split - 8, e.Bounds.Height),
+                fg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(e.Graphics, right, _fontSmall,
+                new Rectangle(e.Bounds.Left + split, e.Bounds.Top, e.Bounds.Width - split - 6, e.Bounds.Height),
+                sel ? C(TXT) : C(SUB), TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
 
         void DrawEventItem(object sender, DrawItemEventArgs e)
@@ -635,9 +1061,11 @@ namespace ONITrainer.Features
             using (SolidBrush brBg = new SolidBrush(sel ? C(0x2B3748) : C(CARD2)))
                 e.Graphics.FillRectangle(brBg, e.Bounds);
 
-            Color fg = ev.Title.Contains("低库存") ? C(WARN) : C(ACC);
+            Color fg = ev.Title.Contains("瞬补") || ev.Title.Contains("直充")
+                ? C(MAG)
+                : (ev.Title.Contains("插队") ? C(WARN) : C(ACC));
             TextRenderer.DrawText(e.Graphics, ev.ToString(), _fontSmall,
-                new Rectangle(e.Bounds.Left + 4, e.Bounds.Top, e.Bounds.Width - 8, e.Bounds.Height),
+                new Rectangle(e.Bounds.Left + 6, e.Bounds.Top, e.Bounds.Width - 12, e.Bounds.Height),
                 fg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
     }
