@@ -44,6 +44,10 @@ namespace ONITrainer
         static int _dupeMoraleValue = 30;
         static bool _dupeMoraleExpEnabled;
         static int _dupeMoraleExpValue;
+        public const int SurvivalVitalsAllMask = 31;
+        public const int SurvivalRescueAllMask = 32 | 64 | 128 | 2048;
+        public const int SurvivalAllMask = SurvivalVitalsAllMask | SurvivalRescueAllMask;
+
         static int _dupeWorkSpeedBonus;
         static int _dupeSurvivalMask;
         static bool _printPodLockEnabled;
@@ -233,7 +237,7 @@ namespace ONITrainer
                         else if (string.Equals(k, "DupeWorkSpeedBonus", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
                             _dupeWorkSpeedBonus = ClampInt(iv, 0, 500);
                         else if (string.Equals(k, "DupeSurvivalMask", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out iv))
-                            _dupeSurvivalMask = iv & 31;
+                            _dupeSurvivalMask = iv & SurvivalAllMask;
                         else if (string.Equals(k, "PrintPodLockEnabled", StringComparison.OrdinalIgnoreCase))
                             _printPodLockEnabled = ParseBool(v, false);
                     }
@@ -571,7 +575,7 @@ namespace ONITrainer
 
         public static void SetDupeSurvivalMask(int mask)
         {
-            int cm = mask & 31;
+            int cm = mask & SurvivalAllMask;
             lock (_lock)
             {
                 EnsureLoaded();

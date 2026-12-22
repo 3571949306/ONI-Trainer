@@ -48,6 +48,7 @@ namespace ONITrainerMod
             public string Model = "";
             public readonly Dictionary<string, int> Attrs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             public readonly List<DupeTraitItem> Traits = new List<DupeTraitItem>();
+            public readonly List<string> Aptitudes = new List<string>();
         }
 
         float _speedActive = 1f;
@@ -60,6 +61,9 @@ namespace ONITrainerMod
         float _workSpeedActive;
         string _workSpeedInput = "50";
         int _survivalMask;
+        int _protectRescueCount;
+        string _protectLastMsg = "";
+        float _nextProtectStatusPollAt;
         bool _printPodLock;
 
         static readonly float[] ModSpeedStops = new float[] { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 6f, 7f };
@@ -75,6 +79,8 @@ namespace ONITrainerMod
         int _selDupeIdx;
         readonly string[] _dupeAttrInputs = new string[12];
         bool _dupeAttrInputsDirty = true;
+        readonly List<string> _dupeEditApts = new List<string>();
+        bool _dupeAptsDirty = true;
         int _selOwnedTraitIdx = -1;
         int _selCatalogTraitIdx = -1;
         int _traitCatFilter; // 0=all, 1=pos, 2=neg
@@ -264,8 +270,8 @@ namespace ONITrainerMod
 
             GUILayout.Space(4f);
 
-            // Card 2: 工作效率与生存状态持续锁 (FIXED BIT MAPPING!)
-            ModUiTheme.BeginCard(ModL10n.T("工作效率与生存状态持续锁", "Work Speed & Vital Locks"));
+            // Card 2: 工作效率与复制人保护
+            ModUiTheme.BeginCard(ModL10n.T("工作效率与复制人保护", "Work Speed & Duplicant Protection"));
             GUILayout.BeginHorizontal();
             GUILayout.Label(ModL10n.T("工作效率 +", "Work Speed +"), ModUiTheme.BoldLabelStyle, GUILayout.Width(96f));
             ModUiTheme.DrawNumStepper(ref _workSpeedInput, 0f, 500f, 25f, "0", 48f);
@@ -289,20 +295,51 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
 
             GUILayout.Space(8f);
+            bool anyRescueOn = (_survivalMask & ModStorage.SurvivalRescueAllMask) != 0;
+            bool allRescueOn = (_survivalMask & ModStorage.SurvivalRescueAllMask) == ModStorage.SurvivalRescueAllMask;
+            if (anyRescueOn && Time.unscaledTime >= _nextProtectStatusPollAt)
+            {
+                _nextProtectStatusPollAt = Time.unscaledTime + 3.0f;
+                PollProtectStatusMod();
+            }
             GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("生存持续锁", "Vital Locks"), ModUiTheme.BoldLabelStyle, GUILayout.Width(82f));
+            GUILayout.Label(ModL10n.T("防死救援", "Anti-Death"), ModUiTheme.BoldLabelStyle, GUILayout.Width(82f));
+            ToggleSurvivalCheck(ModL10n.T("防活埋", "Anti-Burial"), 32);
+            ToggleSurvivalCheck(ModL10n.T("防淹/窒息", "Anti-Drown"), 64);
+            ToggleSurvivalCheck(ModL10n.T("防困死", "Anti-Trapped"), 128);
+            ToggleSurvivalCheck(ModL10n.T("防烫/免死", "Anti-Hazard"), 2048);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("一键防死", "Protect All"), allRescueOn ? ModUiTheme.ChipOnStyle : ModUiTheme.AccButtonStyle, GUILayout.Width(82f)))
+            {
+                int vitalsOnly = _survivalMask & ModStorage.SurvivalVitalsAllMask;
+                SetSurvivalMask(allRescueOn ? vitalsOnly : (vitalsOnly | ModStorage.SurvivalRescueAllMask));
+            }
+            if (GUILayout.Button(ModL10n.T("立即解救", "Rescue Now"), ModUiTheme.ButtonStyle, GUILayout.Width(82f)))
+                DoRescueDupesNow();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(6f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("状态持续锁", "Vital Locks"), ModUiTheme.BoldLabelStyle, GUILayout.Width(82f));
             ToggleSurvivalCheck(ModL10n.T("不饿/满电", "Cal/Charge"), 1);
             ToggleSurvivalCheck(ModL10n.T("不困", "No Sleep"), 2);
             ToggleSurvivalCheck(ModL10n.T("不内急/无污", "No Bladder"), 4);
             ToggleSurvivalCheck(ModL10n.T("不窒息", "Full Breath"), 8);
             ToggleSurvivalCheck(ModL10n.T("满血/抗辐", "HP/No Rad"), 16);
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(ModL10n.T("全开", "All"), ModUiTheme.ChipOffStyle, GUILayout.Width(52f))) SetSurvivalMask(31);
-            if (GUILayout.Button(ModL10n.T("全关", "None"), ModUiTheme.ChipOffStyle, GUILayout.Width(52f))) SetSurvivalMask(0);
-            if (GUILayout.Button(ModL10n.T("立即补满全员", "Heal All Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(110f))) DoHealAllNow();
+            if (GUILayout.Button(ModL10n.T("5锁全开", "All 5 On"), ModUiTheme.ChipOffStyle, GUILayout.Width(68f)))
+                SetSurvivalMask((_survivalMask & ModStorage.SurvivalRescueAllMask) | ModStorage.SurvivalVitalsAllMask);
+            if (GUILayout.Button(ModL10n.T("全关", "None"), ModUiTheme.ChipOffStyle, GUILayout.Width(50f)))
+                SetSurvivalMask(0);
+            if (GUILayout.Button(ModL10n.T("立即补满全员", "Heal All Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(108f)))
+                DoHealAllNow();
             GUILayout.EndHorizontal();
-            GUILayout.Label(ModL10n.T("说明：兼容普通复制人与仿生复制人（电量/润滑油/淤泥/氧气罐），支持随时关闭恢复。",
-                "Supports both standard and Bionic Duplicants (power, oil, gunk, O2 tank); reversible anytime."), ModUiTheme.SubLabelStyle);
+            string protInfo = _protectRescueCount > 0
+                ? ModL10n.F("本档已自动救援 {0} 次{1}", "Auto-rescued {0} time(s) this save{1}",
+                    _protectRescueCount, string.IsNullOrEmpty(_protectLastMsg) ? "" : (" · " + _protectLastMsg))
+                : ModL10n.T("说明：防死救援不破坏正常吃喝睡玩法，兼容普通与仿生复制人（支持随时关闭恢复）。",
+                    "Anti-Death keeps normal needs intact; supports both standard and Bionic Duplicants and is reversible anytime.");
+            GUILayout.Label(protInfo, ModUiTheme.SubLabelStyle);
             ModUiTheme.EndCard();
 
             GUILayout.Space(4f);
@@ -353,6 +390,7 @@ namespace ONITrainerMod
             GUI.enabled = _inSave;
             if (_inSave && _dupesFull.Count == 0) RefreshDupesFull();
             if (_inSave && _traitCatalog.Count == 0) RefreshTraitCatalog();
+            if (_inSave && _skillGroups.Count == 0) EnsureSkillGroupsLoaded();
 
             // Top bar
             GUILayout.BeginHorizontal();
@@ -360,7 +398,9 @@ namespace ONITrainerMod
             {
                 RefreshDupesFull();
                 RefreshTraitCatalog();
+                EnsureSkillGroupsLoaded();
                 _dupeAttrInputsDirty = true;
+                _dupeAptsDirty = true;
             }
             if (GUILayout.Button(ModL10n.T("打印舱方案…", "Pod Presets…"), ModUiTheme.ChipOffStyle, GUILayout.Width(104f)))
                 OpenFloatingWindow(WIN_DUPEPROFILES);
@@ -376,7 +416,7 @@ namespace ONITrainerMod
                 return;
             }
 
-            if (_selDupeIdx >= _dupesFull.Count) { _selDupeIdx = 0; _dupeAttrInputsDirty = true; }
+            if (_selDupeIdx >= _dupesFull.Count) { _selDupeIdx = 0; _dupeAttrInputsDirty = true; _dupeAptsDirty = true; }
             GUILayout.Space(4f);
             GUILayout.BeginHorizontal();
             for (int i = 0; i < _dupesFull.Count; i++)
@@ -387,6 +427,7 @@ namespace ONITrainerMod
                 {
                     _selDupeIdx = i;
                     _dupeAttrInputsDirty = true;
+                    _dupeAptsDirty = true;
                     _selOwnedTraitIdx = -1;
                 }
             }
@@ -395,6 +436,12 @@ namespace ONITrainerMod
             DupeFullRow dupe = _dupesFull[_selDupeIdx];
             if (_dupeAttrInputsDirty || string.IsNullOrEmpty(_dupeAttrInputs[0]))
                 SyncDupeAttrInputs(dupe);
+            if (_dupeAptsDirty)
+            {
+                _dupeEditApts.Clear();
+                _dupeEditApts.AddRange(dupe.Aptitudes);
+                _dupeAptsDirty = false;
+            }
 
             GUILayout.Space(6f);
             GUILayout.BeginHorizontal();
@@ -417,6 +464,42 @@ namespace ONITrainerMod
                 GUILayout.EndHorizontal();
                 GUILayout.Space(6f);
             }
+            GUILayout.Space(4f);
+            GUILayout.Label(ModL10n.T("技能兴趣（点击开关后点应用）", "Interests (toggle then Apply)"), ModUiTheme.HeaderBarStyle);
+            GUILayout.BeginHorizontal();
+            int aptCol = 0;
+            for (int i = 0; i < _skillGroups.Count; i++)
+            {
+                ModSkillGroupItem sg = _skillGroups[i];
+                if (!sg.AllowApt) continue;
+                if (aptCol > 0 && aptCol % 4 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
+                bool on = ListContainsIgnoreCase(_dupeEditApts, sg.Id);
+                if (ModUiTheme.ToggleButton(sg.Name, on))
+                {
+                    if (on) ListRemoveIgnoreCase(_dupeEditApts, sg.Id);
+                    else _dupeEditApts.Add(sg.Id);
+                }
+                aptCol++;
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(3f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("清空兴趣", "Clear"), ModUiTheme.ButtonStyle, GUILayout.Width(84f), GUILayout.Height(26f)))
+                _dupeEditApts.Clear();
+            if (GUILayout.Button(ModL10n.T("应用兴趣", "Apply Interests"), ModUiTheme.AccButtonStyle, GUILayout.Height(26f)))
+            {
+                EnsureBackupOnce();
+                string payload = _dupeEditApts.Count > 0 ? string.Join(",", _dupeEditApts.ToArray()) : "NONE";
+                string p, e;
+                if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD SETAPTITUDES {0} {1}", dupe.InstId, payload), out p, out e))
+                {
+                    Log(ModL10n.F("[完成] {0} 已更新技能兴趣", "[Done] {0}: updated skill interests", dupe.Name), true);
+                    RefreshDupesFull();
+                }
+                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+            }
+            GUILayout.EndHorizontal();
+
             GUILayout.FlexibleSpace();
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(ModL10n.T("应用全部属性", "Apply All 12"), ModUiTheme.AccButtonStyle, GUILayout.Height(30f)))
@@ -905,17 +988,62 @@ namespace ONITrainerMod
 
         void SetSurvivalMask(int mask)
         {
-            ModStorage.SavedSurvivalMask = mask & 31;
+            int clean = mask & ModStorage.SurvivalAllMask;
+            ModStorage.SavedSurvivalMask = clean;
             ModStorage.Save();
             string p, e;
-            if (ExecOk("SURVIVAL " + mask.ToString(CultureInfo.InvariantCulture), out p, out e))
+            if (ExecOk("SURVIVAL " + clean.ToString(CultureInfo.InvariantCulture), out p, out e))
             {
-                _survivalMask = mask;
-                Log(mask == 0
-                    ? ModL10n.T("[完成] 生存状态持续锁已全部关闭", "[Done] All survival locks disabled")
-                    : ModL10n.T("[完成] 生存状态持续锁已更新", "[Done] Survival locks updated"), true);
+                _survivalMask = clean;
+                _nextProtectStatusPollAt = 0f;
+                Log(clean == 0
+                    ? ModL10n.T("[完成] 复制人保护与状态持续锁已全部关闭", "[Done] All Duplicant protections and vital locks disabled")
+                    : ModL10n.T("[完成] 复制人保护已更新", "[Done] Duplicant protection updated"), true);
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void DoRescueDupesNow()
+        {
+            EnsureBackupOnce();
+            string p, e;
+            if (ExecOk("HELPERCMD RESCUE_NOW", out p, out e))
+            {
+                int n = 0;
+                string last = "";
+                if (!string.IsNullOrEmpty(p) && p.StartsWith("rescued:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int bar = p.IndexOf('|');
+                    string nStr = bar >= 0 ? p.Substring(8, bar - 8) : p.Substring(8);
+                    int.TryParse(nStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
+                    if (bar >= 0 && bar + 1 < p.Length) last = p.Substring(bar + 1).Trim();
+                }
+                if (n > 0)
+                {
+                    Log(ModL10n.F("[完成] 立即解救 {0} 名复制人：{1}", "[Done] Rescued {0} duplicant(s): {1}", n, last), true);
+                    PopFx(ModL10n.F("已解救 {0} 名复制人", "Rescued {0} Dupe(s)", n));
+                }
+                else
+                {
+                    Log(ModL10n.T("[完成] 当前所有复制人均处于安全状态", "[Done] All duplicants are currently safe"), true);
+                }
+                PollProtectStatusMod();
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void PollProtectStatusMod()
+        {
+            string p, e;
+            if (!ExecOk("HELPERCMD PROTECT_STATUS", out p, out e) || string.IsNullOrEmpty(p)) return;
+            int bar = p.IndexOf("|last:");
+            if (p.StartsWith("count:", StringComparison.OrdinalIgnoreCase) && bar > 6)
+            {
+                int cnt;
+                if (int.TryParse(p.Substring(6, bar - 6), NumberStyles.Integer, CultureInfo.InvariantCulture, out cnt))
+                    _protectRescueCount = cnt;
+                _protectLastMsg = p.Substring(bar + 6).Trim();
+            }
         }
 
         void RefreshDupeSkills()
@@ -984,9 +1112,21 @@ namespace ONITrainerMod
                         });
                     }
                 }
+                if (c.Length >= 6 && !string.IsNullOrEmpty(c[5]))
+                {
+                    string[] ap2 = c[5].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int a = 0; a < ap2.Length; a++)
+                    {
+                        int col = ap2[a].IndexOf(':');
+                        string aid = (col >= 0 ? ap2[a].Substring(0, col) : ap2[a]).Trim();
+                        if (aid.Length > 0 && !ListContainsIgnoreCase(row.Aptitudes, aid))
+                            row.Aptitudes.Add(aid);
+                    }
+                }
                 _dupesFull.Add(row);
             }
             _dupeAttrInputsDirty = true;
+            _dupeAptsDirty = true;
         }
 
         void RefreshTraitCatalog()

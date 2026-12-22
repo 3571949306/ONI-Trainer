@@ -105,6 +105,7 @@ namespace ONITrainerMod
         int _lastScreenH;
         bool _rectsDirty;
         float _lastRectPersistAt;
+        float _nextUpdateErrLogAt;
 
         string _colonyInfoText = "";
         string _achText = "";
@@ -145,38 +146,56 @@ namespace ONITrainerMod
 
         public static ModHost EnsureInstance()
         {
-            if (Instance != null) return Instance;
-            GameObject go = new GameObject("ONITrainerMod_Host");
-            DontDestroyOnLoad(go);
-            Instance = go.AddComponent<ModHost>();
+            try
+            {
+                if (Instance != null) return Instance;
+                GameObject go = new GameObject("ONITrainerMod_Host");
+                DontDestroyOnLoad(go);
+                Instance = go.AddComponent<ModHost>();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ONITrainerMod] EnsureInstance error: " + ex);
+            }
             return Instance;
         }
 
         public static void SyncInputIsolationFromPatch()
         {
-            if (Instance != null)
-                Instance.SyncInputIsolation();
+            try
+            {
+                if (Instance != null)
+                    Instance.SyncInputIsolation();
+            }
+            catch { }
         }
 
         void Awake()
         {
-            if (Instance != null && Instance != this)
+            try
             {
-                Destroy(gameObject);
-                return;
+                if (Instance != null && Instance != this)
+                {
+                    Destroy(gameObject);
+                    return;
+                }
+                Instance = this;
+                DontDestroyOnLoad(gameObject);
+                ModStorage.EnsureLoaded();
+                ModL10n.LanguageOverride = ModStorage.LanguageMode;
+                ModL10n.RefreshFromGame();
+                _showGuide = !ModStorage.GuideDismissed;
+                _lastScreenW = Screen.width;
+                _lastScreenH = Screen.height;
+                InitWindowRects();
+                _colonyInfoText = ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
+                Log(ModL10n.T("[就绪] ONI-Trainer 游戏助手已开启，按 Alt+~ 或 F11 展开主面板",
+                    "[Ready] ONI-Trainer loaded. Press Alt+~ or F11 to open main panel"), false);
             }
-            Instance = this;
-            DontDestroyOnLoad(gameObject);
-            ModStorage.EnsureLoaded();
-            ModL10n.LanguageOverride = ModStorage.LanguageMode;
-            ModL10n.RefreshFromGame();
-            _showGuide = !ModStorage.GuideDismissed;
-            _lastScreenW = Screen.width;
-            _lastScreenH = Screen.height;
-            InitWindowRects();
-            _colonyInfoText = ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
-            Log(ModL10n.T("[就绪] ONI-Trainer 游戏助手已开启，按 Alt+~ 或 F11 展开主面板",
-                "[Ready] ONI-Trainer loaded. Press Alt+~ or F11 to open main panel"), false);
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ONITrainerMod] Awake error: " + ex);
+            }
         }
 
         void InitWindowRects()
@@ -293,65 +312,76 @@ namespace ONITrainerMod
 
         void Update()
         {
-            ONIPreviewHelper.Entry.ModTickFrame();
-            SyncRectsFromStorageOnScreenChange();
-
-            if (Time.unscaledTime >= _nextLangPollAt)
+            try
             {
-                _nextLangPollAt = Time.unscaledTime + 1.5f;
-                bool prevEn = ModL10n.IsEnglish;
-                ModL10n.RefreshFromGame();
-                if (ModL10n.IsEnglish != prevEn && !_inSave)
-                    _colonyInfoText = ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
-            }
+                ONIPreviewHelper.Entry.ModTickFrame();
+                SyncRectsFromStorageOnScreenChange();
 
-            bool curSave = ONIPreviewHelper.Entry.ModIsInSave();
-            if (curSave != _inSave)
+                if (Time.unscaledTime >= _nextLangPollAt)
+                {
+                    _nextLangPollAt = Time.unscaledTime + 1.5f;
+                    bool prevEn = ModL10n.IsEnglish;
+                    ModL10n.RefreshFromGame();
+                    if (ModL10n.IsEnglish != prevEn && !_inSave)
+                        _colonyInfoText = ModL10n.T("主菜单 · 等待加载存档", "Main Menu · Waiting for Colony");
+                }
+
+                bool curSave = ONIPreviewHelper.Entry.ModIsInSave();
+                if (curSave != _inSave)
+                {
+                    _inSave = curSave;
+                    OnSaveTransition(curSave);
+                }
+
+                if (_inSave)
+                {
+                    if (_pendingRestoreToggles && Time.unscaledTime >= _restoreTogglesAt)
+                        RestoreSavedTogglesMod();
+
+                    if (Time.unscaledTime >= _nextSpeedPollAt)
+                    {
+                        _nextSpeedPollAt = Time.unscaledTime + 0.15f;
+                        PollSpeedStatusMod();
+                    }
+
+                    if (Time.unscaledTime >= _nextColonyPollAt)
+                    {
+                        _nextColonyPollAt = Time.unscaledTime + 2.0f;
+                        RefreshColonyHeader();
+                        if (_tabIndex == 2) RefreshUndoStatus();
+                    }
+
+                    if (ModStorage.ResearchQueueAutoEnabled && Time.unscaledTime >= _nextResearchStepAt)
+                    {
+                        _nextResearchStepAt = Time.unscaledTime + 2.5f;
+                        TryAutoStepResearchPlan();
+                    }
+
+                    if (ModStorage.ProfileAutoApply && Time.unscaledTime >= _nextPodWatchAt)
+                    {
+                        _nextPodWatchAt = Time.unscaledTime + 1.2f;
+                        TickPodAutoApplyWatcher();
+                    }
+
+                    if (!_selfTestDone && _guiRenderedOnce && Time.unscaledTime - _enteredSaveAt >= 0.8f)
+                        TryRunSelfTestTrigger();
+                }
+
+                if (_seedSearchActive)
+                    StepSeedSearchFrame();
+
+                HandleGlobalHotkeys();
+                SyncInputIsolation();
+                FlushDirtyRectsIfNeeded(false);
+            }
+            catch (Exception ex)
             {
-                _inSave = curSave;
-                OnSaveTransition(curSave);
+                if (Time.unscaledTime >= _nextUpdateErrLogAt)
+                {
+                    _nextUpdateErrLogAt = Time.unscaledTime + 10f;
+                    Debug.LogWarning("[ONITrainerMod] Update error: " + ex.Message);
+                }
             }
-
-            if (_inSave)
-            {
-                if (_pendingRestoreToggles && Time.unscaledTime >= _restoreTogglesAt)
-                    RestoreSavedTogglesMod();
-
-                if (Time.unscaledTime >= _nextSpeedPollAt)
-                {
-                    _nextSpeedPollAt = Time.unscaledTime + 0.15f;
-                    PollSpeedStatusMod();
-                }
-
-                if (Time.unscaledTime >= _nextColonyPollAt)
-                {
-                    _nextColonyPollAt = Time.unscaledTime + 2.0f;
-                    RefreshColonyHeader();
-                    if (_tabIndex == 2) RefreshUndoStatus();
-                }
-
-                if (ModStorage.ResearchQueueAutoEnabled && Time.unscaledTime >= _nextResearchStepAt)
-                {
-                    _nextResearchStepAt = Time.unscaledTime + 2.5f;
-                    TryAutoStepResearchPlan();
-                }
-
-                if (ModStorage.ProfileAutoApply && Time.unscaledTime >= _nextPodWatchAt)
-                {
-                    _nextPodWatchAt = Time.unscaledTime + 1.2f;
-                    TickPodAutoApplyWatcher();
-                }
-
-                if (!_selfTestDone && _guiRenderedOnce && Time.unscaledTime - _enteredSaveAt >= 0.8f)
-                    TryRunSelfTestTrigger();
-            }
-
-            if (_seedSearchActive)
-                StepSeedSearchFrame();
-
-            HandleGlobalHotkeys();
-            SyncInputIsolation();
-            FlushDirtyRectsIfNeeded(false);
         }
 
         void OnSaveTransition(bool entered)
@@ -423,6 +453,9 @@ namespace ONITrainerMod
             _moraleBoostActive = -1;
             _workSpeedActive = 0f;
             _survivalMask = 0;
+            _protectRescueCount = 0;
+            _protectLastMsg = "";
+            _nextProtectStatusPollAt = 0f;
             _printPodLock = false;
             _techGraph = null;
             _undoCount = 0;
@@ -529,10 +562,15 @@ namespace ONITrainerMod
             }
             if (ModStorage.SavedSurvivalMask != 0)
             {
-                if (ExecOk("SURVIVAL " + ModStorage.SavedSurvivalMask.ToString(CultureInfo.InvariantCulture), out p, out e))
+                int sm = ModStorage.SavedSurvivalMask & ModStorage.SurvivalAllMask;
+                if (sm != 0 && ExecOk("SURVIVAL " + sm.ToString(CultureInfo.InvariantCulture), out p, out e))
                 {
-                    _survivalMask = ModStorage.SavedSurvivalMask;
-                    restored.Add(ModL10n.T("生存锁", "VitalLocks"));
+                    _survivalMask = sm;
+                    _nextProtectStatusPollAt = 0f;
+                    if ((sm & ModStorage.SurvivalRescueAllMask) != 0)
+                        restored.Add(ModL10n.T("防死保护", "Anti-Death"));
+                    if ((sm & ModStorage.SurvivalVitalsAllMask) != 0)
+                        restored.Add(ModL10n.T("生存锁", "VitalLocks"));
                 }
             }
             if (ModStorage.SavedPrintPodLock)

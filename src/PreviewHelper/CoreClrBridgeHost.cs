@@ -242,6 +242,7 @@ namespace ONIPreviewHelper
                         ExecMainThread("LOGISTICS_RESET");
                     }
                     s_moonoMoraleApplied.Clear();
+                    ResetProtectionState();
                 }
                 catch { }
             }
@@ -541,9 +542,10 @@ namespace ONIPreviewHelper
                 int.TryParse(buf.Substring(8).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out mask);
                 return RunOnMainThreadSync(() =>
                 {
-                    s_moonoSurvivalMask = mask;
-                    if (mask != 0) TickMainThread(mask);
-                    return "OK done:" + mask.ToString(CultureInfo.InvariantCulture);
+                    int masked = mask & 0x8FF;
+                    s_moonoSurvivalMask = masked;
+                    if (masked != 0) TickMainThread(masked);
+                    return "OK done:" + masked.ToString(CultureInfo.InvariantCulture);
                 }, 3000);
             }
             if (buf.StartsWith("PRINTPODLOCK ", StringComparison.OrdinalIgnoreCase))

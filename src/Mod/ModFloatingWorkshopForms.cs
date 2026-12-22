@@ -47,7 +47,7 @@ namespace ONITrainerMod
         readonly string[] _profAttrMax = new string[12];
         string _profTraitFilter = "";
         int _profTargetLiveIdx;
-        int _profTargetSlotIdx;
+        int _profTargetSlotIdx = -1;
         string _profRollPreview = "";
         Vector2 _profListScroll, _profEditorScroll, _profTraitPickScroll;
 
@@ -733,6 +733,51 @@ namespace ONITrainerMod
             ModStorage.Save();
         }
 
+        static bool ListContainsIgnoreCase(List<string> list, string val)
+        {
+            if (list == null || string.IsNullOrEmpty(val)) return false;
+            for (int i = 0; i < list.Count; i++)
+                if (string.Equals(list[i], val, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static void ListRemoveIgnoreCase(List<string> list, string val)
+        {
+            if (list == null || string.IsNullOrEmpty(val)) return;
+            for (int i = list.Count - 1; i >= 0; i--)
+                if (string.Equals(list[i], val, StringComparison.OrdinalIgnoreCase)) list.RemoveAt(i);
+        }
+
+        string CycleTraitByCategory(string category, string curId)
+        {
+            List<string> ids = new List<string>();
+            ids.Add("");
+            for (int i = 0; i < _traitCatalog.Count; i++)
+            {
+                if (string.Equals(_traitCatalog[i].Category, category, StringComparison.Ordinal))
+                    ids.Add(_traitCatalog[i].Id);
+            }
+            int idx = 0;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (string.Equals(ids[i], curId ?? "", StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = (i + 1) % ids.Count;
+                    break;
+                }
+            }
+            return ids[idx];
+        }
+
+        string FindTraitDisplayName(string tid)
+        {
+            if (string.IsNullOrEmpty(tid)) return ModL10n.T("系统随机", "Random");
+            for (int i = 0; i < _traitCatalog.Count; i++)
+                if (string.Equals(_traitCatalog[i].Id, tid, StringComparison.OrdinalIgnoreCase))
+                    return _traitCatalog[i].Name;
+            return tid;
+        }
+
         void DrawDupeProfilesWindow(int id)
         {
             bool closed;
@@ -867,21 +912,36 @@ namespace ONITrainerMod
                 GUILayout.Space(4f);
                 GUILayout.Label(ModL10n.T("技能兴趣（点击开关）", "Interests (click to toggle)"), ModUiTheme.SubLabelStyle);
                 GUILayout.BeginHorizontal();
+                int aptCol = 0;
                 for (int i = 0; i < _skillGroups.Count; i++)
                 {
-                    if (i > 0 && i % 6 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
                     ModSkillGroupItem sg = _skillGroups[i];
                     if (!sg.AllowApt) continue;
-                    bool on = _editProf.Aptitudes.Contains(sg.Id);
+                    if (aptCol > 0 && aptCol % 6 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
+                    bool on = ListContainsIgnoreCase(_editProf.Aptitudes, sg.Id);
                     if (ModUiTheme.ToggleButton(sg.Name, on))
                     {
-                        if (on) _editProf.Aptitudes.Remove(sg.Id);
+                        if (on) ListRemoveIgnoreCase(_editProf.Aptitudes, sg.Id);
                         else _editProf.Aptitudes.Add(sg.Id);
                     }
+                    aptCol++;
                 }
                 GUILayout.EndHorizontal();
 
-                // Traits selector
+                // Stress & Joy reaction selectors
+                GUILayout.Space(4f);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(ModL10n.T("压力反应", "Stress"), ModUiTheme.SubLabelStyle, GUILayout.Width(56f));
+                if (GUILayout.Button(FindTraitDisplayName(_editProf.StressTrait) + " ↻", ModUiTheme.ChipOffStyle, GUILayout.Width(164f)))
+                    _editProf.StressTrait = CycleTraitByCategory("压力反应", _editProf.StressTrait);
+                GUILayout.Space(10f);
+                GUILayout.Label(ModL10n.T("愉悦反应", "Joy"), ModUiTheme.SubLabelStyle, GUILayout.Width(56f));
+                if (GUILayout.Button(FindTraitDisplayName(_editProf.JoyTrait) + " ↻", ModUiTheme.ChipOffStyle, GUILayout.Width(164f)))
+                    _editProf.JoyTrait = CycleTraitByCategory("愉悦反应", _editProf.JoyTrait);
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+
+                // Traits selector (excluding Stress/Joy reactions)
                 GUILayout.Space(4f);
                 GUILayout.BeginHorizontal();
                 GUILayout.Label(ModL10n.T("特质：", "Traits:"), ModUiTheme.SubLabelStyle, GUILayout.Width(46f));
@@ -894,15 +954,17 @@ namespace ONITrainerMod
                 for (int i = 0; i < _traitCatalog.Count; i++)
                 {
                     DupeTraitItem tc = _traitCatalog[i];
+                    if (string.Equals(tc.Category, "压力反应", StringComparison.Ordinal) ||
+                        string.Equals(tc.Category, "愉悦反应", StringComparison.Ordinal)) continue;
                     if (pkw.Length > 0 && tc.Name.IndexOf(pkw, StringComparison.OrdinalIgnoreCase) < 0 &&
                         tc.Id.IndexOf(pkw, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    bool has = _editProf.Traits.Contains(tc.Id);
+                    bool has = ListContainsIgnoreCase(_editProf.Traits, tc.Id);
                     GUILayout.BeginHorizontal();
                     GUILayout.Label((tc.Positive ? "[+] " : "[-] ") + tc.Name + " (" + tc.Category + ")", ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
                     if (GUILayout.Button(has ? ModL10n.T("移除", "Rem") : ModL10n.T("加入", "Add"),
                         has ? ModUiTheme.DangerButtonStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(50f)))
                     {
-                        if (has) _editProf.Traits.Remove(tc.Id);
+                        if (has) ListRemoveIgnoreCase(_editProf.Traits, tc.Id);
                         else _editProf.Traits.Add(tc.Id);
                     }
                     GUILayout.EndHorizontal();
@@ -927,18 +989,45 @@ namespace ONITrainerMod
                     string rp, re;
                     DupeFullRow tgt = _dupesFull[_profTargetLiveIdx % _dupesFull.Count];
                     if (ExecOk("HELPERCMD DUPPROFILE_APPLY_LIVE " + tgt.InstId + " " + _editProf.RollPayloadBase64(_modRng), out rp, out re))
+                    {
+                        RefreshDupesFull();
                         Log(ModL10n.F("[完成] 已将方案套用至 {0}", "[Done] Applied preset to {0}", tgt.Name), true);
+                    }
                     else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(re), true);
                 }
-                if (GUILayout.Button(ModL10n.F("槽位{0} ↻", "Slot{0} ↻", _profTargetSlotIdx + 1), ModUiTheme.ChipOffStyle, GUILayout.Width(68f)))
-                    _profTargetSlotIdx = (_profTargetSlotIdx + 1) % 4;
+                string slotBtnText = _profTargetSlotIdx < 0
+                    ? ModL10n.T("首个小人槽 ↻", "Auto Slot ↻")
+                    : ModL10n.F("槽位{0} ↻", "Slot{0} ↻", _profTargetSlotIdx + 1);
+                if (GUILayout.Button(slotBtnText, ModUiTheme.ChipOffStyle, GUILayout.Width(92f)))
+                {
+                    if (_profTargetSlotIdx < 0) _profTargetSlotIdx = 0;
+                    else if (_profTargetSlotIdx >= 3) _profTargetSlotIdx = -1;
+                    else _profTargetSlotIdx++;
+                }
                 if (GUILayout.Button(ModL10n.T("写入打印舱", "Write Pod"), ModUiTheme.ButtonStyle, GUILayout.Width(90f)))
                 {
                     FlushEditorIntoProfile();
                     string rp, re;
                     if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD IMMIGRANT_APPLY_PROFILE {0} 1 {1}",
                         _profTargetSlotIdx, _editProf.RollPayloadBase64(_modRng)), out rp, out re))
-                        Log(ModL10n.F("[完成] 已写入打印舱槽位 {0}", "[Done] Written to Pod slot {0}", _profTargetSlotIdx + 1), true);
+                    {
+                        int appliedSlot = _profTargetSlotIdx;
+                        if (!string.IsNullOrEmpty(rp))
+                        {
+                            int cIdx = rp.IndexOf(':');
+                            if (cIdx >= 0)
+                            {
+                                string tail = rp.Substring(cIdx + 1);
+                                int pIdx = tail.IndexOf('|');
+                                if (pIdx >= 0) tail = tail.Substring(0, pIdx);
+                                int parsedSlot;
+                                if (int.TryParse(tail.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedSlot))
+                                    appliedSlot = parsedSlot;
+                            }
+                        }
+                        if (_showImmReroll) RefreshImmigrantState();
+                        Log(ModL10n.F("[完成] 已写入打印舱槽位 {0}", "[Done] Written to Pod slot {0}", appliedSlot + 1), true);
+                    }
                     else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(re), true);
                 }
                 GUI.enabled = true;

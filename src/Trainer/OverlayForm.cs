@@ -32,6 +32,7 @@ namespace ONITrainer
         public Action<int> ToggleWorkSpeed { get; set; }
         public Action<int> ToggleSurvivalBit { get; set; }
         public Action ToggleAllSurvival { get; set; }
+        public Action ToggleRescueProtection { get; set; }
         public Action TogglePrintPodLock { get; set; }
         public Action PrintPodNow { get; set; }
         public Action SurvivalNow { get; set; }
@@ -86,7 +87,7 @@ namespace ONITrainer
 
         // Tab 1: 复制
         readonly OverlayChipButton[] _btnSurvBits = new OverlayChipButton[5];
-        OverlayChipButton _btnSurvAll, _btnPrintLock, _btnWork200;
+        OverlayChipButton _btnSurvAll, _btnProtectRescue, _btnPrintLock, _btnWork200;
 
         // Tab 2: 世界
         OverlayChipButton _btnElement;
@@ -406,11 +407,15 @@ namespace ONITrainer
             _btnSurvAll.Click += (s, e) => RunAction(_ctx.ToggleAllSurvival);
             page.Controls.Add(_btnSurvAll);
 
-            _btnPrintLock = MakeChip("无限打印舱", 2, 68, 126, 26);
+            _btnProtectRescue = MakeChip("防死保护", 2, 68, 83, 26);
+            _btnProtectRescue.Click += (s, e) => RunAction(_ctx.ToggleRescueProtection);
+            page.Controls.Add(_btnProtectRescue);
+
+            _btnPrintLock = MakeChip("无限打印舱", 88, 68, 83, 26);
             _btnPrintLock.Click += (s, e) => RunAction(_ctx.TogglePrintPodLock);
             page.Controls.Add(_btnPrintLock);
 
-            _btnWork200 = MakeChip("极速+200", 132, 68, 126, 26);
+            _btnWork200 = MakeChip("极速+200", 174, 68, 83, 26);
             _btnWork200.Click += (s, e) => RunAction(() => { if (_ctx.ToggleWorkSpeed != null) _ctx.ToggleWorkSpeed(200); });
             page.Controls.Add(_btnWork200);
 
@@ -807,7 +812,8 @@ namespace ONITrainer
                     int mask = _ctx.GetSurvivalMask != null ? _ctx.GetSurvivalMask() : 0;
                     for (int i = 0; i < 5; i++)
                         if (_btnSurvBits[i] != null) _btnSurvBits[i].Active = ready && ((mask & (1 << i)) != 0);
-                    if (_btnSurvAll != null) _btnSurvAll.Active = ready && (mask == 31);
+                    if (_btnSurvAll != null) _btnSurvAll.Active = ready && ((mask & 31) == 31);
+                    if (_btnProtectRescue != null) _btnProtectRescue.Active = ready && ((mask & 2272) == 2272);
                     if (_btnPrintLock != null) _btnPrintLock.Active = ready && _ctx.GetPrintPodLock != null && _ctx.GetPrintPodLock();
 
                     // Tab 2

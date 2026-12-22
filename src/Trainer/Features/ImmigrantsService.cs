@@ -381,7 +381,7 @@ namespace ONITrainer.Features
         {
             if (string.IsNullOrEmpty(raw)) return "游戏进程未响应";
             if (raw.IndexOf("screen-closed", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "游戏内「选择殖民地补给」选人界面未打开，请先点击打印舱后再试";
+                return "游戏内「选择殖民地补给 / 开局选人」界面未打开，请先点击打印舱后再试";
             if (raw.IndexOf("dlc3-inactive", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "当前存档未启用仿生包（DLC3），无法使用仿生复制人";
             if (raw.IndexOf("model-mismatch", StringComparison.OrdinalIgnoreCase) >= 0)

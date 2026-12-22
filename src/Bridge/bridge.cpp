@@ -2351,7 +2351,7 @@ static void qc_dispatch(QcCmd* c) {
         case QC_HELPER_CMD: { res = run_helper_exec(g_hcmd_in, g_hcmd_out, sizeof(g_hcmd_out)); logf("main helper:%d", res); break; }
         case QC_PREVIEW: { res = run_helper_preview(g_prev_in, g_prev_out, sizeof(g_prev_out)); logf("main preview:%d", res); break; }
         case QC_SURVIVAL: {
-            g_survival_mask = c->i1;
+            g_survival_mask = c->i1 & 0x8FF;
             if (g_survival_mask != 0) run_helper_tick(g_survival_mask);
             res = g_survival_mask;
             logf("main survival:%d", res);

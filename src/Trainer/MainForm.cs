@@ -310,7 +310,10 @@ namespace ONITrainer
         SaveSnapshotInfo[] _snapshots = new SaveSnapshotInfo[0];
         string _savePath;
         SaveHeaderInfo _saveHeader;
+        static readonly int[] ProtBits = { 32, 64, 128, 2048 };
         readonly CheckBox[] _chkSurv = new UiCheck[5];
+        readonly CheckBox[] _chkProt = new UiCheck[4];
+        Label _lblProtectState, _lblProtectInfo;
         Action _settingsChangedHandler;
         Action _languageChangedHandler;
         string _detectedGameDir;
@@ -698,7 +701,7 @@ namespace ONITrainer
             _lblMoraleExpState = StateLbl(582, 97, 202, "未开启");
             gDupeStat.Controls.Add(bExpOn); gDupeStat.Controls.Add(bExpOff); gDupeStat.Controls.Add(_lblMoraleExpState);
 
-            GroupBox gDupeSurv = Card("工作效率与生存状态持续锁", 16, 156, 800, 114);
+            GroupBox gDupeSurv = Card("工作效率与复制人保护", 16, 156, 800, 188);
             gDupeSurv.Controls.Add(Lbl("工作效率", 16, 27, 76, TXT));
             Button bWork50 = B("建造挖掘 +50", 98, 22, 118, 28, true); bWork50.Click += (s, e) => SetWorkSpeed(50);
             Button bWork200 = B("极速 +200", 222, 22, 98, 28, false); bWork200.Click += (s, e) => SetWorkSpeed(200);
@@ -710,10 +713,49 @@ namespace ONITrainer
             gDupeSurv.Controls.Add(_lblWorkState);
             gDupeSurv.Controls.Add(Lbl("独立属性加成，不影响成就", 592, 27, 194, SUB));
 
-            gDupeSurv.Controls.Add(Lbl("生存持续锁", 16, 68, 88, TXT));
+            gDupeSurv.Controls.Add(Lbl("防死救援", 16, 66, 74, TXT));
+            string[] protLabels = { "防活埋脱困", "防淹死/窒息", "防困死回城", "防烫冻/免死" };
+            string[] protTips =
+            {
+                "检测到复制人被沙土、砖块活埋时，自动瞬移到最近的安全立足点并终止当前卡死任务",
+                "头部浸水窒息或氧气见底（含仿生人氧气罐）时，自动移至有氧安全格并急补呼吸",
+                "复制人长期无法寻路返回打印舱/床铺等安全点时，自动拉回主基地锚点",
+                "发生烫伤、冻伤、倒地流血或残血濒危时，撤离到安全温度区并急拉生命值"
+            };
+            int[] protWidths = { 96, 100, 96, 100 };
+            int px = 94;
+            for (int i = 0; i < 4; i++)
+            {
+                CheckBox cb = new UiCheck
+                {
+                    Text = protLabels[i],
+                    ForeColor = C(TXT),
+                    BackColor = C(CARD),
+                    Font = _fontReg,
+                    Location = new Point(px, 65),
+                    Size = new Size(protWidths[i], 22)
+                };
+                cb.CheckedChanged += (s, e) => OnSurvivalCheckChanged();
+                _uiTip.SetToolTip(cb, protTips[i]);
+                _chkProt[i] = cb;
+                gDupeSurv.Controls.Add(cb);
+                px += protWidths[i] + 4;
+            }
+            Button bProtAll = B("一键防死", 502, 62, 82, 28, true);
+            bProtAll.Click += (s, e) => ToggleRescueProtection();
+            _uiTip.SetToolTip(bProtAll, "一键开启或关闭全部 4 项智能防死救援，不影响下方状态持续锁");
+            Button bRescueNow = B("立即解救", 590, 62, 84, 28, false);
+            bRescueNow.Click += (s, e) => RescueNow();
+            _uiTip.SetToolTip(bRescueNow, "立即扫描全体复制人并执行一次防活埋/防淹死/防困死/免死解救");
+            _lblProtectState = StateLbl(680, 66, 106, "未开启");
+            gDupeSurv.Controls.Add(bProtAll);
+            gDupeSurv.Controls.Add(bRescueNow);
+            gDupeSurv.Controls.Add(_lblProtectState);
+
+            gDupeSurv.Controls.Add(Lbl("状态持续锁", 16, 106, 80, TXT));
             string[] survLabels = { "不饿/满电", "不困", "不内急/无污", "不窒息", "满血/抗辐" };
             int[] survWidths = { 98, 64, 110, 76, 98 };
-            int sx = 108;
+            int sx = 100;
             for (int i = 0; i < 5; i++)
             {
                 CheckBox cb = new UiCheck
@@ -722,7 +764,7 @@ namespace ONITrainer
                     ForeColor = C(TXT),
                     BackColor = C(CARD),
                     Font = _fontReg,
-                    Location = new Point(sx, 67),
+                    Location = new Point(sx, 105),
                     Size = new Size(survWidths[i], 22)
                 };
                 cb.CheckedChanged += (s, e) => OnSurvivalCheckChanged();
@@ -730,11 +772,14 @@ namespace ONITrainer
                 gDupeSurv.Controls.Add(cb);
                 sx += survWidths[i] + 4;
             }
-            Button bSurvNow = B("立即补满全员", 592, 64, 192, 30, true);
+            Button bSurvNow = B("立即补满全员", 590, 102, 194, 28, true);
             bSurvNow.Click += (s, e) => SurvivalNow();
             gDupeSurv.Controls.Add(bSurvNow);
 
-            GroupBox gDupeAdv = Card("深度属性与特质编辑", 16, 280, 800, 108);
+            _lblProtectInfo = Lbl("开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）", 16, 146, 768, SUB);
+            gDupeSurv.Controls.Add(_lblProtectInfo);
+
+            GroupBox gDupeAdv = Card("深度属性与特质编辑", 16, 354, 800, 108);
             Button bDupeEditPage = B("打开属性与特质编辑器…", 16, 28, 226, 32, true);
             bDupeEditPage.Click += (s, e) => OpenDupeEditor();
             Button bDupeSkill2 = B("按名字指定技能点…", 254, 28, 188, 32, false);
@@ -1078,8 +1123,8 @@ namespace ONITrainer
                 "• 游戏内浮窗：在桌面/无边框游戏上方悬浮快捷面板；Alt+~ 显隐，Alt+Z 展开，\r\n" +
                 "  Ctrl+Alt+~ 开启/关闭鼠标穿透，可自由拖动位置。",
                 "• 状态与效率：零压力上限、士气加成、士气需求上限、建造/挖掘工作提速。\r\n" +
-                "• 生存持续锁：可单独勾选不饿/满电、不困、不内急、不窒息、满血抗辐，\r\n" +
-                "  或一键立即补满全员。\r\n" +
+                "• 复制人保护：防活埋脱困、防淹死/窒息、防困死回城、防烫冻/免死四项智能守护，\r\n" +
+                "  另有 5 项状态持续锁与一键补满全员（兼容普通与仿生复制人）。\r\n" +
                 "• 属性与特质编辑器：精确修改 12 维工作属性、正负面特质与打印舱预设模板。",
                 "• 目标格元素刷出 [F8]：自定义元素、质量与温度，支持元素星标收藏与单格/管道清理，\r\n" +
                 "  并且所有格级/管道操作均可一步撤销。\r\n" +
@@ -1361,9 +1406,15 @@ namespace ONITrainer
             {
                 _suppressSurvivalCheck = true;
                 int sm = TrainerSettings.DupeSurvivalMask;
+                bool anyProt = (sm & TrainerSettings.SurvivalRescueAllMask) != 0;
                 for (int i = 0; i < _chkSurv.Length; i++)
                     if (_chkSurv[i] != null) _chkSurv[i].Checked = ((sm & (1 << i)) != 0);
+                for (int i = 0; i < _chkProt.Length; i++)
+                    if (_chkProt[i] != null) _chkProt[i].Checked = ((sm & ProtBits[i]) != 0);
                 _suppressSurvivalCheck = false;
+                SetToggleBadge(_lblProtectState, anyProt, anyProt ? "已记住" : "未开启");
+                if (_lblProtectInfo != null)
+                    _lblProtectInfo.Text = "开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）";
                 if (_chkPrintPod != null)
                 {
                     _chkPrintPod.Tag = "suppress";
@@ -1454,9 +1505,16 @@ namespace ONITrainer
                                 _suppressSurvivalCheck = true;
                                 for (int i = 0; i < _chkSurv.Length; i++)
                                     if (_chkSurv[i] != null) _chkSurv[i].Checked = ((sm & (1 << i)) != 0);
+                                for (int i = 0; i < _chkProt.Length; i++)
+                                    if (_chkProt[i] != null) _chkProt[i].Checked = ((sm & ProtBits[i]) != 0);
                                 _suppressSurvivalCheck = false;
                             });
-                            applied.Add("生存锁");
+                            bool hasVitals = (sm & TrainerSettings.SurvivalVitalsAllMask) != 0;
+                            bool hasProt = (sm & TrainerSettings.SurvivalRescueAllMask) != 0;
+                            SetToggleBadge(_lblProtectState, hasProt, hasProt ? "守护中" : "未开启");
+                            if (hasProt) applied.Add("防死保护");
+                            if (hasVitals) applied.Add("生存锁");
+                            if (hasProt) RefreshProtectStatus();
                         }
                     }
 
@@ -1614,6 +1672,7 @@ namespace ONITrainer
                 ToggleWorkSpeed = ToggleWorkSpeedFromOverlay,
                 ToggleSurvivalBit = ToggleSurvivalBitFromOverlay,
                 ToggleAllSurvival = ToggleAllSurvivalFromOverlay,
+                ToggleRescueProtection = ToggleRescueProtection,
                 TogglePrintPodLock = TogglePrintPodLockFromOverlay,
                 PrintPodNow = PrintPodNow,
                 SurvivalNow = SurvivalNow,
@@ -1690,10 +1749,21 @@ namespace ONITrainer
         void ToggleAllSurvivalFromOverlay()
         {
             if (!EnsureReady()) return;
-            bool turnOn = (_survivalMask != 31);
+            bool turnOn = ((_survivalMask & TrainerSettings.SurvivalVitalsAllMask) != TrainerSettings.SurvivalVitalsAllMask);
             _suppressSurvivalCheck = true;
             for (int i = 0; i < _chkSurv.Length; i++)
                 if (_chkSurv[i] != null) _chkSurv[i].Checked = turnOn;
+            _suppressSurvivalCheck = false;
+            OnSurvivalCheckChanged();
+        }
+
+        void ToggleRescueProtection()
+        {
+            int curProt = _survivalMask & TrainerSettings.SurvivalRescueAllMask;
+            bool turnOn = (curProt != TrainerSettings.SurvivalRescueAllMask);
+            _suppressSurvivalCheck = true;
+            for (int i = 0; i < _chkProt.Length; i++)
+                if (_chkProt[i] != null) _chkProt[i].Checked = turnOn;
             _suppressSurvivalCheck = false;
             OnSurvivalCheckChanged();
         }
@@ -3918,27 +3988,95 @@ namespace ONITrainer
             {
                 if (_chkSurv[i] != null && _chkSurv[i].Checked) mask |= (1 << i);
             }
+            for (int i = 0; i < _chkProt.Length; i++)
+            {
+                if (_chkProt[i] != null && _chkProt[i].Checked) mask |= ProtBits[i];
+            }
             TrainerSettings.SetDupeSurvivalMask(mask);
+            bool anyProt = (mask & TrainerSettings.SurvivalRescueAllMask) != 0;
             if (!EnsureReady())
             {
                 _survivalMask = mask;
-                Log(mask == 0 ? "[已保存] 生存状态持续锁已关闭" : "[已保存] 生存状态持续锁已记住，进档自动启用");
+                SetToggleBadge(_lblProtectState, anyProt, anyProt ? "已记住" : "未开启");
+                Log(mask == 0 ? "[已保存] 复制人保护与状态持续锁已关闭" : "[已保存] 复制人保护设置已记住，进档自动启用");
                 return;
             }
-            RunBg("设置生存状态锁", () =>
+            RunBg("更新复制人保护", () =>
             {
                 EnsureAutoBackupOnce();
                 string err;
                 if (_bridge.SetSurvivalMask(mask, out err))
                 {
                     _survivalMask = mask;
-                    Log(mask == 0 ? "[完成] 生存状态持续锁已全部关闭" : "[完成] 生存状态持续锁已更新 (mask=" + mask + ")");
+                    SetToggleBadge(_lblProtectState, anyProt, anyProt ? "守护中" : "未开启");
+                    if (anyProt) RefreshProtectStatus();
+                    Log(mask == 0 ? "[完成] 复制人保护与状态持续锁已全部关闭" : "[完成] 复制人保护已更新 (mask=" + mask + ")");
                 }
                 else
                 {
-                    Log("[失败] 生存状态锁：" + ErrReason(err));
+                    Log("[失败] 复制人保护：" + ErrReason(err));
                 }
             });
+        }
+
+        void RescueNow()
+        {
+            if (!EnsureReady()) return;
+            RunBg("立即解救受困复制人", () =>
+            {
+                EnsureAutoBackupOnce();
+                string err;
+                string res = _bridge.RunHelperCmd("RESCUE_NOW", out err, 5000);
+                if (res != null)
+                {
+                    int n = 0;
+                    string last = "";
+                    Match m = Regex.Match(res, @"rescued:(\d+)\|?(.*)");
+                    if (m.Success)
+                    {
+                        int.TryParse(m.Groups[1].Value, out n);
+                        last = m.Groups[2].Value.Trim();
+                    }
+                    if (n > 0)
+                    {
+                        Log("[完成] 立即解救 " + n + " 名复制人：" + last);
+                        NotifyInGame("已解救 " + n + " 名复制人");
+                    }
+                    else
+                    {
+                        Log("[完成] 当前所有复制人均处于安全状态，无需解救");
+                        NotifyInGame("全员安全");
+                    }
+                    RefreshProtectStatus();
+                }
+                else
+                    Log("[失败] 立即解救：" + ErrReason(err));
+            });
+        }
+
+        void RefreshProtectStatus()
+        {
+            if (_bridge == null || !_inSave) return;
+            try
+            {
+                string err;
+                string res = _bridge.RunHelperCmd("PROTECT_STATUS", out err, 2500);
+                if (string.IsNullOrEmpty(res)) return;
+                Match m = Regex.Match(res, @"count:(\d+)\|last:(.*)");
+                if (!m.Success) return;
+                int cnt = 0;
+                int.TryParse(m.Groups[1].Value, out cnt);
+                string last = m.Groups[2].Value.Trim();
+                SetUi(() =>
+                {
+                    if (_lblProtectInfo == null) return;
+                    if (cnt > 0)
+                        _lblProtectInfo.Text = "本档已自动救援 " + cnt + " 次" + (string.IsNullOrEmpty(last) ? "" : (" · 最近：" + last));
+                    else
+                        _lblProtectInfo.Text = "开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）";
+                });
+            }
+            catch { }
         }
 
         void PrintPodNow()

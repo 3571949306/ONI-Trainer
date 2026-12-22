@@ -284,6 +284,10 @@ namespace ONITrainerMod
         public static int SavedMoraleBoost = -1;
         public static float SavedMoraleExp = -1f;
         public static float SavedWorkSpeed;
+        public const int SurvivalVitalsAllMask = 31;
+        public const int SurvivalRescueAllMask = 32 | 64 | 128 | 2048;
+        public const int SurvivalAllMask = SurvivalVitalsAllMask | SurvivalRescueAllMask;
+
         public static int SavedSurvivalMask;
         public static bool SavedPrintPodLock;
 
@@ -750,7 +754,7 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "SavedMoraleBoost", StringComparison.OrdinalIgnoreCase)) SavedMoraleBoost = ParseInt(v, -1, -1, 100);
                     else if (string.Equals(k, "SavedMoraleExp", StringComparison.OrdinalIgnoreCase)) SavedMoraleExp = ParseFloat(v, -1f, -1f, 100f);
                     else if (string.Equals(k, "SavedWorkSpeed", StringComparison.OrdinalIgnoreCase)) SavedWorkSpeed = ParseFloat(v, 0f, 0f, 500f);
-                    else if (string.Equals(k, "SavedSurvivalMask", StringComparison.OrdinalIgnoreCase)) SavedSurvivalMask = ParseInt(v, 0, 0, 31);
+                    else if (string.Equals(k, "SavedSurvivalMask", StringComparison.OrdinalIgnoreCase)) SavedSurvivalMask = ParseInt(v, 0, 0, SurvivalAllMask) & SurvivalAllMask;
                     else if (string.Equals(k, "SavedPrintPodLock", StringComparison.OrdinalIgnoreCase)) SavedPrintPodLock = v == "1";
                     else if (string.Equals(k, "ResearchQueueAutoEnabled", StringComparison.OrdinalIgnoreCase)) ResearchQueueAutoEnabled = v == "1";
                     else if (string.Equals(k, "ResearchActiveMode", StringComparison.OrdinalIgnoreCase)) ResearchActiveMode = string.Equals(v, "save", StringComparison.OrdinalIgnoreCase) ? "save" : "preset";

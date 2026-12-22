@@ -54,6 +54,7 @@ namespace ONITrainer
             public string Model;
             public Dictionary<string, int> Attrs = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             public List<TraitEntry> Traits = new List<TraitEntry>();
+            public List<string> Aptitudes = new List<string>();
             public override string ToString()
             {
                 bool bio = !string.IsNullOrEmpty(Model) && Model.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -61,14 +62,27 @@ namespace ONITrainer
             }
         }
 
+        sealed class SkillGroupChoice
+        {
+            public string Id;
+            public string Name;
+            public override string ToString()
+            {
+                return string.IsNullOrEmpty(Name) ? Id : (Name + " (" + Id + ")");
+            }
+        }
+
         readonly List<DupeRecord> _dupes = new List<DupeRecord>();
         readonly List<TraitEntry> _catalogTraits = new List<TraitEntry>();
+        readonly List<SkillGroupChoice> _skillGroups = new List<SkillGroupChoice>();
+        readonly List<string> _workingApts = new List<string>();
         readonly Dictionary<string, NumericUpDown> _numMap = new Dictionary<string, NumericUpDown>(StringComparer.OrdinalIgnoreCase);
-        ComboBox _cboDupe, _cboAddTrait;
+        ComboBox _cboDupe, _cboAddTrait, _cboApt;
         ListBox _lstTraits;
         TextBox _txtTraitDesc;
-        Label _lblStatus;
+        Label _lblStatus, _lblAptCurrent;
         Button _btnApplyAttr, _btnMaxAttr, _btnAddTrait, _btnRemoveTrait, _btnRefresh;
+        Button _btnToggleApt, _btnClearApt, _btnApplyApt;
 
         public DupeEditorForm(Bridge bridge, Action<string> log) : this(bridge, log, null) { }
 
@@ -79,7 +93,7 @@ namespace ONITrainer
             _openProfiles = openProfiles;
 
             Text = "高级工具 · 复制人属性与特质编辑器";
-            ClientSize = new Size(780, 558);
+            ClientSize = new Size(780, 626);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -267,11 +281,59 @@ namespace ONITrainer
             gTrait.Controls.Add(_btnAddTrait);
             gTrait.Controls.Add(_btnRemoveTrait);
 
-            Button btnClose = MakeBtn("关闭", 670, 508, 94, 32, BTN, TXT, false);
+            GroupBox gApt = new GroupBox
+            {
+                Text = "技能兴趣（立即同步技能页）",
+                Location = new Point(16, 502),
+                Size = new Size(748, 62),
+                ForeColor = C(ACC),
+                BackColor = C(BG),
+                Font = _fontBold
+            };
+
+            _lblAptCurrent = new Label
+            {
+                Text = "当前：无兴趣",
+                Location = new Point(14, 24),
+                Size = new Size(268, 26),
+                ForeColor = C(ACC),
+                BackColor = C(CARD),
+                BorderStyle = BorderStyle.FixedSingle,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(6, 0, 6, 0),
+                Font = _fontReg,
+                AutoEllipsis = true
+            };
+            gApt.Controls.Add(_lblAptCurrent);
+
+            _cboApt = new ComboBox
+            {
+                Location = new Point(290, 24),
+                Size = new Size(166, 26),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = C(INPUT),
+                ForeColor = C(TXT),
+                FlatStyle = FlatStyle.Flat,
+                Font = _fontReg
+            };
+            gApt.Controls.Add(_cboApt);
+
+            _btnToggleApt = MakeBtn("添加/移除", 464, 23, 88, 28, BTN, TXT, false);
+            _btnToggleApt.Click += (s, e) => ToggleWorkingAptitude();
+            _btnClearApt = MakeBtn("清空", 558, 23, 66, 28, BTN, TXT, false);
+            _btnClearApt.Click += (s, e) => ClearWorkingAptitudes();
+            _btnApplyApt = MakeBtn("应用兴趣", 630, 23, 104, 28, ACC, 0x0E231C, true);
+            _btnApplyApt.Click += (s, e) => ApplyAptitudes();
+            gApt.Controls.Add(_btnToggleApt);
+            gApt.Controls.Add(_btnClearApt);
+            gApt.Controls.Add(_btnApplyApt);
+
+            Button btnClose = MakeBtn("关闭", 670, 576, 94, 32, BTN, TXT, false);
             btnClose.Click += (s, e) => Close();
 
             Controls.Add(gAttr);
             Controls.Add(gTrait);
+            Controls.Add(gApt);
             Controls.Add(btnClose);
             Controls.Add(top);
         }
@@ -372,8 +434,39 @@ namespace ONITrainer
                 _cboAddTrait.SelectedIndex = 0;
         }
 
+        void LoadSkillGroups()
+        {
+            if (_bridge == null || _skillGroups.Count > 0) return;
+            string err = null;
+            string resp = _bridge.RunHelperCmd("SKILLGROUPS", out err);
+            if (string.IsNullOrEmpty(resp)) return;
+
+            string[] lines = resp.Split('\n');
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                if (line.Length == 0) continue;
+                string[] cols = line.Split('|');
+                if (cols.Length < 2 || string.IsNullOrEmpty(cols[0].Trim())) continue;
+                bool allow = cols.Length < 3 || cols[2].Trim() == "1";
+                if (!allow) continue;
+                _skillGroups.Add(new SkillGroupChoice { Id = cols[0].Trim(), Name = cols[1].Trim() });
+            }
+
+            if (_cboApt != null)
+            {
+                _cboApt.BeginUpdate();
+                _cboApt.Items.Clear();
+                for (int i = 0; i < _skillGroups.Count; i++)
+                    _cboApt.Items.Add(_skillGroups[i]);
+                _cboApt.EndUpdate();
+                if (_cboApt.Items.Count > 0) _cboApt.SelectedIndex = 0;
+            }
+        }
+
         void LoadDupes()
         {
+            LoadSkillGroups();
             int prevInstId = (_cboDupe.SelectedItem as DupeRecord) != null ? ((DupeRecord)_cboDupe.SelectedItem).InstId : 0;
             _dupes.Clear();
             _cboDupe.Items.Clear();
@@ -438,6 +531,18 @@ namespace ONITrainer
                     }
                 }
 
+                if (cols.Length >= 6 && !string.IsNullOrEmpty(cols[5]))
+                {
+                    string[] apts = cols[5].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int a = 0; a < apts.Length; a++)
+                    {
+                        int c = apts[a].IndexOf(':');
+                        string aid = (c >= 0 ? apts[a].Substring(0, c) : apts[a]).Trim();
+                        if (aid.Length > 0 && !dr.Aptitudes.Exists(x => string.Equals(x, aid, StringComparison.OrdinalIgnoreCase)))
+                            dr.Aptitudes.Add(aid);
+                    }
+                }
+
                 if (instId == prevInstId) selIdx = _dupes.Count;
                 _dupes.Add(dr);
                 _cboDupe.Items.Add(dr);
@@ -475,6 +580,73 @@ namespace ONITrainer
                 _lstTraits.SelectedIndex = 0;
             else
                 ShowTraitDescription(_cboAddTrait.SelectedItem as TraitEntry);
+
+            _workingApts.Clear();
+            _workingApts.AddRange(dr.Aptitudes);
+            RefreshAptLabel();
+        }
+
+        string FindSkillGroupLabel(string sgId)
+        {
+            for (int i = 0; i < _skillGroups.Count; i++)
+                if (string.Equals(_skillGroups[i].Id, sgId, StringComparison.OrdinalIgnoreCase))
+                    return string.IsNullOrEmpty(_skillGroups[i].Name) ? sgId : _skillGroups[i].Name;
+            return sgId;
+        }
+
+        void RefreshAptLabel()
+        {
+            if (_lblAptCurrent == null) return;
+            if (_workingApts.Count == 0)
+            {
+                _lblAptCurrent.Text = "当前：无兴趣";
+                _lblAptCurrent.ForeColor = C(SUB);
+                return;
+            }
+            List<string> labels = new List<string>();
+            for (int i = 0; i < _workingApts.Count; i++)
+                labels.Add("★" + FindSkillGroupLabel(_workingApts[i]));
+            _lblAptCurrent.Text = "当前：" + string.Join(" · ", labels.ToArray());
+            _lblAptCurrent.ForeColor = C(ACC);
+        }
+
+        void ToggleWorkingAptitude()
+        {
+            SkillGroupChoice sg = _cboApt != null ? (_cboApt.SelectedItem as SkillGroupChoice) : null;
+            if (sg == null || string.IsNullOrEmpty(sg.Id)) return;
+            int idx = _workingApts.FindIndex(x => string.Equals(x, sg.Id, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0) _workingApts.RemoveAt(idx);
+            else _workingApts.Add(sg.Id);
+            RefreshAptLabel();
+        }
+
+        void ClearWorkingAptitudes()
+        {
+            _workingApts.Clear();
+            RefreshAptLabel();
+        }
+
+        void ApplyAptitudes()
+        {
+            DupeRecord dr = _cboDupe.SelectedItem as DupeRecord;
+            if (dr == null || _bridge == null) return;
+            string payload = _workingApts.Count > 0 ? string.Join(",", _workingApts.ToArray()) : "NONE";
+            string err;
+            string res = _bridge.RunHelperCmd(
+                string.Format(CultureInfo.InvariantCulture, "SETAPTITUDES {0} {1}", dr.InstId, payload),
+                out err);
+            if (res != null)
+            {
+                _lblStatus.Text = "已更新兴趣：" + (_workingApts.Count > 0 ? (_workingApts.Count + " 项") : "已清空");
+                _lblStatus.ForeColor = C(ACC);
+                if (_log != null) _log("[高级] 已更新「" + dr.Name + "」的技能兴趣（" + (_workingApts.Count > 0 ? string.Join("/", _workingApts.ToArray()) : "无") + "）");
+                LoadDupes();
+            }
+            else
+            {
+                _lblStatus.Text = "兴趣修改失败：" + (err ?? "未知错误");
+                _lblStatus.ForeColor = C(ERR);
+            }
         }
 
         void ApplyAttributes()

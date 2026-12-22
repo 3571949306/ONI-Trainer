@@ -138,7 +138,8 @@ namespace ONIPreviewHelper
         static FieldInfo s_fCompBrains, s_fCompRobots, s_fCompAssignableItems;
         static FieldInfo s_fGeyserStudyable;
         static FieldInfo s_fStudyStudied, s_fStudyMarked, s_fModAmounts, s_fModAttrs;
-        static FieldInfo s_fTraitList, s_fTraitPositive, s_fAttrModDesc, s_fTraitDesc, s_fDbTraits;
+        static FieldInfo s_fTraitList, s_fTraitsIds, s_fTraitPositive, s_fAttrModDesc, s_fTraitDesc, s_fDbTraits;
+        static FieldInfo s_fTraitOnAdd, s_fTraitDisabledChores, s_fTraitShouldSave;
         static FieldInfo s_fPopInst, s_fPopReady, s_fPopSpritePlus, s_fPcInst;
         static PropertyInfo s_pSaveLoaderInst;
         static Type s_tImmigration;
@@ -190,25 +191,60 @@ namespace ONIPreviewHelper
         static PropertyInfo s_pClusterActiveWorldId;
         static MethodInfo s_mGeyserLifeTime, s_mGeyserLifeTimeD;
 
-        // M1-③：移民候选重抽与打印舱方案（ImmigrantScreen / CharacterContainer / SkillGroups / MinionResume / DLC3）
-        static Type s_tImmigrantScreen, s_tCharSelCtrl, s_tKScreen;
+        // M1-③：移民候选重抽与打印舱方案（ImmigrantScreen / MinionSelectScreen / CharacterContainer / SkillGroups / MinionResume / DLC3）
+        static Type s_tImmigrantScreen, s_tMinionSelectScreen, s_tCharSelCtrl, s_tKScreen;
         static Type s_tCharContainer, s_tCareContainer, s_tCarePkgInfo, s_tMinionStartingStats, s_tMinionResume;
         static Type s_tMinionConfig, s_tBionicMinionConfig;
+        static Type s_tChoreConsumer, s_tChoreGroup, s_tStateMachineComp, s_tEffects, s_tEffect, s_tKAnimCtrlBase;
+        static Type s_tMgmtMenuUi, s_tSkillMinionWidget, s_tCrewJobsScreen, s_tDetailsScreen, s_tMinionPersPanel;
         static FieldInfo s_fImmigrantScreenInst, s_fCscContainers, s_fCharStats, s_fCareInfo;
         static FieldInfo s_fCareInfoId, s_fCareInfoQty;
         static FieldInfo s_fMssName, s_fMssPersonality, s_fMssTraits, s_fMssStressTrait, s_fMssJoyTrait;
         static FieldInfo s_fMssStartingLevels, s_fMssSkillAptitudes, s_fMssIsValid, s_fPersonalityModel;
-        static FieldInfo s_fDbSkillGroups, s_fSgId, s_fSgName, s_fSgIdHash, s_fSgAllowApt;
-        static FieldInfo s_fMrAptBySg, s_fMinionCfgModel, s_fBionicCfgModel, s_fBionicDefTraits;
-        static FieldInfo s_fImmigAvail, s_fDlc3Id, s_fHsHash;
-        static PropertyInfo s_pCscIsStarter, s_pImmigAvail;
-        static MethodInfo s_mKScreenIsActive, s_mCharSetMinion, s_mCareReshuffle;
-        static MethodInfo s_mMrSetAptitude, s_mGameIsDlcActive, s_mDlcIsContentActive, s_mImmigAvail;
-        static ConstructorInfo s_cMinionStats5;
+        static FieldInfo s_fDbSkillGroups, s_fSgId, s_fSgName, s_fSgIdHash, s_fSgAllowApt, s_fSgRelevantAttrs;
+        static FieldInfo s_fMrAptBySg, s_fMrAptByRg, s_fMinionCfgModel, s_fBionicCfgModel, s_fBionicDefTraits;
+        static FieldInfo s_fImmigAvail, s_fDlc3Id, s_fHsHash, s_fDbEffects, s_fSmcStateMachines;
+        static FieldInfo s_fMgmtMenuInst, s_fMgmtMenuSkillsScreen, s_fSkillsScreenDirty, s_fSkillsScreenRows;
+        static FieldInfo s_fCrewJobsInst, s_fCrewJobsDirty, s_fDetailsInst;
+        static PropertyInfo s_pCscIsStarter, s_pImmigAvail, s_pGoActiveInHierarchy;
+        static PropertyInfo s_pChoreChoreType, s_pChoreTypeGroups, s_pDetailsTarget;
+        static MethodInfo s_mKScreenIsActive, s_mCharSetMinion, s_mCareReshuffle, s_mUnityDestroy1;
+        static MethodInfo s_mMrSetAptitude, s_mMrUpdateMorale, s_mMrUpdateExpectations, s_mMrUngrantSkill;
+        static MethodInfo s_mGameIsDlcActive, s_mDlcIsContentActive, s_mImmigAvail;
+        static MethodInfo s_mCcSetPermittedByTraits, s_mDriverGetCurChore, s_mSmcGetSmi, s_mSmiStopSm;
+        static MethodInfo s_mEffectsRemoveImmunity, s_mEffectsSetTryGet, s_mAssetsGetAnim, s_mKAnimRemoveOverrides;
+        static MethodInfo s_mSkillsScreenRefreshAll, s_mSmwRefresh, s_mCrewJobsRefresh, s_mDetailsRefresh, s_mMppRefresh;
+        static ConstructorInfo s_cMinionStats5, s_cHashedStringStr;
         static readonly Dictionary<int, object> s_stagedImmigrants = new Dictionary<int, object>();
         static int s_stagedScreenHash;
         static int s_screenEpoch;
         static bool s_wasImmigrantScreenOpen;
+        static readonly Dictionary<string, string> s_componentTraitFallback = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "Snorer", "Snorer" },
+            { "Flatulence", "Flatulence" },
+            { "Narcolepsy", "Narcolepsy" },
+            { "Stinky", "Stinky" },
+            { "Liam", "Stinky" },
+            { "Chatty", "Chatty" },
+            { "EarlyBird", "EarlyBird" },
+            { "NightOwl", "NightOwl" },
+            { "Meteorphile", "Meteorphile" },
+            { "Claustrophobic", "Claustrophobic" },
+            { "PrefersWarmer", "PrefersWarmer" },
+            { "PrefersColder", "PrefersColder" },
+            { "SensitiveFeet", "SensitiveFeet" },
+            { "Fashionable", "Fashionable" },
+            { "Climacophobic", "Climacophobic" },
+            { "SolitarySleeper", "SolitarySleeper" },
+            { "Workaholic", "Workaholic" },
+            { "Thriver", "Thriver" },
+            { "Loner", "Loner" },
+            { "StarryEyed", "StarryEyed" },
+            { "GlowStick", "GlowStick" },
+            { "RadiationEater", "RadiationEater" },
+            { "Minnow", "MinnowSwimmer" }
+        };
 
         // M2-①：物流与补给（禁止人力运送 NoManualDelivery + 高效补给 EfficientSupply v2）
         static FieldInfo s_fCompBuildingCompletes, s_fGcpInstance, s_fGcpFetchMap;
@@ -238,6 +274,59 @@ namespace ONIPreviewHelper
         static ConstructorInfo s_cPriSetting;
         static object s_tagBaseMinion, s_precondDoesntHaveTag, s_topPriorityEnumVal, s_basicPriorityEnumVal;
         static bool s_tagMgrProperNameHasStripArg;
+
+        // ==================== 复制人保护（Duplicant Protection）常量与状态 ====================
+        const int PROT_HUNGER_POWER = 1;
+        const int PROT_STAMINA = 2;
+        const int PROT_BLADDER_GUNK = 4;
+        const int PROT_BREATH = 8;
+        const int PROT_HP_RAD = 16;
+        const int PROT_ANTI_ENTOMB = 32;
+        const int PROT_ANTI_DROWN = 64;
+        const int PROT_ANTI_TRAPPED = 128;
+        const int PROT_ANTI_HAZARD = 2048;
+        const int PROT_RESCUE_ALL = PROT_ANTI_ENTOMB | PROT_ANTI_DROWN | PROT_ANTI_TRAPPED | PROT_ANTI_HAZARD;
+        const int PROT_ALL = PROT_HUNGER_POWER | PROT_STAMINA | PROT_BLADDER_GUNK | PROT_BREATH | PROT_HP_RAD | PROT_RESCUE_ALL;
+
+        static bool s_protReflTried;
+        static MethodInfo s_mAmtGetValue;
+        static MethodInfo s_mGridIsSolidCell, s_mGridIsLiquid, s_mGridIsGas, s_mGridIsSubstantialLiquid;
+        static MethodInfo s_mGridIsValidCellInWorld, s_mGridCellAbove, s_mGridCellBelow, s_mGridGetCellDistance;
+        static MethodInfo s_mGridPosToCellComp, s_mGridCellToPosCBC;
+        static MethodInfo s_mGridFoundationItem, s_mGridHasLadderItem, s_mGridHasPoleItem, s_mGridHasDoorItem, s_mGridDupeImpassableItem;
+        static FieldInfo s_fGridFoundation, s_fGridHasLadder, s_fGridHasPole, s_fGridHasDoor, s_fGridDupeImpassable, s_fGridElements;
+        static object s_sceneLayerMove, s_navTypeFloor, s_simOxygenEnum;
+        static PropertyInfo s_pElemIsGas, s_pElemIsLiquid;
+        static object s_tagDead, s_tagStored, s_tagStoredPrivate, s_tagInTransitTube, s_tagMinionSelectPreview;
+        static object s_tagEntombed, s_tagIncapacitated, s_tagSuffocatingIncap, s_tagBreathable;
+        static Type s_tSmc, s_tFallSmi, s_tSuffSmi, s_tScaldSmi, s_tHealth, s_tNavigator, s_tSuitEquipper;
+        static Type s_tBionicO2Smi, s_tBionicBatSmi;
+        static MethodInfo s_mSmcGetSmiType, s_mSmcGetAllSmi, s_mSmiGetCurrentState;
+        static FieldInfo s_fFallSafeCells;
+        static MethodInfo s_mFallMoveToCell, s_mFallTeleportInWorld, s_mFallIsValidNavCell, s_mFallTryEntombedEscape;
+        static MethodInfo s_mSuffIsSuffocating, s_mSuffCanBreath, s_mSuffHasSuffocated;
+        static MethodInfo s_mScaldIsScalding, s_mScaldIsScolding, s_mScaldResetAvg;
+        static MethodInfo s_mHealthIsIncap, s_mHealthIsDefeated, s_mHealthOnRecover;
+        static PropertyInfo s_pHealthHitPoints, s_pHealthMaxHitPoints;
+        static MethodInfo s_mNavStop, s_mNavUpdateProbe, s_mNavCanReachCell, s_mNavSetCurrentNavType;
+        static MethodInfo s_mSuitIsWearingAirtight;
+        static PropertyInfo s_pBionicO2Empty, s_pBionicO2Pct, s_pBionicO2Space;
+        static MethodInfo s_mBionicO2AddGas;
+        static PropertyInfo s_pBionicBatOnline, s_pBionicBatCharge;
+        static MethodInfo s_mBionicBatDebugAddCharge;
+        static MethodInfo s_mTransformExtSetPos;
+        static FieldInfo s_fCompTelepads, s_fCompWarpReceivers, s_fCompRocketStations, s_fCompNormalBeds;
+
+        static object s_protLastGameObj;
+        static readonly Dictionary<int, List<int>> s_dupeSafeHistory = new Dictionary<int, List<int>>();
+        static readonly Dictionary<int, int> s_dupeEntombDoorTicks = new Dictionary<int, int>();
+        static readonly Dictionary<int, int> s_dupeTrappedTicks = new Dictionary<int, int>();
+        static readonly Dictionary<int, double> s_dupeRescueCooldown = new Dictionary<int, double>();
+        static readonly Dictionary<int, List<int>> s_worldAnchorsCache = new Dictionary<int, List<int>>();
+        static int s_worldAnchorsTick;
+        static int s_protSaveReadyTicks;
+        static int s_rescueTotal;
+        static string s_rescueLastMsg = "";
         static readonly Dictionary<string, string> s_tagDisplayCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         static bool s_noManualEnabled;
@@ -4050,6 +4139,7 @@ namespace ONIPreviewHelper
                     s_mGoGetComp = tGo.GetMethod("GetComponent", ALL, null, new Type[] { typeof(Type) }, null);
                     s_mGoSetActive = tGo.GetMethod("SetActive", ALL, null, new Type[] { typeof(bool) }, null);
                     s_pGoTransform = tGo.GetProperty("transform", ALL);
+                    s_pGoActiveInHierarchy = tGo.GetProperty("activeInHierarchy", ALL);
                 }
                 if (tCompBase != null) s_pCompTransform = tCompBase.GetProperty("transform", ALL);
                 if (tTr != null) s_mTrGetPos = tTr.GetMethod("get_position", ALL, null, Type.EmptyTypes, null);
@@ -4109,12 +4199,16 @@ namespace ONIPreviewHelper
                 if (s_tTraits != null && tTrait != null)
                 {
                     s_fTraitList = s_tTraits.GetField("TraitList", ALL);
+                    s_fTraitsIds = s_tTraits.GetField("TraitIds", ALL);
                     s_mTraitsRemove = s_tTraits.GetMethod("Remove", ALL, null, new Type[] { tTrait }, null);
                     s_mTraitsAdd = s_tTraits.GetMethod("Add", ALL, null, new Type[] { tTrait }, null);
                     s_mTraitsHasStr = s_tTraits.GetMethod("HasTrait", ALL, null, new Type[] { typeof(string) }, null);
                     s_mTraitGetName = tTrait.GetMethod("GetName", ALL);
                     s_mTraitGetTooltip = tTrait.GetMethod("GetTooltip", ALL, null, Type.EmptyTypes, null);
                     s_fTraitPositive = tTrait.GetField("PositiveTrait", ALL);
+                    s_fTraitOnAdd = tTrait.GetField("OnAddTrait", ALL);
+                    s_fTraitDisabledChores = tTrait.GetField("disabledChoreGroups", ALL);
+                    s_fTraitShouldSave = tTrait.GetField("ShouldSave", ALL);
                     for (Type bt = tTrait; bt != null && s_fTraitDesc == null; bt = bt.BaseType)
                         s_fTraitDesc = bt.GetField("description", ALL | BindingFlags.DeclaredOnly);
                 }
@@ -4132,6 +4226,7 @@ namespace ONIPreviewHelper
                 s_mGetComponent = tComp.GetMethod("GetComponent", ALL, null, new Type[] { typeof(Type) }, null);
                 s_tUnityObj = s_asmCore.GetType("UnityEngine.Object", true);
                 s_mUnityFindObjects = s_tUnityObj.GetMethod("FindObjectsOfType", ALL, null, new Type[] { typeof(Type) }, null);
+                s_mUnityDestroy1 = s_tUnityObj.GetMethod("Destroy", ALL, null, new Type[] { s_tUnityObj }, null);
 
                 s_tVec3 = s_asmCore.GetType("UnityEngine.Vector3", true);
 
@@ -4288,7 +4383,11 @@ namespace ONIPreviewHelper
 
                 // M1-③：移民候选重抽与打印舱方案（全量 null-safe，缺失时自动降级只读）
                 if (s_tHashedString == null) s_tHashedString = s_asmFp.GetType("HashedString", false);
-                if (s_tHashedString != null) s_fHsHash = s_tHashedString.GetField("hash", ALL);
+                if (s_tHashedString != null)
+                {
+                    s_fHsHash = s_tHashedString.GetField("hash", ALL);
+                    s_cHashedStringStr = s_tHashedString.GetConstructor(ALL, null, new Type[] { typeof(string) }, null);
+                }
                 if (s_tTag == null) s_tTag = s_asmFp.GetType("Tag", false);
                 if (s_tTag != null)
                 {
@@ -4302,6 +4401,7 @@ namespace ONIPreviewHelper
                 s_tImmigrantScreen = s_asmCs.GetType("ImmigrantScreen", false);
                 if (s_tImmigrantScreen != null)
                     s_fImmigrantScreenInst = s_tImmigrantScreen.GetField("instance", ALL);
+                try { s_tMinionSelectScreen = s_asmCs.GetType("MinionSelectScreen", false); } catch { }
 
                 s_tCharSelCtrl = s_asmCs.GetType("CharacterSelectionController", false);
                 if (s_tCharSelCtrl != null)
@@ -4372,16 +4472,125 @@ namespace ONIPreviewHelper
                     s_fSgName = FindFieldChain(tSg, "Name");
                     s_fSgIdHash = FindFieldChain(tSg, "IdHash");
                     s_fSgAllowApt = tSg.GetField("allowAsAptitude", ALL);
+                    s_fSgRelevantAttrs = tSg.GetField("relevantAttributes", ALL);
                 }
 
                 s_tMinionResume = s_asmCs.GetType("MinionResume", false);
                 if (s_tMinionResume != null)
                 {
                     s_fMrAptBySg = s_tMinionResume.GetField("AptitudeBySkillGroup", ALL);
+                    s_fMrAptByRg = s_tMinionResume.GetField("AptitudeByRoleGroup", ALL);
                     if (s_tHashedString != null)
                         s_mMrSetAptitude = s_tMinionResume.GetMethod("SetAptitude", ALL, null,
                             new Type[] { s_tHashedString, typeof(float) }, null);
+                    try { s_mMrUpdateMorale = s_tMinionResume.GetMethod("UpdateMorale", ALL, null, Type.EmptyTypes, null); } catch { }
+                    try { s_mMrUpdateExpectations = s_tMinionResume.GetMethod("UpdateExpectations", ALL, null, Type.EmptyTypes, null); } catch { }
+                    try { s_mMrUngrantSkill = s_tMinionResume.GetMethod("UngrantSkill", ALL, null, new Type[] { typeof(string) }, null); } catch { }
                 }
+
+                // 特质副作用清理 & 游戏 UI 实时刷新反射（全量 null-safe，独立 try 隔离）
+                try
+                {
+                    s_tChoreConsumer = s_asmCs.GetType("ChoreConsumer", false);
+                    s_tChoreGroup = s_asmCs.GetType("ChoreGroup", false);
+                    if (s_tChoreConsumer != null && s_tChoreGroup != null)
+                        s_mCcSetPermittedByTraits = s_tChoreConsumer.GetMethod("SetPermittedByTraits", ALL, null, new Type[] { s_tChoreGroup, typeof(bool) }, null);
+                }
+                catch { }
+                try
+                {
+                    Type tDrv = s_asmCs.GetType("ChoreDriver", false);
+                    if (tDrv != null)
+                        s_mDriverGetCurChore = tDrv.GetMethod("GetCurrentChore", ALL, null, Type.EmptyTypes, null);
+                    Type tCh = s_asmCs.GetType("Chore", false);
+                    if (tCh != null)
+                        s_pChoreChoreType = tCh.GetProperty("choreType", ALL);
+                    Type tCt = s_asmCs.GetType("ChoreType", false);
+                    if (tCt != null)
+                        s_pChoreTypeGroups = tCt.GetProperty("groups", ALL);
+                }
+                catch { }
+                try
+                {
+                    s_tStateMachineComp = s_asmCs.GetType("StateMachineComponent", false)
+                        ?? (s_asmFp != null ? s_asmFp.GetType("StateMachineComponent", false) : null);
+                    if (s_tStateMachineComp != null)
+                        s_mSmcGetSmi = s_tStateMachineComp.GetMethod("GetSMI", ALL, null, Type.EmptyTypes, null);
+                    Type tSmcLocal = s_asmCs.GetType("StateMachineController", false)
+                        ?? (s_asmFp != null ? s_asmFp.GetType("StateMachineController", false) : null);
+                    if (tSmcLocal != null)
+                        s_fSmcStateMachines = tSmcLocal.GetField("stateMachines", ALL);
+                    Type tSmiBaseLocal = s_asmCs.GetType("StateMachine+Instance", false)
+                        ?? (s_asmFp != null ? s_asmFp.GetType("StateMachine+Instance", false) : null);
+                    if (tSmiBaseLocal != null)
+                        s_mSmiStopSm = tSmiBaseLocal.GetMethod("StopSM", ALL, null, new Type[] { typeof(string) }, null);
+                }
+                catch { }
+                try
+                {
+                    s_tEffects = s_asmCs.GetType("Klei.AI.Effects", false);
+                    s_tEffect = s_asmCs.GetType("Klei.AI.Effect", false);
+                    if (s_tDb != null) s_fDbEffects = FindFieldChain(s_tDb, "effects");
+                    if (s_tEffects != null && s_tEffect != null)
+                        s_mEffectsRemoveImmunity = s_tEffects.GetMethod("RemoveImmunity", ALL, null, new Type[] { s_tEffect, typeof(string) }, null);
+                }
+                catch { }
+                try
+                {
+                    s_tKAnimCtrlBase = s_asmCs.GetType("KAnimControllerBase", false);
+                    Type tKAnimFile = s_asmCs.GetType("KAnimFile", false);
+                    if (s_tAssets != null && s_tHashedString != null)
+                        s_mAssetsGetAnim = s_tAssets.GetMethod("GetAnim", ALL, null, new Type[] { s_tHashedString }, null);
+                    if (s_tKAnimCtrlBase != null && tKAnimFile != null)
+                        s_mKAnimRemoveOverrides = s_tKAnimCtrlBase.GetMethod("RemoveAnimOverrides", ALL, null, new Type[] { tKAnimFile }, null);
+                }
+                catch { }
+                try
+                {
+                    s_tMgmtMenuUi = s_asmCs.GetType("ManagementMenu", false);
+                    if (s_tMgmtMenuUi != null)
+                    {
+                        s_fMgmtMenuInst = s_tMgmtMenuUi.GetField("Instance", ALL);
+                        s_fMgmtMenuSkillsScreen = s_tMgmtMenuUi.GetField("skillsScreen", ALL);
+                    }
+                    Type tSs = s_asmCs.GetType("SkillsScreen", false);
+                    if (tSs != null)
+                    {
+                        s_fSkillsScreenDirty = tSs.GetField("dirty", ALL);
+                        s_fSkillsScreenRows = tSs.GetField("rows", ALL);
+                        s_mSkillsScreenRefreshAll = tSs.GetMethod("RefreshAll", ALL, null, Type.EmptyTypes, null);
+                    }
+                    s_tSkillMinionWidget = s_asmCs.GetType("SkillMinionWidget", false);
+                    if (s_tSkillMinionWidget != null)
+                        s_mSmwRefresh = s_tSkillMinionWidget.GetMethod("Refresh", ALL, null, Type.EmptyTypes, null);
+                }
+                catch { }
+                try
+                {
+                    s_tCrewJobsScreen = s_asmCs.GetType("CrewJobsScreen", false);
+                    if (s_tCrewJobsScreen != null)
+                    {
+                        s_fCrewJobsInst = s_tCrewJobsScreen.GetField("Instance", ALL);
+                        s_fCrewJobsDirty = s_tCrewJobsScreen.GetField("dirty", ALL);
+                        s_mCrewJobsRefresh = s_tCrewJobsScreen.GetMethod("Refresh", ALL, null, Type.EmptyTypes, null);
+                    }
+                }
+                catch { }
+                try
+                {
+                    s_tDetailsScreen = s_asmCs.GetType("DetailsScreen", false);
+                    if (s_tDetailsScreen != null)
+                    {
+                        s_fDetailsInst = s_tDetailsScreen.GetField("Instance", ALL);
+                        s_pDetailsTarget = s_tDetailsScreen.GetProperty("target", ALL);
+                        if (s_tGameObject != null)
+                            s_mDetailsRefresh = s_tDetailsScreen.GetMethod("Refresh", ALL, null, new Type[] { s_tGameObject }, null);
+                    }
+                    s_tMinionPersPanel = s_asmCs.GetType("MinionPersonalityPanel", false);
+                    if (s_tMinionPersPanel != null)
+                        s_mMppRefresh = s_tMinionPersPanel.GetMethod("Refresh", ALL, null, Type.EmptyTypes, null);
+                }
+                catch { }
 
                 if (s_tDlcManager == null) s_tDlcManager = s_asmFp.GetType("DlcManager", false);
                 if (s_tDlcManager != null)
@@ -5144,6 +5353,1220 @@ namespace ONIPreviewHelper
             s_mAmtSetVal.Invoke(inst, new object[] { val });
         }
 
+        static void ResetProtectionState()
+        {
+            s_dupeSafeHistory.Clear();
+            s_dupeEntombDoorTicks.Clear();
+            s_dupeTrappedTicks.Clear();
+            s_dupeRescueCooldown.Clear();
+            s_worldAnchorsCache.Clear();
+            s_worldAnchorsTick = 0;
+            s_protSaveReadyTicks = 0;
+            s_rescueTotal = 0;
+            s_rescueLastMsg = "";
+            s_protLastGameObj = null;
+        }
+
+        static void TrackProtectionSaveTransition()
+        {
+            object cur = null;
+            try { cur = GetGameInstanceSafe(); } catch { }
+            if (s_protLastGameObj != null && !object.ReferenceEquals(cur, s_protLastGameObj))
+                ResetProtectionState();
+            s_protLastGameObj = cur;
+        }
+
+        static MethodInfo ResolveGridIndexerGetter(string fieldName, out FieldInfo fi)
+        {
+            fi = null;
+            if (s_tGrid == null) return null;
+            try
+            {
+                fi = s_tGrid.GetField(fieldName, ALL);
+                if (fi == null || fi.FieldType == null || fi.FieldType.IsArray) return null;
+                return fi.FieldType.GetMethod("get_Item", ALL, null, new Type[] { typeof(int) }, null);
+            }
+            catch { return null; }
+        }
+
+        static void EnsureProtectionReflection()
+        {
+            if (s_protReflTried) return;
+            s_protReflTried = true;
+            try
+            {
+                Type tAmtInst = s_asmCs.GetType("Klei.AI.AmountInstance", false);
+                if (tAmtInst != null)
+                {
+                    PropertyInfo pVal = tAmtInst.GetProperty("value", ALL);
+                    if (pVal != null) s_mAmtGetValue = pVal.GetGetMethod(true);
+                    if (s_fAmtInstValue == null) s_fAmtInstValue = tAmtInst.GetField("value", ALL);
+                }
+
+                if (s_tGrid != null)
+                {
+                    Type[] oneInt = new Type[] { typeof(int) };
+                    Type[] twoInt = new Type[] { typeof(int), typeof(int) };
+                    s_mGridIsSolidCell = s_tGrid.GetMethod("IsSolidCell", ALL, null, oneInt, null);
+                    s_mGridIsLiquid = s_tGrid.GetMethod("IsLiquid", ALL, null, oneInt, null);
+                    s_mGridIsGas = s_tGrid.GetMethod("IsGas", ALL, null, oneInt, null);
+                    s_mGridIsSubstantialLiquid = s_tGrid.GetMethod("IsSubstantialLiquid", ALL, null, new Type[] { typeof(int), typeof(float) }, null);
+                    s_mGridIsValidCellInWorld = s_tGrid.GetMethod("IsValidCellInWorld", ALL, null, twoInt, null);
+                    s_mGridCellAbove = s_tGrid.GetMethod("CellAbove", ALL, null, oneInt, null);
+                    s_mGridCellBelow = s_tGrid.GetMethod("CellBelow", ALL, null, oneInt, null);
+                    s_mGridGetCellDistance = s_tGrid.GetMethod("GetCellDistance", ALL, null, twoInt, null);
+                    if (s_tComponent != null)
+                        s_mGridPosToCellComp = s_tGrid.GetMethod("PosToCell", ALL, null, new Type[] { s_tComponent }, null);
+                    Type tSceneLayer = s_asmCs.GetType("Grid+SceneLayer", false) ?? s_asmCs.GetType("SceneLayer", false);
+                    if (tSceneLayer != null)
+                    {
+                        try { s_sceneLayerMove = Enum.Parse(tSceneLayer, "Move", false); } catch { }
+                        if (s_sceneLayerMove != null)
+                            s_mGridCellToPosCBC = s_tGrid.GetMethod("CellToPosCBC", ALL, null, new Type[] { typeof(int), tSceneLayer }, null);
+                    }
+                    s_mGridFoundationItem = ResolveGridIndexerGetter("Foundation", out s_fGridFoundation);
+                    s_mGridHasLadderItem = ResolveGridIndexerGetter("HasLadder", out s_fGridHasLadder);
+                    s_mGridHasPoleItem = ResolveGridIndexerGetter("HasPole", out s_fGridHasPole);
+                    s_mGridHasDoorItem = ResolveGridIndexerGetter("HasDoor", out s_fGridHasDoor);
+                    s_mGridDupeImpassableItem = ResolveGridIndexerGetter("DupeImpassable", out s_fGridDupeImpassable);
+                    s_fGridElements = s_tGrid.GetField("Element", ALL);
+                    if (s_fGridWorldIdx == null) s_fGridWorldIdx = s_tGrid.GetField("WorldIdx", ALL);
+                    if (s_fGridTemp == null) s_fGridTemp = s_tGrid.GetField("Temperature", ALL);
+                    if (s_fGridMass == null) s_fGridMass = s_tGrid.GetField("Mass", ALL);
+                }
+
+                Type tElem = s_asmCs.GetType("Element", false);
+                if (tElem != null)
+                {
+                    s_pElemIsGas = tElem.GetProperty("IsGas", ALL);
+                    s_pElemIsLiquid = tElem.GetProperty("IsLiquid", ALL);
+                    if (s_mElemHasTag == null && s_tTag != null)
+                        s_mElemHasTag = tElem.GetMethod("HasTag", ALL, null, new Type[] { s_tTag }, null);
+                }
+
+                if (s_tTag == null && s_asmFp != null) s_tTag = s_asmFp.GetType("Tag", false);
+                if (s_tKPrefabId == null) s_tKPrefabId = s_asmCs.GetType("KPrefabID", false) ?? (s_asmFp != null ? s_asmFp.GetType("KPrefabID", false) : null);
+                if (s_tKPrefabId != null && s_tTag != null && s_mKPrefabHasTag == null)
+                    s_mKPrefabHasTag = s_tKPrefabId.GetMethod("HasTag", ALL, null, new Type[] { s_tTag }, null);
+
+                Type tGameTags = s_asmCs.GetType("GameTags", false);
+                if (tGameTags != null)
+                {
+                    s_tagDead = GetStaticFieldValSafe(tGameTags, "Dead");
+                    s_tagStored = GetStaticFieldValSafe(tGameTags, "Stored");
+                    s_tagStoredPrivate = GetStaticFieldValSafe(tGameTags, "StoredPrivate");
+                    s_tagInTransitTube = GetStaticFieldValSafe(tGameTags, "InTransitTube");
+                    s_tagMinionSelectPreview = GetStaticFieldValSafe(tGameTags, "MinionSelectPreview");
+                    s_tagEntombed = GetStaticFieldValSafe(tGameTags, "Entombed");
+                    s_tagIncapacitated = GetStaticFieldValSafe(tGameTags, "Incapacitated");
+                    s_tagSuffocatingIncap = GetStaticFieldValSafe(tGameTags, "SuffocatingIncapacitated");
+                    s_tagBreathable = GetStaticFieldValSafe(tGameTags, "Breathable");
+                }
+
+                s_tSmc = s_asmCs.GetType("StateMachineController", false)
+                    ?? (s_asmFp != null ? s_asmFp.GetType("StateMachineController", false) : null);
+                if (s_tSmc != null)
+                {
+                    s_mSmcGetSmiType = s_tSmc.GetMethod("GetSMI", ALL, null, new Type[] { typeof(Type) }, null);
+                    MethodInfo[] smcMs = s_tSmc.GetMethods(ALL);
+                    for (int i = 0; i < smcMs.Length; i++)
+                    {
+                        if (smcMs[i].Name == "GetAllSMI" && !smcMs[i].IsGenericMethodDefinition && smcMs[i].GetParameters().Length == 0)
+                        {
+                            s_mSmcGetAllSmi = smcMs[i];
+                            break;
+                        }
+                    }
+                }
+                if (s_asmFp != null)
+                {
+                    Type tTransExt = s_asmFp.GetType("TransformExtensions", false);
+                    Type tTr = ResolveUnityType("UnityEngine.Transform");
+                    if (tTransExt != null && tTr != null && s_tVec3 != null)
+                        s_mTransformExtSetPos = tTransExt.GetMethod("SetPosition", ALL, null, new Type[] { tTr, s_tVec3 }, null);
+                }
+
+                Type tSmiBase = s_asmCs.GetType("StateMachine+Instance", false)
+                    ?? (s_asmFp != null ? s_asmFp.GetType("StateMachine+Instance", false) : null);
+                if (tSmiBase != null)
+                    s_mSmiGetCurrentState = tSmiBase.GetMethod("GetCurrentState", ALL, null, Type.EmptyTypes, null);
+
+                s_tFallSmi = s_asmCs.GetType("FallMonitor+Instance", false);
+                if (s_tFallSmi != null)
+                {
+                    s_fFallSafeCells = s_tFallSmi.GetField("safeCells", ALL);
+                    s_mFallMoveToCell = s_tFallSmi.GetMethod("MoveToCell", ALL, null, new Type[] { typeof(int), typeof(bool) }, null);
+                    s_mFallTeleportInWorld = s_tFallSmi.GetMethod("TeleportInWorld", ALL, null, new Type[] { typeof(int) }, null);
+                    s_mFallIsValidNavCell = s_tFallSmi.GetMethod("IsValidNavCell", ALL, null, new Type[] { typeof(int) }, null);
+                    s_mFallTryEntombedEscape = s_tFallSmi.GetMethod("TryEntombedEscape", ALL, null, Type.EmptyTypes, null);
+                }
+
+                s_tSuffSmi = s_asmCs.GetType("SuffocationMonitor+Instance", false);
+                if (s_tSuffSmi != null)
+                {
+                    s_mSuffIsSuffocating = s_tSuffSmi.GetMethod("IsSuffocating", ALL, null, Type.EmptyTypes, null);
+                    s_mSuffCanBreath = s_tSuffSmi.GetMethod("CanBreath", ALL, null, Type.EmptyTypes, null);
+                    s_mSuffHasSuffocated = s_tSuffSmi.GetMethod("HasSuffocated", ALL, null, Type.EmptyTypes, null);
+                }
+
+                s_tScaldSmi = s_asmCs.GetType("ScaldingMonitor+Instance", false);
+                if (s_tScaldSmi != null)
+                {
+                    s_mScaldIsScalding = s_tScaldSmi.GetMethod("IsScalding", ALL, null, Type.EmptyTypes, null);
+                    s_mScaldIsScolding = s_tScaldSmi.GetMethod("IsScolding", ALL, null, Type.EmptyTypes, null);
+                    s_mScaldResetAvg = s_tScaldSmi.GetMethod("ResetExternalTemperatureAverage", ALL, null, Type.EmptyTypes, null);
+                }
+
+                s_tHealth = s_asmCs.GetType("Health", false);
+                if (s_tHealth != null)
+                {
+                    s_mHealthIsIncap = s_tHealth.GetMethod("IsIncapacitated", ALL, null, Type.EmptyTypes, null);
+                    s_mHealthIsDefeated = s_tHealth.GetMethod("IsDefeated", ALL, null, Type.EmptyTypes, null);
+                    s_mHealthOnRecover = s_tHealth.GetMethod("OnRecover", ALL, null, Type.EmptyTypes, null);
+                    s_pHealthHitPoints = s_tHealth.GetProperty("hitPoints", ALL);
+                    s_pHealthMaxHitPoints = s_tHealth.GetProperty("maxHitPoints", ALL);
+                }
+
+                s_tNavigator = s_asmCs.GetType("Navigator", false);
+                if (s_tNavigator != null)
+                {
+                    s_mNavStop = s_tNavigator.GetMethod("Stop", ALL, null, new Type[] { typeof(bool), typeof(bool) }, null);
+                    s_mNavUpdateProbe = s_tNavigator.GetMethod("UpdateProbe", ALL, null, new Type[] { typeof(bool) }, null);
+                    s_mNavCanReachCell = s_tNavigator.GetMethod("CanReach", ALL, null, new Type[] { typeof(int) }, null);
+                    Type tNavType = s_asmCs.GetType("NavType", false);
+                    if (tNavType != null)
+                    {
+                        try { s_navTypeFloor = Enum.Parse(tNavType, "Floor", false); } catch { }
+                        if (s_navTypeFloor != null)
+                            s_mNavSetCurrentNavType = s_tNavigator.GetMethod("SetCurrentNavType", ALL, null, new Type[] { tNavType }, null);
+                    }
+                }
+
+                if (s_tChoreDriver == null) s_tChoreDriver = s_asmCs.GetType("ChoreDriver", false);
+                if (s_tChoreDriver != null && s_mDriverStopChore == null)
+                    s_mDriverStopChore = s_tChoreDriver.GetMethod("StopChore", ALL, null, Type.EmptyTypes, null);
+
+                s_tSuitEquipper = s_asmCs.GetType("SuitEquipper", false);
+                if (s_tSuitEquipper != null)
+                    s_mSuitIsWearingAirtight = s_tSuitEquipper.GetMethod("IsWearingAirtightSuit", ALL, null, Type.EmptyTypes, null);
+
+                if (s_tSimHashes != null)
+                {
+                    try { s_simOxygenEnum = Enum.Parse(s_tSimHashes, "Oxygen", true); } catch { }
+                }
+
+                s_tBionicO2Smi = s_asmCs.GetType("BionicOxygenTankMonitor+Instance", false);
+                if (s_tBionicO2Smi != null)
+                {
+                    s_pBionicO2Empty = s_tBionicO2Smi.GetProperty("IsEmpty", ALL);
+                    s_pBionicO2Pct = s_tBionicO2Smi.GetProperty("OxygenPercentage", ALL);
+                    s_pBionicO2Space = s_tBionicO2Smi.GetProperty("SpaceAvailableInTank", ALL);
+                    if (s_tSimHashes != null)
+                    {
+                        s_mBionicO2AddGas = s_tBionicO2Smi.GetMethod("AddGas", ALL, null,
+                            new Type[] { s_tSimHashes, typeof(float), typeof(float), typeof(byte), typeof(int) }, null);
+                    }
+                }
+
+                s_tBionicBatSmi = s_asmCs.GetType("BionicBatteryMonitor+Instance", false);
+                if (s_tBionicBatSmi != null)
+                {
+                    s_pBionicBatOnline = s_tBionicBatSmi.GetProperty("IsOnline", ALL);
+                    s_pBionicBatCharge = s_tBionicBatSmi.GetProperty("CurrentCharge", ALL);
+                    s_mBionicBatDebugAddCharge = s_tBionicBatSmi.GetMethod("DebugAddCharge", ALL, null, new Type[] { typeof(float) }, null);
+                }
+
+                if (s_tComponents != null)
+                {
+                    s_fCompTelepads = s_tComponents.GetField("Telepads", ALL);
+                    s_fCompWarpReceivers = s_tComponents.GetField("WarpReceivers", ALL);
+                    s_fCompRocketStations = s_tComponents.GetField("RocketControlStations", ALL);
+                    s_fCompNormalBeds = s_tComponents.GetField("NormalBeds", ALL);
+                }
+            }
+            catch { }
+        }
+
+        static object GetStaticFieldValSafe(Type t, string fieldName)
+        {
+            if (t == null) return null;
+            try
+            {
+                FieldInfo f = t.GetField(fieldName, ALL);
+                return f != null ? f.GetValue(null) : null;
+            }
+            catch { return null; }
+        }
+
+        static bool TryReadAmount(object amounts, string id, out object inst, out float val, out float max)
+        {
+            inst = null;
+            val = 0f;
+            max = 0f;
+            if (amounts == null || s_mAmountsGet == null) return false;
+            try
+            {
+                inst = s_mAmountsGet.Invoke(amounts, new object[] { id });
+                if (inst == null) return false;
+                if (s_mAmtGetValue != null)
+                    val = Convert.ToSingle(s_mAmtGetValue.Invoke(inst, null), CultureInfo.InvariantCulture);
+                else if (s_fAmtInstValue != null)
+                    val = Convert.ToSingle(s_fAmtInstValue.GetValue(inst), CultureInfo.InvariantCulture);
+                if (s_mAmtGetMax != null)
+                    max = Convert.ToSingle(s_mAmtGetMax.Invoke(inst, null), CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static bool TryGetAmountPct(object amounts, string id, out float pct)
+        {
+            pct = 1f;
+            object inst;
+            float val, max;
+            if (!TryReadAmount(amounts, id, out inst, out val, out max) || max <= 0.0001f) return false;
+            pct = val / max;
+            if (pct < 0f) pct = 0f;
+            if (pct > 1f) pct = 1f;
+            return true;
+        }
+
+        static void SetAmountAtLeastPct(object amounts, string id, float minPct)
+        {
+            if (s_mAmtSetVal == null) return;
+            object inst;
+            float val, max;
+            if (!TryReadAmount(amounts, id, out inst, out val, out max) || max <= 0.0001f) return;
+            float target = max * minPct;
+            if (val < target)
+            {
+                try { s_mAmtSetVal.Invoke(inst, new object[] { target }); } catch { }
+            }
+        }
+
+        static object GetMinionSmi(object mi, Type smiType)
+        {
+            if (mi == null || smiType == null || s_tSmc == null) return null;
+            try
+            {
+                object smc = GetUnityComponent(mi, s_tSmc);
+                if (!IsUnityAlive(smc)) return null;
+                if (s_mSmcGetSmiType != null)
+                {
+                    object smi = s_mSmcGetSmiType.Invoke(smc, new object[] { smiType });
+                    if (smi != null && smiType.IsInstanceOfType(smi)) return smi;
+                }
+                if (s_mSmcGetAllSmi != null)
+                {
+                    IEnumerable list = s_mSmcGetAllSmi.Invoke(smc, null) as IEnumerable;
+                    if (list != null)
+                    {
+                        foreach (object s in list)
+                        {
+                            if (s != null && smiType.IsInstanceOfType(s)) return s;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        static bool HasMinionTag(object kpid, object tag)
+        {
+            if (!IsUnityAlive(kpid) || tag == null || s_mKPrefabHasTag == null) return false;
+            try { return (bool)s_mKPrefabHasTag.Invoke(kpid, new object[] { tag }); }
+            catch { return false; }
+        }
+
+        static bool InvokeBoolSafe(MethodInfo m, object target, bool fallback)
+        {
+            if (m == null || target == null) return fallback;
+            try { return (bool)m.Invoke(target, null); }
+            catch { return fallback; }
+        }
+
+        static bool ReadGridBool(FieldInfo fi, MethodInfo mGetItem, int cell)
+        {
+            if (fi == null || mGetItem == null || cell < 0) return false;
+            try
+            {
+                object idxObj = fi.GetValue(null);
+                if (idxObj == null) return false;
+                return (bool)mGetItem.Invoke(idxObj, new object[] { cell });
+            }
+            catch { return false; }
+        }
+
+        static bool IsSolidCellSafe(int cell)
+        {
+            if (!IsValidGameCell(cell)) return true;
+            try
+            {
+                if (s_mGridIsSolidCell != null) return (bool)s_mGridIsSolidCell.Invoke(null, new object[] { cell });
+            }
+            catch { }
+            return false;
+        }
+
+        static bool IsLiquidCellSafe(int cell)
+        {
+            if (!IsValidGameCell(cell)) return false;
+            try
+            {
+                if (s_mGridIsLiquid != null) return (bool)s_mGridIsLiquid.Invoke(null, new object[] { cell });
+            }
+            catch { }
+            return false;
+        }
+
+        static bool IsSubstantialLiquidSafe(int cell, float threshold)
+        {
+            if (!IsValidGameCell(cell)) return false;
+            try
+            {
+                if (s_mGridIsSubstantialLiquid != null)
+                    return (bool)s_mGridIsSubstantialLiquid.Invoke(null, new object[] { cell, threshold });
+            }
+            catch { }
+            return IsLiquidCellSafe(cell);
+        }
+
+        static float ReadGridTempSafe(int cell)
+        {
+            if (!IsValidGameCell(cell) || s_fGridTemp == null || s_mGridGetTemp == null) return 295f;
+            try
+            {
+                object idxObj = s_fGridTemp.GetValue(null);
+                if (idxObj == null) return 295f;
+                return Convert.ToSingle(s_mGridGetTemp.Invoke(idxObj, new object[] { cell }), CultureInfo.InvariantCulture);
+            }
+            catch { return 295f; }
+        }
+
+        static float ReadGridMassSafe(int cell)
+        {
+            if (!IsValidGameCell(cell) || s_fGridMass == null || s_mGridGetMass == null) return 0f;
+            try
+            {
+                object idxObj = s_fGridMass.GetValue(null);
+                if (idxObj == null) return 0f;
+                return Convert.ToSingle(s_mGridGetMass.Invoke(idxObj, new object[] { cell }), CultureInfo.InvariantCulture);
+            }
+            catch { return 0f; }
+        }
+
+        static int ReadGridWorldIdx(int cell)
+        {
+            if (!IsValidGameCell(cell) || s_fGridWorldIdx == null) return -1;
+            try
+            {
+                byte[] arr = s_fGridWorldIdx.GetValue(null) as byte[];
+                if (arr != null && cell < arr.Length) return arr[cell];
+            }
+            catch { }
+            return -1;
+        }
+
+        static bool IsValidCellInWorldSafe(int cell, int worldId)
+        {
+            if (!IsValidGameCell(cell)) return false;
+            if (worldId < 0 || worldId == 255) return true;
+            try
+            {
+                if (s_mGridIsValidCellInWorld != null)
+                    return (bool)s_mGridIsValidCellInWorld.Invoke(null, new object[] { cell, worldId });
+                return ReadGridWorldIdx(cell) == worldId;
+            }
+            catch { return false; }
+        }
+
+        static int CellAboveSafe(int cell)
+        {
+            if (s_mGridCellAbove != null)
+            {
+                try { return (int)s_mGridCellAbove.Invoke(null, new object[] { cell }); } catch { }
+            }
+            if (s_fGridW != null)
+            {
+                try { return cell + (int)s_fGridW.GetValue(null); } catch { }
+            }
+            return -1;
+        }
+
+        static int CellBelowSafe(int cell)
+        {
+            if (s_mGridCellBelow != null)
+            {
+                try { return (int)s_mGridCellBelow.Invoke(null, new object[] { cell }); } catch { }
+            }
+            if (s_fGridW != null)
+            {
+                try { return cell - (int)s_fGridW.GetValue(null); } catch { }
+            }
+            return -1;
+        }
+
+        static int CellDistanceSafe(int a, int b)
+        {
+            if (!IsValidGameCell(a) || !IsValidGameCell(b)) return 9999;
+            if (s_mGridGetCellDistance != null)
+            {
+                try { return (int)s_mGridGetCellDistance.Invoke(null, new object[] { a, b }); } catch { }
+            }
+            if (s_fGridW != null)
+            {
+                try
+                {
+                    int w = (int)s_fGridW.GetValue(null);
+                    if (w > 0) return Math.Abs((a % w) - (b % w)) + Math.Abs((a / w) - (b / w));
+                }
+                catch { }
+            }
+            return 9999;
+        }
+
+        static int GetMinionCell(object mi)
+        {
+            if (!IsUnityAlive(mi)) return -1;
+            try
+            {
+                if (s_mGridPosToCellComp != null)
+                    return (int)s_mGridPosToCellComp.Invoke(null, new object[] { mi });
+                if (s_pCompTransform != null && s_mTrGetPos != null && s_mGridPosToCell != null)
+                {
+                    object tr = s_pCompTransform.GetValue(mi, null);
+                    if (IsUnityAlive(tr))
+                    {
+                        object pos = s_mTrGetPos.Invoke(tr, null);
+                        if (pos != null) return (int)s_mGridPosToCell.Invoke(null, new object[] { pos });
+                    }
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        static int GetMinionWorldId(object mi, int footCell)
+        {
+            if (s_mGetMyWorldId != null && IsUnityAlive(mi))
+            {
+                try
+                {
+                    int wid = (int)s_mGetMyWorldId.Invoke(null, new object[] { mi });
+                    if (wid >= 0 && wid < 255) return wid;
+                }
+                catch { }
+            }
+            return ReadGridWorldIdx(footCell);
+        }
+
+        static bool IsWorldModuleInterior(int worldId)
+        {
+            if (worldId < 0 || worldId == 255 || s_fClusterMgrInst == null || s_mClusterGetWorld == null || s_pWorldIsModuleInterior == null)
+                return false;
+            try
+            {
+                object cm = s_fClusterMgrInst.GetValue(null);
+                if (cm == null) return false;
+                object wc = s_mClusterGetWorld.Invoke(cm, new object[] { worldId });
+                if (wc == null) return false;
+                return (bool)s_pWorldIsModuleInterior.GetValue(wc, null);
+            }
+            catch { return false; }
+        }
+
+        static bool IsCellBreathableSafe(int cell)
+        {
+            if (!IsValidGameCell(cell) || s_fGridElements == null || s_tagBreathable == null || s_mElemHasTag == null)
+                return false;
+            try
+            {
+                Array elems = s_fGridElements.GetValue(null) as Array;
+                if (elems == null || cell >= elems.Length) return false;
+                object elem = elems.GetValue(cell);
+                if (elem == null) return false;
+                if (s_pElemIsGas != null && !(bool)s_pElemIsGas.GetValue(elem, null)) return false;
+                if (!(bool)s_mElemHasTag.Invoke(elem, new object[] { s_tagBreathable })) return false;
+                return ReadGridMassSafe(cell) >= 0.05f;
+            }
+            catch { return false; }
+        }
+
+        static bool IsFallMonitorEntombed(object fallSmi)
+        {
+            if (fallSmi == null || s_mSmiGetCurrentState == null) return false;
+            try
+            {
+                object st = s_mSmiGetCurrentState.Invoke(fallSmi, null);
+                if (st == null) return false;
+                string sn = ReadMemberStr(st, "name");
+                if (!string.IsNullOrEmpty(sn) && sn.IndexOf("entomb", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            catch { }
+            return false;
+        }
+
+        static bool IsCellSafeForDupe(int cell, int worldId, bool requireBreathable, bool requireTempSafe)
+        {
+            if (!IsValidCellInWorldSafe(cell, worldId)) return false;
+            if (IsSolidCellSafe(cell)) return false;
+            if (ReadGridBool(s_fGridDupeImpassable, s_mGridDupeImpassableItem, cell)) return false;
+            int head = CellAboveSafe(cell);
+            if (!IsValidCellInWorldSafe(head, worldId)) return false;
+            if (IsSolidCellSafe(head)) return false;
+            if (ReadGridBool(s_fGridDupeImpassable, s_mGridDupeImpassableItem, head)) return false;
+            if (IsLiquidCellSafe(head)) return false;
+            if (IsSubstantialLiquidSafe(cell, 0.35f)) return false;
+
+            // Require footing or climbable structure
+            int below = CellBelowSafe(cell);
+            bool hasFooting = IsValidGameCell(below) && (IsSolidCellSafe(below)
+                || ReadGridBool(s_fGridFoundation, s_mGridFoundationItem, below));
+            bool climbable = ReadGridBool(s_fGridHasLadder, s_mGridHasLadderItem, cell)
+                || ReadGridBool(s_fGridHasPole, s_mGridHasPoleItem, cell);
+            if (!hasFooting && !climbable) return false;
+
+            if (requireTempSafe)
+            {
+                float t = ReadGridTempSafe(cell);
+                if (t < 273.15f || t > 328.15f) return false;
+            }
+            if (requireBreathable)
+            {
+                if (!IsCellBreathableSafe(cell) && !IsCellBreathableSafe(head)) return false;
+            }
+            return true;
+        }
+
+        static void RefillBionicBatteryIfNeeded(object mi, object amounts, bool forceBoost)
+        {
+            if (s_tBionicBatSmi == null) return;
+            object batSmi = GetMinionSmi(mi, s_tBionicBatSmi);
+            if (batSmi == null) return;
+            try
+            {
+                float pct;
+                bool lowAmt = TryGetAmountPct(amounts, "BionicInternalBattery", out pct) && pct < 0.80f;
+                bool offline = s_pBionicBatOnline != null && !(bool)s_pBionicBatOnline.GetValue(batSmi, null);
+                if ((forceBoost || lowAmt || offline) && s_mBionicBatDebugAddCharge != null)
+                {
+                    s_mBionicBatDebugAddCharge.Invoke(batSmi, new object[] { forceBoost ? 30000f : 40000f });
+                }
+            }
+            catch { }
+        }
+
+        static void RefillBionicOxygenIfNeeded(object mi, float minPctTrigger)
+        {
+            if (s_tBionicO2Smi == null || s_mBionicO2AddGas == null || s_simOxygenEnum == null) return;
+            object o2Smi = GetMinionSmi(mi, s_tBionicO2Smi);
+            if (o2Smi == null) return;
+            try
+            {
+                float pct = s_pBionicO2Pct != null ? Convert.ToSingle(s_pBionicO2Pct.GetValue(o2Smi, null), CultureInfo.InvariantCulture) : 1f;
+                float space = s_pBionicO2Space != null ? Convert.ToSingle(s_pBionicO2Space.GetValue(o2Smi, null), CultureInfo.InvariantCulture) : 0f;
+                if (pct < minPctTrigger && space > 0.5f)
+                {
+                    float add = Math.Min(space, 5f);
+                    s_mBionicO2AddGas.Invoke(o2Smi, new object[] { s_simOxygenEnum, add, 295.15f, (byte)255, 0 });
+                }
+            }
+            catch { }
+        }
+
+        static void AddAnchorFieldCells(FieldInfo fi)
+        {
+            IList items = GetComponentItems(fi);
+            if (items == null) return;
+            for (int i = 0; i < items.Count; i++)
+            {
+                object obj = items[i];
+                if (!IsUnityAlive(obj)) continue;
+                int c = GetMinionCell(obj);
+                if (!IsValidGameCell(c)) continue;
+                int wid = GetMinionWorldId(obj, c);
+                if (wid < 0 || wid == 255) continue;
+                List<int> list;
+                if (!s_worldAnchorsCache.TryGetValue(wid, out list))
+                {
+                    list = new List<int>();
+                    s_worldAnchorsCache[wid] = list;
+                }
+                if (!list.Contains(c)) list.Add(c);
+            }
+        }
+
+        static void RefreshWorldAnchorsIfNeeded(bool force)
+        {
+            s_worldAnchorsTick++;
+            if (!force && s_worldAnchorsCache.Count > 0 && (s_worldAnchorsTick & 3) != 0) return;
+            s_worldAnchorsCache.Clear();
+            AddAnchorFieldCells(s_fCompTelepads);
+            AddAnchorFieldCells(s_fCompWarpReceivers);
+            AddAnchorFieldCells(s_fCompRocketStations);
+            AddAnchorFieldCells(s_fCompNormalBeds);
+        }
+
+        static void RecordDupeSafeCell(int id, int cell)
+        {
+            List<int> hist;
+            if (!s_dupeSafeHistory.TryGetValue(id, out hist))
+            {
+                hist = new List<int>(8);
+                s_dupeSafeHistory[id] = hist;
+            }
+            for (int i = hist.Count - 1; i >= 0; i--)
+            {
+                if (hist[i] == cell) { hist.RemoveAt(i); break; }
+            }
+            hist.Add(cell);
+            while (hist.Count > 8) hist.RemoveAt(0);
+        }
+
+        static int SearchSpiralSafeCell(int originCell, int worldId, int maxRadius, bool requireBreathable, bool requireTempSafe)
+        {
+            if (s_fGridW == null) return -1;
+            int w;
+            try { w = (int)s_fGridW.GetValue(null); } catch { return -1; }
+            if (w <= 0) return -1;
+            int ox = originCell % w;
+            int oy = originCell / w;
+            for (int r = 1; r <= maxRadius; r++)
+            {
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    int y = oy + dy;
+                    if (y < 0) continue;
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (Math.Abs(dx) != r && Math.Abs(dy) != r) continue;
+                        int x = ox + dx;
+                        if (x < 0 || x >= w) continue;
+                        int cand = y * w + x;
+                        if (IsCellSafeForDupe(cand, worldId, requireBreathable, requireTempSafe))
+                            return cand;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        static int FindAnchorSafeCell(int worldId, bool requireBreathable, bool requireTempSafe)
+        {
+            List<int> anchors;
+            if (!s_worldAnchorsCache.TryGetValue(worldId, out anchors) || anchors.Count == 0) return -1;
+            for (int i = 0; i < anchors.Count; i++)
+            {
+                int ac = anchors[i];
+                if (IsCellSafeForDupe(ac, worldId, requireBreathable, requireTempSafe)) return ac;
+                int sp = SearchSpiralSafeCell(ac, worldId, 4, requireBreathable, requireTempSafe);
+                if (sp >= 0) return sp;
+            }
+            return -1;
+        }
+
+        static int FindSafeRescueCell(int id, int originCell, int worldId, object fallSmi, int maxHistDist, int spiralRadius, bool requireBreathable, bool requireTempSafe)
+        {
+            // 1. Recent safe history
+            List<int> hist;
+            if (s_dupeSafeHistory.TryGetValue(id, out hist))
+            {
+                for (int i = hist.Count - 1; i >= 0; i--)
+                {
+                    int c = hist[i];
+                    if (c == originCell) continue;
+                    if (maxHistDist > 0 && CellDistanceSafe(originCell, c) > maxHistDist) continue;
+                    if (IsCellSafeForDupe(c, worldId, requireBreathable, requireTempSafe)) return c;
+                }
+            }
+
+            // 2. FallMonitor.safeCells
+            if (fallSmi != null && s_fFallSafeCells != null)
+            {
+                try
+                {
+                    IList fCells = s_fFallSafeCells.GetValue(fallSmi) as IList;
+                    if (fCells != null)
+                    {
+                        for (int i = fCells.Count - 1; i >= 0; i--)
+                        {
+                            int c = Convert.ToInt32(fCells[i], CultureInfo.InvariantCulture);
+                            if (c == originCell) continue;
+                            if (maxHistDist > 0 && CellDistanceSafe(originCell, c) > maxHistDist) continue;
+                            if (IsCellSafeForDupe(c, worldId, requireBreathable, requireTempSafe)) return c;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 3. Spiral search around origin
+            int spiral = SearchSpiralSafeCell(originCell, worldId, spiralRadius, requireBreathable, requireTempSafe);
+            if (spiral >= 0) return spiral;
+
+            // 4. Same-world anchors (Telepad / WarpReceiver / RocketControlStation / Bed)
+            int anchor = FindAnchorSafeCell(worldId, requireBreathable, requireTempSafe);
+            if (anchor >= 0) return anchor;
+
+            // 5. Fallback relax breathable / temp requirement
+            if (requireBreathable || requireTempSafe)
+            {
+                int relaxed = FindAnchorSafeCell(worldId, false, false);
+                if (relaxed >= 0) return relaxed;
+                relaxed = SearchSpiralSafeCell(originCell, worldId, spiralRadius + 2, false, false);
+                if (relaxed >= 0) return relaxed;
+            }
+
+            // 6. Ultimate fallback: raw non-solid cell near origin
+            if (s_fGridW != null)
+            {
+                try
+                {
+                    int w = (int)s_fGridW.GetValue(null);
+                    if (w > 0)
+                    {
+                        int ox = originCell % w;
+                        int oy = originCell / w;
+                        for (int r = 1; r <= 6; r++)
+                        {
+                            for (int dy = -r; dy <= r; dy++)
+                            {
+                                int y = oy + dy;
+                                if (y < 0) continue;
+                                for (int dx = -r; dx <= r; dx++)
+                                {
+                                    int x = ox + dx;
+                                    if (x < 0 || x >= w) continue;
+                                    int cand = y * w + x;
+                                    if (IsValidCellInWorldSafe(cand, worldId) && !IsSolidCellSafe(cand))
+                                    {
+                                        int h = CellAboveSafe(cand);
+                                        if (IsValidCellInWorldSafe(h, worldId) && !IsSolidCellSafe(h)) return cand;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            return -1;
+        }
+
+        static bool RescueMoveDupeToCell(object mi, object fallSmi, int targetCell, bool stopChore)
+        {
+            if (!IsUnityAlive(mi) || !IsValidGameCell(targetCell)) return false;
+            try
+            {
+                object nav = s_tNavigator != null ? GetUnityComponent(mi, s_tNavigator) : null;
+                if (IsUnityAlive(nav) && s_mNavStop != null)
+                {
+                    try { s_mNavStop.Invoke(nav, new object[] { false, true }); } catch { }
+                }
+                if (stopChore && s_tChoreDriver != null && s_mDriverStopChore != null)
+                {
+                    object drv = GetUnityComponent(mi, s_tChoreDriver);
+                    if (IsUnityAlive(drv))
+                    {
+                        try { s_mDriverStopChore.Invoke(drv, null); } catch { }
+                    }
+                }
+
+                bool moved = false;
+                if (fallSmi != null && s_mFallMoveToCell != null)
+                {
+                    try { s_mFallMoveToCell.Invoke(fallSmi, new object[] { targetCell, true }); moved = true; } catch { }
+                }
+                if (!moved && fallSmi != null && s_mFallTeleportInWorld != null)
+                {
+                    try { s_mFallTeleportInWorld.Invoke(fallSmi, new object[] { targetCell }); moved = true; } catch { }
+                }
+                if (!moved && s_pCompTransform != null && s_mTransformExtSetPos != null && s_mGridCellToPosCBC != null && s_sceneLayerMove != null)
+                {
+                    try
+                    {
+                        object tr = s_pCompTransform.GetValue(mi, null);
+                        object pos = s_mGridCellToPosCBC.Invoke(null, new object[] { targetCell, s_sceneLayerMove });
+                        if (IsUnityAlive(tr) && pos != null)
+                        {
+                            s_mTransformExtSetPos.Invoke(null, new object[] { tr, pos });
+                            if (IsUnityAlive(nav) && s_mNavSetCurrentNavType != null && s_navTypeFloor != null)
+                            {
+                                try { s_mNavSetCurrentNavType.Invoke(nav, new object[] { s_navTypeFloor }); } catch { }
+                            }
+                            moved = true;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (moved && IsUnityAlive(nav) && s_mNavUpdateProbe != null)
+                {
+                    try { s_mNavUpdateProbe.Invoke(nav, new object[] { true }); } catch { }
+                }
+                return moved;
+            }
+            catch { return false; }
+        }
+
+        static void SpawnRescuePopFx(int cell, string text)
+        {
+            if (string.IsNullOrEmpty(text) || !IsValidGameCell(cell) || s_tPopFX == null || s_mPopSpawnFx == null) return;
+            try
+            {
+                object inst = s_fPopInst != null ? s_fPopInst.GetValue(null) : null;
+                if (inst == null) return;
+                if (s_fPopReady != null && !(bool)s_fPopReady.GetValue(inst)) return;
+                if (s_fGridW == null || s_cVec3F3 == null) return;
+                int gw = (int)s_fGridW.GetValue(null);
+                if (gw <= 0) return;
+                object sprite = s_fPopSpritePlus != null ? s_fPopSpritePlus.GetValue(inst) : null;
+                object offset = s_cVec3F3.Invoke(new object[] { (cell % gw) + 0.5f, (cell / gw) + 0.5f, 0f });
+                s_mPopSpawnFx.Invoke(inst, new object[] { sprite, text, null, offset, 2.2f, false, true });
+            }
+            catch { }
+        }
+
+        static void TickDuplicantProtection(int mask, bool manualForce, out int rescuedCount, out string lastSummary)
+        {
+            rescuedCount = 0;
+            lastSummary = "";
+            if ((mask & PROT_RESCUE_ALL) == 0) return;
+            EnsureProtectionReflection();
+            TrackProtectionSaveTransition();
+            s_protSaveReadyTicks++;
+            RefreshWorldAnchorsIfNeeded(manualForce);
+
+            IList minions = GetLiveMinions();
+            if (minions == null || minions.Count == 0) return;
+
+            double nowSec = (System.DateTime.UtcNow - new System.DateTime(1970, 1, 1, 0, 0, 0, System.DateTimeKind.Utc)).TotalSeconds;
+
+            // Pre-check unreachable counts per world when warming up to avoid mass false teleports on load
+            Dictionary<int, int> worldAlive = new Dictionary<int, int>();
+            Dictionary<int, int> worldUnreachable = new Dictionary<int, int>();
+            if ((mask & PROT_ANTI_TRAPPED) != 0 && !manualForce && s_protSaveReadyTicks >= 10 && s_protSaveReadyTicks < 30 && s_mNavCanReachCell != null)
+            {
+                for (int i = 0; i < minions.Count; i++)
+                {
+                    object mi = minions[i];
+                    if (!IsUnityAlive(mi)) continue;
+                    object kpid = GetUnityComponent(mi, s_tKPrefabId);
+                    if (HasMinionTag(kpid, s_tagDead) || HasMinionTag(kpid, s_tagStored) || HasMinionTag(kpid, s_tagStoredPrivate)
+                        || HasMinionTag(kpid, s_tagInTransitTube) || HasMinionTag(kpid, s_tagMinionSelectPreview)) continue;
+                    int fc = GetMinionCell(mi);
+                    int wid = GetMinionWorldId(mi, fc);
+                    if (wid < 0 || wid == 255 || IsWorldModuleInterior(wid)) continue;
+                    List<int> ancs;
+                    if (!s_worldAnchorsCache.TryGetValue(wid, out ancs) || ancs.Count == 0) continue;
+                    int cntA; worldAlive.TryGetValue(wid, out cntA); worldAlive[wid] = cntA + 1;
+                    object nav = s_tNavigator != null ? GetUnityComponent(mi, s_tNavigator) : null;
+                    bool reach = false;
+                    if (IsUnityAlive(nav))
+                    {
+                        for (int a = 0; a < ancs.Count; a++)
+                        {
+                            try { if ((bool)s_mNavCanReachCell.Invoke(nav, new object[] { ancs[a] })) { reach = true; break; } } catch { }
+                        }
+                    }
+                    if (!reach) { int cntU; worldUnreachable.TryGetValue(wid, out cntU); worldUnreachable[wid] = cntU + 1; }
+                }
+            }
+
+            for (int i = 0; i < minions.Count; i++)
+            {
+                try
+                {
+                    object mi = minions[i];
+                    if (!IsUnityAlive(mi)) continue;
+                    object kpid = GetUnityComponent(mi, s_tKPrefabId);
+                    if (HasMinionTag(kpid, s_tagDead) || HasMinionTag(kpid, s_tagStored) || HasMinionTag(kpid, s_tagStoredPrivate)
+                        || HasMinionTag(kpid, s_tagInTransitTube) || HasMinionTag(kpid, s_tagMinionSelectPreview))
+                        continue;
+
+                    int footCell = GetMinionCell(mi);
+                    if (!IsValidGameCell(footCell)) continue;
+                    int worldId = GetMinionWorldId(mi, footCell);
+                    if (worldId < 0 || worldId == 255) continue;
+
+                    int id = GetUnityInstanceId(mi);
+                    if (id == 0) continue;
+                    int headCell = CellAboveSafe(footCell);
+
+                    if (IsCellSafeForDupe(footCell, worldId, false, true))
+                        RecordDupeSafeCell(id, footCell);
+
+                    object modComp = s_tModifiers != null ? GetUnityComponent(mi, s_tModifiers) : null;
+                    object amounts = (modComp != null && s_fModAmounts != null) ? s_fModAmounts.GetValue(modComp) : null;
+                    object fallSmi = GetMinionSmi(mi, s_tFallSmi);
+                    object suffSmi = GetMinionSmi(mi, s_tSuffSmi);
+                    object scaldSmi = GetMinionSmi(mi, s_tScaldSmi);
+                    object health = s_tHealth != null ? GetUnityComponent(mi, s_tHealth) : null;
+                    object suitEq = s_tSuitEquipper != null ? GetUnityComponent(mi, s_tSuitEquipper) : null;
+                    bool wearingSuit = IsUnityAlive(suitEq) && InvokeBoolSafe(s_mSuitIsWearingAirtight, suitEq, false);
+
+                    bool isIncap = (IsUnityAlive(health) && InvokeBoolSafe(s_mHealthIsIncap, health, false))
+                        || HasMinionTag(kpid, s_tagIncapacitated);
+                    if (IsUnityAlive(health) && InvokeBoolSafe(s_mHealthIsDefeated, health, false))
+                        continue;
+
+                    // Pre-compute entomb status (needed for emergency cooldown override)
+                    bool footSolid = IsSolidCellSafe(footCell);
+                    bool headSolid = IsValidGameCell(headCell) && IsSolidCellSafe(headCell);
+                    bool tagEntomb = HasMinionTag(kpid, s_tagEntombed) || IsFallMonitorEntombed(fallSmi);
+                    bool inDoor = ReadGridBool(s_fGridHasDoor, s_mGridHasDoorItem, footCell)
+                        || (IsValidGameCell(headCell) && ReadGridBool(s_fGridHasDoor, s_mGridHasDoorItem, headCell));
+
+                    bool entombTrigger = false;
+                    if ((mask & PROT_ANTI_ENTOMB) != 0 && (footSolid || headSolid || tagEntomb))
+                    {
+                        if (inDoor && !tagEntomb && !manualForce)
+                        {
+                            int dt; s_dupeEntombDoorTicks.TryGetValue(id, out dt);
+                            dt++;
+                            s_dupeEntombDoorTicks[id] = dt;
+                            if (dt >= 2) entombTrigger = true;
+                        }
+                        else
+                        {
+                            entombTrigger = true;
+                        }
+                    }
+                    else
+                    {
+                        s_dupeEntombDoorTicks.Remove(id);
+                    }
+
+                    double cdUntil = 0;
+                    s_dupeRescueCooldown.TryGetValue(id, out cdUntil);
+                    if (!manualForce && nowSec < cdUntil)
+                    {
+                        bool allowEmergency = (entombTrigger || ((mask & PROT_ANTI_HAZARD) != 0 && isIncap)) && (cdUntil - nowSec <= 1.5);
+                        if (!allowEmergency) continue;
+                    }
+
+                    string dModel;
+                    string dName = GetDupeNameAndModel(mi, out dModel);
+                    if (string.IsNullOrEmpty(dName)) dName = "#" + id.ToString(CultureInfo.InvariantCulture);
+
+                    float breathPct = 1f;
+                    TryGetAmountPct(amounts, "Breath", out breathPct);
+                    float hpPct = 1f;
+                    if (!TryGetAmountPct(amounts, "HitPoints", out hpPct) && IsUnityAlive(health) && s_pHealthHitPoints != null && s_pHealthMaxHitPoints != null)
+                    {
+                        try
+                        {
+                            float hp = Convert.ToSingle(s_pHealthHitPoints.GetValue(health, null), CultureInfo.InvariantCulture);
+                            float mhp = Convert.ToSingle(s_pHealthMaxHitPoints.GetValue(health, null), CultureInfo.InvariantCulture);
+                            if (mhp > 0.01f) hpPct = hp / mhp;
+                        }
+                        catch { }
+                    }
+                    float calPct = 1f;
+                    TryGetAmountPct(amounts, "Calories", out calPct);
+
+                    // Priority 1: Anti-Entombment (防活埋脱困)
+                    if (entombTrigger)
+                    {
+                        int tgt = FindSafeRescueCell(id, footCell, worldId, fallSmi, 8, 12, false, false);
+                        if (tgt >= 0 && RescueMoveDupeToCell(mi, fallSmi, tgt, true))
+                        {
+                            s_dupeEntombDoorTicks.Remove(id);
+                            if (breathPct < 0.45f) SetAmountAtLeastPct(amounts, "Breath", 0.50f);
+                            s_dupeRescueCooldown[id] = nowSec + 2.5;
+                            s_rescueTotal++;
+                            rescuedCount++;
+                            lastSummary = dName + " · 防活埋脱困";
+                            s_rescueLastMsg = lastSummary;
+                            SpawnRescuePopFx(tgt, "防活埋脱困");
+                            continue;
+                        }
+                    }
+
+                    // Priority 2: Anti-Drowning / Suffocation (防淹死 / 防窒息)
+                    if ((mask & PROT_ANTI_DROWN) != 0)
+                    {
+                        bool canBreath = suffSmi == null || InvokeBoolSafe(s_mSuffCanBreath, suffSmi, true);
+                        bool isSuff = suffSmi != null && InvokeBoolSafe(s_mSuffIsSuffocating, suffSmi, false);
+                        bool headLiquid = IsValidGameCell(headCell) && IsLiquidCellSafe(headCell);
+                        bool suffIncap = HasMinionTag(kpid, s_tagSuffocatingIncap);
+
+                        bool drownTrigger = suffIncap
+                            || (breathPct <= 0.22f && (!canBreath || isSuff || headLiquid))
+                            || (headLiquid && breathPct <= 0.38f && (!canBreath || isSuff || !wearingSuit));
+
+                        bool isBionicO2Low = false;
+                        if (s_tBionicO2Smi != null)
+                        {
+                            object o2Smi = GetMinionSmi(mi, s_tBionicO2Smi);
+                            if (o2Smi != null)
+                            {
+                                try
+                                {
+                                    bool bEmpty = s_pBionicO2Empty != null && (bool)s_pBionicO2Empty.GetValue(o2Smi, null);
+                                    float bPct = s_pBionicO2Pct != null ? Convert.ToSingle(s_pBionicO2Pct.GetValue(o2Smi, null), CultureInfo.InvariantCulture) : 1f;
+                                    if (bPct <= 0.10f || (bEmpty && breathPct <= 0.30f)) isBionicO2Low = true;
+                                }
+                                catch { }
+                            }
+                        }
+
+                        if (drownTrigger || isBionicO2Low)
+                        {
+                            int tgt = FindSafeRescueCell(id, footCell, worldId, fallSmi, 14, 14, true, false);
+                            if (tgt >= 0 && RescueMoveDupeToCell(mi, fallSmi, tgt, false))
+                            {
+                                SetAmountAtLeastPct(amounts, "Breath", 0.60f);
+                                if (isBionicO2Low) RefillBionicOxygenIfNeeded(mi, 0.45f);
+                                if ((suffIncap || isIncap) && IsUnityAlive(health) && s_mHealthOnRecover != null)
+                                {
+                                    try { s_mHealthOnRecover.Invoke(health, null); } catch { }
+                                }
+                                string tagTxt = headLiquid ? "防淹死脱险" : "防窒息急救";
+                                s_dupeRescueCooldown[id] = nowSec + 4.0;
+                                s_rescueTotal++;
+                                rescuedCount++;
+                                lastSummary = dName + " · " + tagTxt;
+                                s_rescueLastMsg = lastSummary;
+                                SpawnRescuePopFx(tgt, tagTxt);
+                                continue;
+                            }
+                        }
+                    }
+
+                    // Priority 3: Anti-Hazard / Low-HP / Incapacitation (防烫冻 / 残血免死兜底)
+                    if ((mask & PROT_ANTI_HAZARD) != 0)
+                    {
+                        bool isScalding = scaldSmi != null && InvokeBoolSafe(s_mScaldIsScalding, scaldSmi, false);
+                        bool isScolding = scaldSmi != null && InvokeBoolSafe(s_mScaldIsScolding, scaldSmi, false);
+                        float cellTemp = ReadGridTempSafe(footCell);
+                        float bionicBatPct = 1f;
+                        bool hasBionicBat = TryGetAmountPct(amounts, "BionicInternalBattery", out bionicBatPct);
+                        bool hazardTemp = !wearingSuit && (cellTemp >= 348f || cellTemp <= 238f);
+                        bool hazardTrigger = isIncap || hpPct <= 0.25f
+                            || ((isScalding || isScolding) && hpPct <= 0.65f)
+                            || (hazardTemp && hpPct <= 0.70f)
+                            || (hasBionicBat && bionicBatPct <= 0.05f && (hazardTemp || isScalding || isScolding || IsLiquidCellSafe(headCell)));
+
+                        if (hazardTrigger)
+                        {
+                            int tgt = FindSafeRescueCell(id, footCell, worldId, fallSmi, 16, 14, false, true);
+                            if (tgt >= 0 && RescueMoveDupeToCell(mi, fallSmi, tgt, true))
+                            {
+                                if (scaldSmi != null && s_mScaldResetAvg != null)
+                                {
+                                    try { s_mScaldResetAvg.Invoke(scaldSmi, null); } catch { }
+                                }
+                                if (hpPct < 0.65f) SetAmountAtLeastPct(amounts, "HitPoints", 0.75f);
+                                if (isIncap && IsUnityAlive(health) && s_mHealthOnRecover != null)
+                                {
+                                    try { s_mHealthOnRecover.Invoke(health, null); } catch { }
+                                }
+                                if (calPct < 0.15f) SetAmountAtLeastPct(amounts, "Calories", 0.25f);
+                                object radInst; float radVal, radMax;
+                                if (TryReadAmount(amounts, "RadiationBalance", out radInst, out radVal, out radMax) && radVal > 100f && s_mAmtSetVal != null)
+                                {
+                                    try { s_mAmtSetVal.Invoke(radInst, new object[] { 0f }); } catch { }
+                                }
+                                if (hasBionicBat && bionicBatPct <= 0.10f)
+                                    RefillBionicBatteryIfNeeded(mi, amounts, true);
+
+                                s_dupeRescueCooldown[id] = nowSec + 4.0;
+                                s_rescueTotal++;
+                                rescuedCount++;
+                                lastSummary = dName + " · 险境撤离保命";
+                                s_rescueLastMsg = lastSummary;
+                                SpawnRescuePopFx(tgt, "险境撤离保命");
+                                continue;
+                            }
+                        }
+                    }
+
+                    // Priority 4: Anti-Trapped return to base anchor (防困死自动回城)
+                    if ((mask & PROT_ANTI_TRAPPED) != 0 && (manualForce || s_protSaveReadyTicks >= 10)
+                        && !IsWorldModuleInterior(worldId) && s_mNavCanReachCell != null)
+                    {
+                        List<int> anchors;
+                        if (s_worldAnchorsCache.TryGetValue(worldId, out anchors) && anchors.Count > 0)
+                        {
+                            // Skip warmup false-positive if every dupe on this world looks unreachable
+                            if (!manualForce && s_protSaveReadyTicks < 30)
+                            {
+                                int wa, wu;
+                                if (worldAlive.TryGetValue(worldId, out wa) && worldUnreachable.TryGetValue(worldId, out wu) && wa > 0 && wu == wa)
+                                    continue;
+                            }
+
+                            object nav = s_tNavigator != null ? GetUnityComponent(mi, s_tNavigator) : null;
+                            if (IsUnityAlive(nav))
+                            {
+                                bool canReachAny = false;
+                                for (int a = 0; a < anchors.Count; a++)
+                                {
+                                    try
+                                    {
+                                        if ((bool)s_mNavCanReachCell.Invoke(nav, new object[] { anchors[a] }))
+                                        {
+                                            canReachAny = true;
+                                            break;
+                                        }
+                                    }
+                                    catch { }
+                                }
+
+                                if (canReachAny)
+                                {
+                                    s_dupeTrappedTicks.Remove(id);
+                                }
+                                else
+                                {
+                                    int tt; s_dupeTrappedTicks.TryGetValue(id, out tt);
+                                    tt++;
+                                    s_dupeTrappedTicks[id] = tt;
+                                    bool distressed = breathPct < 0.45f || calPct < 0.20f || hpPct < 0.60f;
+                                    int threshold = distressed ? 5 : 18;
+                                    if (manualForce || tt >= threshold)
+                                    {
+                                        int tgt = FindAnchorSafeCell(worldId, false, false);
+                                        if (tgt >= 0 && RescueMoveDupeToCell(mi, fallSmi, tgt, true))
+                                        {
+                                            s_dupeTrappedTicks.Remove(id);
+                                            s_dupeRescueCooldown[id] = nowSec + 15.0;
+                                            s_rescueTotal++;
+                                            rescuedCount++;
+                                            lastSummary = dName + " · 被困自动回城";
+                                            s_rescueLastMsg = lastSummary;
+                                            SpawnRescuePopFx(tgt, "被困自动回城");
+                                            continue;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        static string CmdRescueNow()
+        {
+            int rescued;
+            string last;
+            TickDuplicantProtection(PROT_RESCUE_ALL, true, out rescued, out last);
+            if (rescued > 0)
+                return "OK rescued:" + rescued.ToString(CultureInfo.InvariantCulture) + "|" + SanitizeTsvField(last);
+            return "OK rescued:0|";
+        }
+
+        static string CmdProtectStatus()
+        {
+            TrackProtectionSaveTransition();
+            return "OK count:" + s_rescueTotal.ToString(CultureInfo.InvariantCulture) + "|last:" + SanitizeTsvField(s_rescueLastMsg);
+        }
+
         public static void TickMainThread(int mask)
         {
             try
@@ -5153,45 +6576,71 @@ namespace ONIPreviewHelper
                 if ((mask & 256) != 0) CmdPrintPod("0");
                 if ((mask & 512) != 0) TickNoManualDelivery();
                 if ((mask & 1024) != 0) TickEfficientSupply();
-                if ((mask & ~(256 | 512 | 1024)) == 0) return;
-                IList minions = GetLiveMinions();
-                if (minions == null) return;
 
-                for (int i = 0; i < minions.Count; i++)
+                int vitalsMask = mask & 31;
+                int rescueMask = mask & PROT_RESCUE_ALL;
+                if (vitalsMask == 0 && rescueMask == 0) return;
+
+                if (vitalsMask != 0)
                 {
-                    object mi = minions[i];
-                    if (mi == null) continue;
-                    object modComp = s_mGetComponent.Invoke(mi, new object[] { s_tModifiers });
-                    if (modComp == null) continue;
-                    object amounts = s_fModAmounts.GetValue(modComp);
-                    if (amounts == null) continue;
+                    EnsureProtectionReflection();
+                    IList minions = GetLiveMinions();
+                    if (minions != null)
+                    {
+                        for (int i = 0; i < minions.Count; i++)
+                        {
+                            object mi = minions[i];
+                            if (mi == null) continue;
+                            object modComp = s_mGetComponent.Invoke(mi, new object[] { s_tModifiers });
+                            if (modComp == null) continue;
+                            object amounts = s_fModAmounts.GetValue(modComp);
+                            if (amounts == null) continue;
 
-                    if ((mask & 1) != 0)
-                    {
-                        SetAmountMaxOrZero(amounts, "Calories", true);
-                        SetAmountMaxOrZero(amounts, "BionicInternalBattery", true);
-                        SetAmountMaxOrZero(amounts, "BionicOil", true);
+                            if ((vitalsMask & PROT_HUNGER_POWER) != 0)
+                            {
+                                SetAmountMaxOrZero(amounts, "Calories", true);
+                                SetAmountMaxOrZero(amounts, "BionicInternalBattery", true);
+                                SetAmountMaxOrZero(amounts, "BionicOil", true);
+                                RefillBionicBatteryIfNeeded(mi, amounts, false);
+                            }
+                            if ((vitalsMask & PROT_STAMINA) != 0)
+                            {
+                                SetAmountMaxOrZero(amounts, "Stamina", true);
+                            }
+                            if ((vitalsMask & PROT_BLADDER_GUNK) != 0)
+                            {
+                                SetAmountMaxOrZero(amounts, "Bladder", false);
+                                SetAmountMaxOrZero(amounts, "BionicGunk", false);
+                            }
+                            if ((vitalsMask & PROT_BREATH) != 0)
+                            {
+                                SetAmountMaxOrZero(amounts, "Breath", true);
+                                SetAmountMaxOrZero(amounts, "BionicOxygenTank", true);
+                                RefillBionicOxygenIfNeeded(mi, 0.60f);
+                            }
+                            if ((vitalsMask & PROT_HP_RAD) != 0)
+                            {
+                                SetAmountMaxOrZero(amounts, "ImmuneLevel", true);
+                                SetAmountMaxOrZero(amounts, "HitPoints", true);
+                                SetAmountMaxOrZero(amounts, "RadiationBalance", false);
+                                if (s_tHealth != null && s_mHealthIsIncap != null && s_mHealthOnRecover != null)
+                                {
+                                    object health = GetUnityComponent(mi, s_tHealth);
+                                    if (IsUnityAlive(health) && InvokeBoolSafe(s_mHealthIsIncap, health, false))
+                                    {
+                                        try { s_mHealthOnRecover.Invoke(health, null); } catch { }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if ((mask & 2) != 0)
-                    {
-                        SetAmountMaxOrZero(amounts, "Stamina", true);
-                    }
-                    if ((mask & 4) != 0)
-                    {
-                        SetAmountMaxOrZero(amounts, "Bladder", false);
-                        SetAmountMaxOrZero(amounts, "BionicGunk", false);
-                    }
-                    if ((mask & 8) != 0)
-                    {
-                        SetAmountMaxOrZero(amounts, "Breath", true);
-                        SetAmountMaxOrZero(amounts, "BionicOxygenTank", true);
-                    }
-                    if ((mask & 16) != 0)
-                    {
-                        SetAmountMaxOrZero(amounts, "ImmuneLevel", true);
-                        SetAmountMaxOrZero(amounts, "HitPoints", true);
-                        SetAmountMaxOrZero(amounts, "RadiationBalance", false);
-                    }
+                }
+
+                if (rescueMask != 0)
+                {
+                    int dummyCount;
+                    string dummyLast;
+                    TickDuplicantProtection(rescueMask, false, out dummyCount, out dummyLast);
                 }
             }
             catch { }
@@ -5232,6 +6681,10 @@ namespace ONIPreviewHelper
                     TickMainThread(31);
                     return "OK survival_now";
                 }
+                if (string.Equals(verb, "RESCUE_NOW", StringComparison.OrdinalIgnoreCase))
+                    return CmdRescueNow();
+                if (string.Equals(verb, "PROTECT_STATUS", StringComparison.OrdinalIgnoreCase))
+                    return CmdProtectStatus();
                 if (string.Equals(verb, "PRINTPOD", StringComparison.OrdinalIgnoreCase))
                     return CmdPrintPod(arg);
                 if (string.Equals(verb, "DUPELIST", StringComparison.OrdinalIgnoreCase))
@@ -5260,6 +6713,8 @@ namespace ONIPreviewHelper
                     return CmdImmigrantClearStaged();
                 if (string.Equals(verb, "SETATTR", StringComparison.OrdinalIgnoreCase))
                     return CmdSetAttr(arg);
+                if (string.Equals(verb, "SETAPTITUDES", StringComparison.OrdinalIgnoreCase))
+                    return CmdSetAptitudes(arg);
                 if (string.Equals(verb, "ADDTRAIT", StringComparison.OrdinalIgnoreCase))
                     return CmdAddTrait(arg);
                 if (string.Equals(verb, "REMOVETRAIT", StringComparison.OrdinalIgnoreCase))
@@ -5377,6 +6832,7 @@ namespace ONIPreviewHelper
                     RestoreEfficientSupply();
                     s_noManualEnabled = false;
                     s_effSupplyEnabled = false;
+                    ResetProtectionState();
                     return CmdWorkSpeed("0");
                 }
 
@@ -6695,12 +8151,43 @@ namespace ONIPreviewHelper
                     }
                 }
 
+                StringBuilder aptSb = new StringBuilder();
+                if (s_tMinionResume != null && s_fMrAptBySg != null)
+                {
+                    try
+                    {
+                        object resume = GetUnityComponent(mi, s_tMinionResume);
+                        IDictionary aptMap = resume != null ? (s_fMrAptBySg.GetValue(resume) as IDictionary) : null;
+                        if (aptMap != null && aptMap.Count > 0)
+                        {
+                            Dictionary<int, object> sgByHash = BuildSkillGroupHashMap();
+                            foreach (DictionaryEntry de in aptMap)
+                            {
+                                if (de.Key == null || de.Value == null) continue;
+                                float fv = 0f;
+                                try { fv = Convert.ToSingle(de.Value); } catch { }
+                                if (fv <= 0f) continue;
+                                int h = ReadHashedStringHash(de.Key);
+                                object sg;
+                                if (!sgByHash.TryGetValue(h, out sg) || sg == null) continue;
+                                string sgId = ReadSkillGroupId(sg);
+                                if (string.IsNullOrEmpty(sgId)) continue;
+                                string sgName = ReadSkillGroupName(sg);
+                                if (aptSb.Length > 0) aptSb.Append(',');
+                                aptSb.Append(sgId).Append(':').Append(SanitizeProtoToken(sgName));
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
                 sb.Append('\n')
                   .Append(instId).Append('|')
                   .Append(name).Append('|')
                   .Append(model ?? "").Append('|')
                   .Append(attrSb.ToString()).Append('|')
-                  .Append(trSb.ToString());
+                  .Append(trSb.ToString()).Append('|')
+                  .Append(aptSb.ToString());
             }
             return sb.ToString();
         }
@@ -6859,6 +8346,726 @@ namespace ONIPreviewHelper
             return "OK traits:" + rows.Count + (rows.Count > 0 ? ("\n" + string.Join("\n", rows.ToArray())) : "");
         }
 
+        static bool IsGameObjectActiveInHierarchy(object compOrGo)
+        {
+            if (!IsUnityAlive(compOrGo)) return false;
+            try
+            {
+                object go = compOrGo;
+                if (s_tComponent != null && s_tComponent.IsInstanceOfType(compOrGo) && s_pCompGameObject != null)
+                    go = s_pCompGameObject.GetValue(compOrGo, null);
+                if (!IsUnityAlive(go)) return false;
+                if (s_pGoActiveInHierarchy != null)
+                    return (bool)s_pGoActiveInHierarchy.GetValue(go, null);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static Dictionary<int, object> BuildSkillGroupHashMap()
+        {
+            Dictionary<int, object> map = new Dictionary<int, object>();
+            IList sgs = GetSkillGroupResources();
+            if (sgs != null && s_fSgIdHash != null)
+            {
+                for (int i = 0; i < sgs.Count; i++)
+                {
+                    object sg = sgs[i];
+                    if (sg == null) continue;
+                    try
+                    {
+                        object hs = s_fSgIdHash.GetValue(sg);
+                        if (hs != null) map[ReadHashedStringHash(hs)] = sg;
+                    }
+                    catch { }
+                }
+            }
+            return map;
+        }
+
+        static object GetGameObjectFromMinion(object mi)
+        {
+            if (!IsUnityAlive(mi)) return null;
+            if (s_tGameObject != null && s_tGameObject.IsInstanceOfType(mi)) return mi;
+            if (s_pCompGameObject != null)
+            {
+                try { return s_pCompGameObject.GetValue(mi, null); } catch { }
+            }
+            return null;
+        }
+
+        static HashSet<string> GetStressTraitIdSet()
+        {
+            HashSet<string> set = CollectTraitPoolIds("STRESSTRAITS");
+            set.Add("StressShocker");
+            return set;
+        }
+
+        static HashSet<string> GetJoyTraitIdSet()
+        {
+            return CollectTraitPoolIds("JOYTRAITS");
+        }
+
+        static Type TryExtractComponentTypeFromTrait(object tr, string tid)
+        {
+            if (tr != null && s_fTraitOnAdd != null)
+            {
+                try
+                {
+                    Delegate d = s_fTraitOnAdd.GetValue(tr) as Delegate;
+                    if (d != null)
+                    {
+                        Delegate[] list = d.GetInvocationList();
+                        for (int i = 0; i < list.Length; i++)
+                        {
+                            MethodInfo mi = list[i].Method;
+                            Type dt = mi != null ? mi.DeclaringType : null;
+                            if (dt != null && dt.IsGenericType)
+                            {
+                                Type[] gargs = dt.GetGenericArguments();
+                                if (gargs.Length == 1 && gargs[0] != null && s_tComponent != null && s_tComponent.IsAssignableFrom(gargs[0]))
+                                    return gargs[0];
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            string compName;
+            if (!string.IsNullOrEmpty(tid) && s_componentTraitFallback.TryGetValue(tid, out compName) && s_asmCs != null)
+            {
+                try { return s_asmCs.GetType(compName, false); } catch { }
+            }
+            return null;
+        }
+
+        static List<string> CollectGrantedSkillIdsFromTrait(object tr, string tid)
+        {
+            List<string> skills = new List<string>();
+            if (tr != null && s_fTraitOnAdd != null)
+            {
+                try
+                {
+                    Delegate d = s_fTraitOnAdd.GetValue(tr) as Delegate;
+                    if (d != null)
+                    {
+                        Delegate[] list = d.GetInvocationList();
+                        for (int i = 0; i < list.Length; i++)
+                        {
+                            object tgt = list[i].Target;
+                            if (tgt == null) continue;
+                            Type tt = tgt.GetType();
+                            FieldInfo fOne = tt.GetField("skillId", ALL);
+                            if (fOne != null)
+                            {
+                                string s1 = fOne.GetValue(tgt) as string;
+                                if (!string.IsNullOrEmpty(s1) && !skills.Contains(s1)) skills.Add(s1);
+                            }
+                            FieldInfo fMany = tt.GetField("skillIds", ALL);
+                            if (fMany != null)
+                            {
+                                IEnumerable arr = fMany.GetValue(tgt) as IEnumerable;
+                                if (arr != null)
+                                {
+                                    foreach (object it in arr)
+                                    {
+                                        string sn = it as string;
+                                        if (!string.IsNullOrEmpty(sn) && !skills.Contains(sn)) skills.Add(sn);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            if (skills.Count == 0 && !string.IsNullOrEmpty(tid))
+            {
+                if (tid.StartsWith("GrantSkill_", StringComparison.OrdinalIgnoreCase))
+                {
+                    string sid = tid.Substring(11);
+                    if (sid.Length > 0) skills.Add(sid);
+                    if (string.Equals(tid, "GrantSkill_Swimming2", StringComparison.OrdinalIgnoreCase) && !skills.Contains("Swimming"))
+                        skills.Add("Swimming");
+                }
+                else if (string.Equals(tid, "Minnow", StringComparison.OrdinalIgnoreCase))
+                {
+                    skills.Add("Swimming");
+                }
+            }
+            return skills;
+        }
+
+        static void StopSingleSmiSafe(object smi, string reason)
+        {
+            if (smi == null) return;
+            try
+            {
+                MethodInfo stopM = s_mSmiStopSm;
+                if (stopM == null || !stopM.DeclaringType.IsInstanceOfType(smi))
+                    stopM = smi.GetType().GetMethod("StopSM", ALL, null, new Type[] { typeof(string) }, null);
+                if (stopM != null)
+                    stopM.Invoke(smi, new object[] { reason });
+            }
+            catch { }
+        }
+
+        static void StopMatchingSmis(object mi, params string[] typeNameSubstrings)
+        {
+            if (!IsUnityAlive(mi) || typeNameSubstrings == null || typeNameSubstrings.Length == 0) return;
+            if (s_tSmc == null || s_fSmcStateMachines == null) return;
+            try
+            {
+                object smc = GetUnityComponent(mi, s_tSmc);
+                if (!IsUnityAlive(smc)) return;
+                IList rawList = s_fSmcStateMachines.GetValue(smc) as IList;
+                if (rawList == null || rawList.Count == 0) return;
+                List<object> snapshot = new List<object>(rawList.Count);
+                for (int i = 0; i < rawList.Count; i++)
+                {
+                    if (rawList[i] != null) snapshot.Add(rawList[i]);
+                }
+                for (int i = 0; i < snapshot.Count; i++)
+                {
+                    object smi = snapshot[i];
+                    string fullName = smi.GetType().FullName ?? smi.GetType().Name;
+                    for (int k = 0; k < typeNameSubstrings.Length; k++)
+                    {
+                        string pat = typeNameSubstrings[k];
+                        if (!string.IsNullOrEmpty(pat) && fullName.IndexOf(pat, StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            StopSingleSmiSafe(smi, "ONITrainer.RemoveTrait");
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void RemoveTraitIdCaseInsensitive(object traitsComp, string tid)
+        {
+            if (traitsComp == null || string.IsNullOrEmpty(tid) || s_fTraitsIds == null) return;
+            try
+            {
+                IList idList = s_fTraitsIds.GetValue(traitsComp) as IList;
+                if (idList == null) return;
+                for (int i = idList.Count - 1; i >= 0; i--)
+                {
+                    string s = idList[i] as string;
+                    if (string.Equals(s, tid, StringComparison.OrdinalIgnoreCase))
+                        idList.RemoveAt(i);
+                }
+            }
+            catch { }
+        }
+
+        static void EnsureTraitIdSaved(object traitsComp, object traitObj, string tid)
+        {
+            if (traitsComp == null || traitObj == null || string.IsNullOrEmpty(tid) || s_fTraitsIds == null) return;
+            try
+            {
+                bool shouldSave = true;
+                if (s_fTraitShouldSave != null)
+                {
+                    try { shouldSave = (bool)s_fTraitShouldSave.GetValue(traitObj); } catch { shouldSave = true; }
+                }
+                if (!shouldSave) return;
+                IList idList = s_fTraitsIds.GetValue(traitsComp) as IList;
+                if (idList == null) return;
+                for (int i = 0; i < idList.Count; i++)
+                {
+                    if (string.Equals(idList[i] as string, tid, StringComparison.OrdinalIgnoreCase))
+                        return;
+                }
+                idList.Add(tid);
+            }
+            catch { }
+        }
+
+        static void ResyncChorePermissionsAndCancelForbidden(object mi, object traitsComp)
+        {
+            if (!IsUnityAlive(mi) || traitsComp == null || s_fTraitList == null || s_fTraitDisabledChores == null) return;
+            try
+            {
+                IList tlist = s_fTraitList.GetValue(traitsComp) as IList;
+                if (tlist == null) return;
+                List<object> disabledGroups = new List<object>();
+                HashSet<string> disabledIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < tlist.Count; i++)
+                {
+                    object tr = tlist[i];
+                    if (tr == null) continue;
+                    IEnumerable groups = s_fTraitDisabledChores.GetValue(tr) as IEnumerable;
+                    if (groups == null) continue;
+                    foreach (object cg in groups)
+                    {
+                        if (cg == null) continue;
+                        string gid = ReadTraitId(cg);
+                        if (!string.IsNullOrEmpty(gid) && disabledIds.Add(gid))
+                            disabledGroups.Add(cg);
+                    }
+                }
+
+                if (s_tChoreConsumer != null && s_mCcSetPermittedByTraits != null)
+                {
+                    object cc = GetUnityComponent(mi, s_tChoreConsumer);
+                    if (IsUnityAlive(cc))
+                    {
+                        for (int i = 0; i < disabledGroups.Count; i++)
+                        {
+                            try { s_mCcSetPermittedByTraits.Invoke(cc, new object[] { disabledGroups[i], false }); }
+                            catch { }
+                        }
+                    }
+                }
+
+                if (disabledIds.Count > 0 && s_tChoreDriver != null && s_mDriverGetCurChore != null && s_mDriverStopChore != null && s_pChoreChoreType != null && s_pChoreTypeGroups != null)
+                {
+                    object drv = GetUnityComponent(mi, s_tChoreDriver);
+                    if (IsUnityAlive(drv))
+                    {
+                        object chore = s_mDriverGetCurChore.Invoke(drv, null);
+                        if (chore != null)
+                        {
+                            object ctype = s_pChoreChoreType.GetValue(chore, null);
+                            IEnumerable cgroups = ctype != null ? (s_pChoreTypeGroups.GetValue(ctype, null) as IEnumerable) : null;
+                            if (cgroups != null)
+                            {
+                                bool forbidden = false;
+                                foreach (object cg in cgroups)
+                                {
+                                    if (cg == null) continue;
+                                    string gid = ReadTraitId(cg);
+                                    if (!string.IsNullOrEmpty(gid) && disabledIds.Contains(gid))
+                                    {
+                                        forbidden = true;
+                                        break;
+                                    }
+                                }
+                                if (forbidden)
+                                    s_mDriverStopChore.Invoke(drv, null);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void ReinvokeTraitOnAddSafe(object mi, object tr)
+        {
+            if (!IsUnityAlive(mi) || tr == null || s_fTraitOnAdd == null) return;
+            try
+            {
+                object go = GetGameObjectFromMinion(mi);
+                if (!IsUnityAlive(go)) return;
+                Delegate d = s_fTraitOnAdd.GetValue(tr) as Delegate;
+                if (d != null) d.DynamicInvoke(go);
+            }
+            catch { }
+        }
+
+        static void RemoveTraitFromLiveDupe(object mi, object traitsComp, object tr)
+        {
+            if (!IsUnityAlive(mi) || traitsComp == null || tr == null || s_mTraitsRemove == null) return;
+            string tid = ReadTraitId(tr);
+            s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+            RemoveTraitIdCaseInsensitive(traitsComp, tid);
+
+            // 1. Destroy attached component (CreateComponentTrait<T>, MinnowSwimmer, etc.)
+            Type compType = TryExtractComponentTypeFromTrait(tr, tid);
+            if (compType != null && s_tComponent != null && s_tComponent.IsAssignableFrom(compType))
+            {
+                try
+                {
+                    object comp = GetUnityComponent(mi, compType);
+                    if (IsUnityAlive(comp))
+                    {
+                        MethodInfo rmMod = compType.GetMethod("RemoveModifiers", ALL, null, Type.EmptyTypes, null);
+                        if (rmMod != null)
+                        {
+                            try { rmMod.Invoke(comp, null); } catch { }
+                        }
+                        if (s_tStateMachineComp != null && s_tStateMachineComp.IsInstanceOfType(comp) && s_mSmcGetSmi != null)
+                        {
+                            try
+                            {
+                                object smi = s_mSmcGetSmi.Invoke(comp, null);
+                                StopSingleSmiSafe(smi, "ONITrainer.RemoveTrait");
+                            }
+                            catch { }
+                        }
+                        else
+                        {
+                            MethodInfo getSmiM = compType.GetMethod("GetSMI", ALL, null, Type.EmptyTypes, null);
+                            if (getSmiM != null)
+                            {
+                                try
+                                {
+                                    object smi = getSmiM.Invoke(comp, null);
+                                    StopSingleSmiSafe(smi, "ONITrainer.RemoveTrait");
+                                }
+                                catch { }
+                            }
+                        }
+                        if (s_mUnityDestroy1 != null)
+                            s_mUnityDestroy1.Invoke(null, new object[] { comp });
+                    }
+                }
+                catch { }
+            }
+
+            // 2. Ungrant skills unless another remaining trait also grants the same skill
+            List<string> grantedSkills = CollectGrantedSkillIdsFromTrait(tr, tid);
+            if (grantedSkills.Count > 0 && s_tMinionResume != null && s_mMrUngrantSkill != null)
+            {
+                try
+                {
+                    HashSet<string> stillGranted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    IList tlist = s_fTraitList != null ? (s_fTraitList.GetValue(traitsComp) as IList) : null;
+                    if (tlist != null)
+                    {
+                        for (int i = 0; i < tlist.Count; i++)
+                        {
+                            object other = tlist[i];
+                            if (other == null) continue;
+                            List<string> oSkills = CollectGrantedSkillIdsFromTrait(other, ReadTraitId(other));
+                            for (int j = 0; j < oSkills.Count; j++) stillGranted.Add(oSkills[j]);
+                        }
+                    }
+                    object resume = GetUnityComponent(mi, s_tMinionResume);
+                    if (IsUnityAlive(resume))
+                    {
+                        for (int i = 0; i < grantedSkills.Count; i++)
+                        {
+                            string sid = grantedSkills[i];
+                            if (!stillGranted.Contains(sid))
+                            {
+                                try { s_mMrUngrantSkill.Invoke(resume, new object[] { sid }); } catch { }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 3. Stress/Joy reaction SMIs cleanup & re-activation of any remaining reaction trait
+            HashSet<string> stressSet = GetStressTraitIdSet();
+            if (!string.IsNullOrEmpty(tid) && stressSet.Contains(tid))
+            {
+                StopMatchingSmis(mi, "StressBehaviourMonitor+Instance");
+                IList tlist = s_fTraitList != null ? (s_fTraitList.GetValue(traitsComp) as IList) : null;
+                if (tlist != null)
+                {
+                    for (int i = 0; i < tlist.Count; i++)
+                    {
+                        object other = tlist[i];
+                        if (other != null && stressSet.Contains(ReadTraitId(other)))
+                        {
+                            ReinvokeTraitOnAddSafe(mi, other);
+                            break;
+                        }
+                    }
+                }
+            }
+            HashSet<string> joySet = GetJoyTraitIdSet();
+            if (!string.IsNullOrEmpty(tid) && joySet.Contains(tid))
+            {
+                StopMatchingSmis(mi, "JoyBehaviourMonitor+Instance", tid + "+Instance");
+                IList tlist = s_fTraitList != null ? (s_fTraitList.GetValue(traitsComp) as IList) : null;
+                if (tlist != null)
+                {
+                    for (int i = 0; i < tlist.Count; i++)
+                    {
+                        object other = tlist[i];
+                        if (other != null && joySet.Contains(ReadTraitId(other)))
+                        {
+                            ReinvokeTraitOnAddSafe(mi, other);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 4. Special cleanup: SunnyDisposition anim override & Minnow effect immunities
+            if (string.Equals(tid, "SunnyDisposition", StringComparison.OrdinalIgnoreCase) &&
+                s_tKAnimCtrlBase != null && s_mAssetsGetAnim != null && s_mKAnimRemoveOverrides != null && s_cHashedStringStr != null)
+            {
+                try
+                {
+                    object animCtrl = GetUnityComponent(mi, s_tKAnimCtrlBase);
+                    object hs = s_cHashedStringStr.Invoke(new object[] { "anim_loco_happy_kanim" });
+                    object animFile = hs != null ? s_mAssetsGetAnim.Invoke(null, new object[] { hs }) : null;
+                    if (IsUnityAlive(animCtrl) && animFile != null)
+                        s_mKAnimRemoveOverrides.Invoke(animCtrl, new object[] { animFile });
+                }
+                catch { }
+            }
+            if (string.Equals(tid, "Minnow", StringComparison.OrdinalIgnoreCase) &&
+                s_tEffects != null && s_fDbEffects != null && s_mDbGet != null && s_mEffectsRemoveImmunity != null)
+            {
+                try
+                {
+                    object effComp = GetUnityComponent(mi, s_tEffects);
+                    object db = s_mDbGet.Invoke(null, null);
+                    object effSet = db != null ? s_fDbEffects.GetValue(db) : null;
+                    if (IsUnityAlive(effComp) && effSet != null)
+                    {
+                        if (s_mEffectsSetTryGet == null)
+                            s_mEffectsSetTryGet = effSet.GetType().GetMethod("TryGet", ALL, null, new Type[] { typeof(string) }, null);
+                        if (s_mEffectsSetTryGet != null)
+                        {
+                            string[] eids = new string[] { "SoakingWet", "WetFeet" };
+                            for (int i = 0; i < eids.Length; i++)
+                            {
+                                object effObj = s_mEffectsSetTryGet.Invoke(effSet, new object[] { eids[i] });
+                                if (effObj != null)
+                                    s_mEffectsRemoveImmunity.Invoke(effComp, new object[] { effObj, "Minnow" });
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 5. Re-sync chore permissions & cancel active forbidden chore
+            ResyncChorePermissionsAndCancelForbidden(mi, traitsComp);
+        }
+
+        static void AddTraitToLiveDupe(object mi, object traitsComp, object traitObj)
+        {
+            if (!IsUnityAlive(mi) || traitsComp == null || traitObj == null || s_mTraitsAdd == null) return;
+            string tid = ReadTraitId(traitObj);
+
+            // Prevent duplicate Stress/Joy reaction SMIs when adding a new reaction trait directly
+            HashSet<string> stressSet = GetStressTraitIdSet();
+            if (!string.IsNullOrEmpty(tid) && stressSet.Contains(tid) && s_fTraitList != null)
+            {
+                IList tlist = s_fTraitList.GetValue(traitsComp) as IList;
+                if (tlist != null)
+                {
+                    for (int i = tlist.Count - 1; i >= 0; i--)
+                    {
+                        object other = tlist[i];
+                        string oid = ReadTraitId(other);
+                        if (other != null && stressSet.Contains(oid) && !string.Equals(oid, tid, StringComparison.OrdinalIgnoreCase))
+                            RemoveTraitFromLiveDupe(mi, traitsComp, other);
+                    }
+                }
+            }
+            HashSet<string> joySet = GetJoyTraitIdSet();
+            if (!string.IsNullOrEmpty(tid) && joySet.Contains(tid) && s_fTraitList != null)
+            {
+                IList tlist = s_fTraitList.GetValue(traitsComp) as IList;
+                if (tlist != null)
+                {
+                    for (int i = tlist.Count - 1; i >= 0; i--)
+                    {
+                        object other = tlist[i];
+                        string oid = ReadTraitId(other);
+                        if (other != null && joySet.Contains(oid) && !string.Equals(oid, tid, StringComparison.OrdinalIgnoreCase))
+                            RemoveTraitFromLiveDupe(mi, traitsComp, other);
+                    }
+                }
+            }
+
+            s_mTraitsAdd.Invoke(traitsComp, new object[] { traitObj });
+            EnsureTraitIdSaved(traitsComp, traitObj, tid);
+            ResyncChorePermissionsAndCancelForbidden(mi, traitsComp);
+        }
+
+        static void SetAptitudesOnLiveDupe(object mi, List<string> aptIds, out int writtenCount)
+        {
+            writtenCount = 0;
+            if (!IsUnityAlive(mi) || s_tMinionResume == null) return;
+            object resume = GetUnityComponent(mi, s_tMinionResume);
+            if (!IsUnityAlive(resume)) return;
+
+            IDictionary aptMap = s_fMrAptBySg != null ? (s_fMrAptBySg.GetValue(resume) as IDictionary) : null;
+            if (aptMap != null) aptMap.Clear();
+            if (s_fMrAptByRg != null)
+            {
+                try
+                {
+                    IDictionary rgMap = s_fMrAptByRg.GetValue(resume) as IDictionary;
+                    if (rgMap != null) rgMap.Clear();
+                }
+                catch { }
+            }
+
+            if (aptIds != null)
+            {
+                HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < aptIds.Count; i++)
+                {
+                    string req = (aptIds[i] ?? "").Trim();
+                    if (req.Length == 0 || !seen.Add(req)) continue;
+                    object sg = FindSkillGroupById(req);
+                    if (sg == null) continue;
+                    object hs = null;
+                    if (s_fSgIdHash != null)
+                    {
+                        try { hs = s_fSgIdHash.GetValue(sg); } catch { }
+                    }
+                    if (hs == null && s_cHashedStringStr != null)
+                    {
+                        try { hs = s_cHashedStringStr.Invoke(new object[] { ReadSkillGroupId(sg) }); } catch { }
+                    }
+                    if (hs == null) continue;
+                    if (s_mMrSetAptitude != null)
+                    {
+                        s_mMrSetAptitude.Invoke(resume, new object[] { hs, 1f });
+                        writtenCount++;
+                    }
+                    else if (aptMap != null)
+                    {
+                        aptMap[hs] = 1f;
+                        writtenCount++;
+                    }
+                }
+            }
+
+            if (s_mMrUpdateExpectations != null)
+            {
+                try { s_mMrUpdateExpectations.Invoke(resume, null); } catch { }
+            }
+            if (s_mMrUpdateMorale != null)
+            {
+                try { s_mMrUpdateMorale.Invoke(resume, null); } catch { }
+            }
+        }
+
+        static void RefreshDuplicantUiScreens(object mi)
+        {
+            if (IsUnityAlive(mi) && s_tMinionResume != null)
+            {
+                try
+                {
+                    object resume = GetUnityComponent(mi, s_tMinionResume);
+                    if (IsUnityAlive(resume))
+                    {
+                        if (s_mMrUpdateExpectations != null) s_mMrUpdateExpectations.Invoke(resume, null);
+                        if (s_mMrUpdateMorale != null) s_mMrUpdateMorale.Invoke(resume, null);
+                    }
+                }
+                catch { }
+            }
+
+            if (s_fMgmtMenuInst != null && s_fMgmtMenuSkillsScreen != null)
+            {
+                try
+                {
+                    object mm = s_fMgmtMenuInst.GetValue(null);
+                    object ss = IsUnityAlive(mm) ? s_fMgmtMenuSkillsScreen.GetValue(mm) : null;
+                    if (IsUnityAlive(ss))
+                    {
+                        if (s_fSkillsScreenDirty != null) s_fSkillsScreenDirty.SetValue(ss, true);
+                        if (IsGameObjectActiveInHierarchy(ss))
+                        {
+                            if (s_mSkillsScreenRefreshAll != null)
+                                s_mSkillsScreenRefreshAll.Invoke(ss, null);
+                            if (s_fSkillsScreenRows != null && s_tSkillMinionWidget != null && s_mSmwRefresh != null)
+                            {
+                                IList rows = s_fSkillsScreenRows.GetValue(ss) as IList;
+                                if (rows != null)
+                                {
+                                    for (int i = 0; i < rows.Count; i++)
+                                    {
+                                        object rowGo = rows[i];
+                                        if (!IsUnityAlive(rowGo)) continue;
+                                        object smw = GetUnityComponent(rowGo, s_tSkillMinionWidget);
+                                        if (IsUnityAlive(smw))
+                                        {
+                                            try { s_mSmwRefresh.Invoke(smw, null); } catch { }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (s_fCrewJobsInst != null)
+            {
+                try
+                {
+                    object cjs = s_fCrewJobsInst.GetValue(null);
+                    if (IsUnityAlive(cjs))
+                    {
+                        if (s_fCrewJobsDirty != null) s_fCrewJobsDirty.SetValue(cjs, true);
+                        if (IsGameObjectActiveInHierarchy(cjs) && s_mCrewJobsRefresh != null)
+                            s_mCrewJobsRefresh.Invoke(cjs, null);
+                    }
+                }
+                catch { }
+            }
+
+            if (s_fDetailsInst != null)
+            {
+                try
+                {
+                    object ds = s_fDetailsInst.GetValue(null);
+                    if (IsUnityAlive(ds) && IsGameObjectActiveInHierarchy(ds) && s_pDetailsTarget != null)
+                    {
+                        object tgt = s_pDetailsTarget.GetValue(ds, null);
+                        object miGo = GetGameObjectFromMinion(mi);
+                        if (IsUnityAlive(tgt) && IsUnityAlive(miGo) && GetUnityInstanceId(tgt) == GetUnityInstanceId(miGo))
+                        {
+                            if (s_mDetailsRefresh != null)
+                                s_mDetailsRefresh.Invoke(ds, new object[] { miGo });
+                            if (s_tMinionPersPanel != null && s_mMppRefresh != null && s_mUnityFindObjects != null)
+                            {
+                                Array panels = s_mUnityFindObjects.Invoke(null, new object[] { s_tMinionPersPanel }) as Array;
+                                if (panels != null)
+                                {
+                                    for (int i = 0; i < panels.Length; i++)
+                                    {
+                                        object pnl = panels.GetValue(i);
+                                        if (IsUnityAlive(pnl) && IsGameObjectActiveInHierarchy(pnl))
+                                        {
+                                            try { s_mMppRefresh.Invoke(pnl, null); } catch { }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        static string CmdSetAptitudes(string arg)
+        {
+            int sp = (arg ?? "").IndexOf(' ');
+            if (sp <= 0) return "ERR args";
+            int instId;
+            if (!int.TryParse(arg.Substring(0, sp), NumberStyles.Integer, CultureInfo.InvariantCulture, out instId)) return "ERR bad-id";
+            string rawApts = arg.Substring(sp + 1).Trim();
+            object mi = FindMinionByInstId(instId);
+            if (mi == null) return "ERR no-dupe";
+            if (s_tMinionResume == null || s_fMrAptBySg == null) return "ERR no-resume";
+
+            List<string> aptIds = new List<string>();
+            if (!string.IsNullOrEmpty(rawApts) && !string.Equals(rawApts, "NONE", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] parts = rawApts.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string id = parts[i].Trim();
+                    if (id.Length > 0 && !aptIds.Contains(id)) aptIds.Add(id);
+                }
+            }
+            int written;
+            SetAptitudesOnLiveDupe(mi, aptIds, out written);
+            if (aptIds.Count > 0 && written == 0) return "ERR no-valid-aptitudes";
+            RefreshDuplicantUiScreens(mi);
+            return "OK setapts:" + written.ToString(CultureInfo.InvariantCulture);
+        }
+
         static string CmdAddTrait(string arg)
         {
             int sp = arg.IndexOf(' ');
@@ -6899,7 +9106,8 @@ namespace ONIPreviewHelper
             }
             if (already) return "ERR already-has";
 
-            s_mTraitsAdd.Invoke(traitsComp, new object[] { traitObj });
+            AddTraitToLiveDupe(mi, traitsComp, traitObj);
+            RefreshDuplicantUiScreens(mi);
             return "OK added:" + traitId;
         }
 
@@ -6940,10 +9148,11 @@ namespace ONIPreviewHelper
                 string tid = ReadTraitId(tr);
                 if (string.Equals(tid, traitId, StringComparison.OrdinalIgnoreCase))
                 {
-                    s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                    RemoveTraitFromLiveDupe(mi, traitsComp, tr);
                     removed++;
                 }
             }
+            if (removed > 0) RefreshDuplicantUiScreens(mi);
             return removed > 0 ? ("OK removed:" + removed) : "ERR not-found";
         }
 
@@ -8901,17 +11110,48 @@ namespace ONIPreviewHelper
             containers = null;
             isStarter = false;
             screenHash = 0;
-            if (s_tImmigrantScreen == null || s_fImmigrantScreenInst == null) return false;
-            screen = s_fImmigrantScreenInst.GetValue(null);
-            if (!IsUnityAlive(screen)) return false;
 
-            bool active = false;
-            if (s_mKScreenIsActive != null)
+            object cand = null;
+            IList candContainers = null;
+            if (s_tImmigrantScreen != null && s_fImmigrantScreenInst != null)
             {
-                try { active = (bool)s_mKScreenIsActive.Invoke(screen, null); }
-                catch { active = false; }
+                object immScr = s_fImmigrantScreenInst.GetValue(null);
+                if (IsUnityAlive(immScr) && IsGameObjectActiveInHierarchy(immScr))
+                {
+                    IList cs = s_fCscContainers != null ? (s_fCscContainers.GetValue(immScr) as IList) : null;
+                    if (cs != null && cs.Count > 0)
+                    {
+                        cand = immScr;
+                        candContainers = cs;
+                    }
+                }
             }
-            if (!active)
+
+            if (cand == null && s_tMinionSelectScreen != null && s_mUnityFindObjects != null)
+            {
+                try
+                {
+                    Array found = s_mUnityFindObjects.Invoke(null, new object[] { s_tMinionSelectScreen }) as Array;
+                    if (found != null)
+                    {
+                        for (int i = 0; i < found.Length; i++)
+                        {
+                            object scr = found.GetValue(i);
+                            if (!IsUnityAlive(scr) || !IsGameObjectActiveInHierarchy(scr)) continue;
+                            IList cs = s_fCscContainers != null ? (s_fCscContainers.GetValue(scr) as IList) : null;
+                            if (cs != null && cs.Count > 0)
+                            {
+                                cand = scr;
+                                candContainers = cs;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (cand == null || candContainers == null || candContainers.Count == 0)
             {
                 if (s_wasImmigrantScreenOpen)
                 {
@@ -8922,18 +11162,8 @@ namespace ONIPreviewHelper
                 return false;
             }
 
-            if (s_fCscContainers != null)
-                containers = s_fCscContainers.GetValue(screen) as IList;
-            if (containers == null || containers.Count == 0)
-            {
-                if (s_wasImmigrantScreenOpen)
-                {
-                    s_wasImmigrantScreenOpen = false;
-                    s_stagedImmigrants.Clear();
-                    s_stagedScreenHash = 0;
-                }
-                return false;
-            }
+            screen = cand;
+            containers = candContainers;
 
             if (s_pCscIsStarter != null)
             {
@@ -8951,6 +11181,7 @@ namespace ONIPreviewHelper
             {
                 int h = 17;
                 h = h * 31 + s_screenEpoch;
+                h = h * 31 + GetUnityInstanceId(screen);
                 h = h * 31 + containers.Count;
                 for (int i = 0; i < containers.Count; i++)
                 {
@@ -9417,6 +11648,28 @@ namespace ONIPreviewHelper
             return p;
         }
 
+        static void SplitSpecialReactionTraits(List<string> traits, ref string stress, ref string joy)
+        {
+            if (traits == null || traits.Count == 0) return;
+            HashSet<string> stressSet = GetStressTraitIdSet();
+            HashSet<string> joySet = GetJoyTraitIdSet();
+            for (int i = traits.Count - 1; i >= 0; i--)
+            {
+                string tid = traits[i];
+                if (string.IsNullOrEmpty(tid)) continue;
+                if (stressSet.Contains(tid))
+                {
+                    if (string.IsNullOrEmpty(stress)) stress = tid;
+                    traits.RemoveAt(i);
+                }
+                else if (joySet.Contains(tid))
+                {
+                    if (string.IsNullOrEmpty(joy)) joy = tid;
+                    traits.RemoveAt(i);
+                }
+            }
+        }
+
         static string CmdImmigrantApplyProfile(string arg)
         {
             string[] ps = (arg ?? "").Split(new char[] { ' ' }, 3, StringSplitOptions.RemoveEmptyEntries);
@@ -9451,6 +11704,7 @@ namespace ONIPreviewHelper
                 return "ERR not-char-slot";
 
             ParsedProfilePayload p = ParseProfileBase64(ps[2]);
+            SplitSpecialReactionTraits(p.Traits, ref p.Stress, ref p.Joy);
             string mErr;
             object modelTag = ResolveTargetModelTag(p.Model, null, out mErr);
             if (modelTag == null) return mErr ?? "ERR no-model-tag";
@@ -9475,7 +11729,26 @@ namespace ONIPreviewHelper
                     for (int i = 0; i < p.Apts.Count; i++)
                     {
                         object sg = FindSkillGroupById(p.Apts[i]);
-                        if (sg != null) apts[sg] = 1f;
+                        if (sg == null) continue;
+                        apts[sg] = 1f;
+                        if (levels != null && s_fSgRelevantAttrs != null)
+                        {
+                            try
+                            {
+                                IEnumerable relAttrs = s_fSgRelevantAttrs.GetValue(sg) as IEnumerable;
+                                if (relAttrs != null)
+                                {
+                                    foreach (object ra in relAttrs)
+                                    {
+                                        if (ra == null) continue;
+                                        string raid = ReadTraitId(ra);
+                                        if (!string.IsNullOrEmpty(raid) && !levels.Contains(raid))
+                                            levels[raid] = 0;
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
                     }
                 }
             }
@@ -9486,7 +11759,7 @@ namespace ONIPreviewHelper
                 IList tlist = s_fMssTraits.GetValue(newStats) as IList;
                 if (tlist != null)
                 {
-                    HashSet<string> pool = CollectTraitPoolIds("GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS", "BIONICBUGTRAITS");
+                    HashSet<string> pool = CollectTraitPoolIds("GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS", "BIONICBUGTRAITS", "NEEDTRAITS", "SPECIALTRAITS", "CONGENITALTRAITS");
                     HashSet<string> protectedBionic = GetProtectedBionicTraits();
                     HashSet<string> kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     for (int i = tlist.Count - 1; i >= 0; i--)
@@ -9547,6 +11820,7 @@ namespace ONIPreviewHelper
             string curModel;
             string dupeName = GetDupeNameAndModel(mi, out curModel);
             ParsedProfilePayload p = ParseProfileBase64(ps[1]);
+            SplitSpecialReactionTraits(p.Traits, ref p.Stress, ref p.Joy);
             bool curBio = !string.IsNullOrEmpty(curModel) && curModel.IndexOf("Bionic", StringComparison.OrdinalIgnoreCase) >= 0;
             bool targetBio = string.Equals(p.Model, "bionic", StringComparison.OrdinalIgnoreCase);
             if (curBio != targetBio) return "ERR model-mismatch";
@@ -9561,24 +11835,10 @@ namespace ONIPreviewHelper
                 }
             }
 
-            if (p.Apts.Count > 0 && s_tMinionResume != null && s_mMrSetAptitude != null)
+            if (p.Apts.Count > 0)
             {
-                object resume = s_mGetComponent.Invoke(mi, new object[] { s_tMinionResume });
-                if (resume != null)
-                {
-                    IDictionary aptMap = s_fMrAptBySg != null ? (s_fMrAptBySg.GetValue(resume) as IDictionary) : null;
-                    if (aptMap != null) aptMap.Clear();
-                    if (s_fSgIdHash != null)
-                    {
-                        for (int i = 0; i < p.Apts.Count; i++)
-                        {
-                            object sg = FindSkillGroupById(p.Apts[i]);
-                            if (sg == null) continue;
-                            object hs = s_fSgIdHash.GetValue(sg);
-                            if (hs != null) s_mMrSetAptitude.Invoke(resume, new object[] { hs, 1f });
-                        }
-                    }
-                }
+                int aptWritten;
+                SetAptitudesOnLiveDupe(mi, p.Apts, out aptWritten);
             }
 
             object dbTraits = GetDbTraitsSet();
@@ -9590,7 +11850,7 @@ namespace ONIPreviewHelper
                 {
                     if (p.Traits.Count > 0)
                     {
-                        HashSet<string> pool = CollectTraitPoolIds("GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS", "BIONICBUGTRAITS");
+                        HashSet<string> pool = CollectTraitPoolIds("GOODTRAITS", "BADTRAITS", "BIONICUPGRADETRAITS", "BIONICBUGTRAITS", "NEEDTRAITS", "SPECIALTRAITS", "CONGENITALTRAITS");
                         HashSet<string> protectedBionic = GetProtectedBionicTraits();
                         for (int i = tlist.Count - 1; i >= 0; i--)
                         {
@@ -9600,53 +11860,54 @@ namespace ONIPreviewHelper
                             if (tid.IndexOf("BaseTrait", StringComparison.OrdinalIgnoreCase) >= 0 || protectedBionic.Contains(tid))
                                 continue;
                             if (pool.Contains(tid))
-                                s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                                RemoveTraitFromLiveDupe(mi, traitsComp, tr);
                         }
                         for (int i = 0; i < p.Traits.Count; i++)
                         {
                             object trObj = ResolveTraitById(dbTraits, p.Traits[i]);
                             if (trObj == null) continue;
                             bool has = s_mTraitsHasStr != null && (bool)s_mTraitsHasStr.Invoke(traitsComp, new object[] { ReadTraitId(trObj) });
-                            if (!has) s_mTraitsAdd.Invoke(traitsComp, new object[] { trObj });
+                            if (!has) AddTraitToLiveDupe(mi, traitsComp, trObj);
                         }
                     }
 
                     if (!string.IsNullOrEmpty(p.Stress))
                     {
-                        HashSet<string> sPool = CollectTraitPoolIds("STRESSTRAITS");
+                        HashSet<string> sPool = GetStressTraitIdSet();
                         for (int i = tlist.Count - 1; i >= 0; i--)
                         {
                             object tr = tlist[i];
                             string tid = ReadTraitId(tr);
-                            if (sPool.Contains(tid)) s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                            if (sPool.Contains(tid)) RemoveTraitFromLiveDupe(mi, traitsComp, tr);
                         }
                         object trObj = ResolveTraitById(dbTraits, p.Stress);
                         if (trObj != null)
                         {
                             bool has = s_mTraitsHasStr != null && (bool)s_mTraitsHasStr.Invoke(traitsComp, new object[] { ReadTraitId(trObj) });
-                            if (!has) s_mTraitsAdd.Invoke(traitsComp, new object[] { trObj });
+                            if (!has) AddTraitToLiveDupe(mi, traitsComp, trObj);
                         }
                     }
 
                     if (!string.IsNullOrEmpty(p.Joy))
                     {
-                        HashSet<string> jPool = CollectTraitPoolIds("JOYTRAITS");
+                        HashSet<string> jPool = GetJoyTraitIdSet();
                         for (int i = tlist.Count - 1; i >= 0; i--)
                         {
                             object tr = tlist[i];
                             string tid = ReadTraitId(tr);
-                            if (jPool.Contains(tid)) s_mTraitsRemove.Invoke(traitsComp, new object[] { tr });
+                            if (jPool.Contains(tid)) RemoveTraitFromLiveDupe(mi, traitsComp, tr);
                         }
                         object trObj = ResolveTraitById(dbTraits, p.Joy);
                         if (trObj != null)
                         {
                             bool has = s_mTraitsHasStr != null && (bool)s_mTraitsHasStr.Invoke(traitsComp, new object[] { ReadTraitId(trObj) });
-                            if (!has) s_mTraitsAdd.Invoke(traitsComp, new object[] { trObj });
+                            if (!has) AddTraitToLiveDupe(mi, traitsComp, trObj);
                         }
                     }
                 }
             }
 
+            RefreshDuplicantUiScreens(mi);
             return "OK applied_live:" + instId.ToString(CultureInfo.InvariantCulture) + "|" + dupeName;
         }
 
