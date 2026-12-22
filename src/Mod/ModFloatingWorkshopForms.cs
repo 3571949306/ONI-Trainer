@@ -788,9 +788,14 @@ namespace ONITrainerMod
             if (closed) { _showDupeProfiles = false; return; }
             if (_dupeProfilesShaded) return;
 
-            if (_inSave && _skillGroups.Count == 0) EnsureSkillGroupsLoaded();
-            if (_inSave && _traitCatalog.Count == 0) RefreshTraitCatalog();
-            if (_inSave && _traitRules.Count == 0) RefreshTraitRules();
+            if (_skillGroups.Count == 0 || (_inSave && !_catalogTriedInSave && !_skillGroupsFromGame))
+                EnsureSkillGroupsLoaded();
+            if (_traitCatalog.Count == 0 || (_inSave && !_catalogTriedInSave && !_traitCatalogFromGame))
+                RefreshTraitCatalog();
+            if (_inSave && !_catalogTriedInSave && !_traitRulesFromGame)
+                RefreshTraitRules();
+            if (_inSave)
+                _catalogTriedInSave = true;
             if (_inSave && _dupesFull.Count == 0) RefreshDupesFull();
             if (_editProf == null || _editProfLoadedIdx < 0 || _editProfLoadedIdx >= ModStorage.Profiles.Count)
                 LoadProfileIntoEditor(Math.Max(0, Math.Min(_selProfileIdx, ModStorage.Profiles.Count - 1)));
@@ -919,13 +924,14 @@ namespace ONITrainerMod
                     if (!sg.AllowApt) continue;
                     if (aptCol > 0 && aptCol % 6 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
                     bool on = ListContainsIgnoreCase(_editProf.Aptitudes, sg.Id);
-                    if (ModUiTheme.ToggleButton(sg.Name, on))
+                    if (ModUiTheme.ToggleButton(sg.Name, on, GUILayout.Width(96f)))
                     {
                         if (on) ListRemoveIgnoreCase(_editProf.Aptitudes, sg.Id);
                         else _editProf.Aptitudes.Add(sg.Id);
                     }
                     aptCol++;
                 }
+                GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
 
                 // Stress & Joy reaction selectors
@@ -974,6 +980,20 @@ namespace ONITrainerMod
 
                 // Bottom save & apply bar
                 GUILayout.Space(4f);
+                if (!_inSave)
+                {
+                    GUILayout.Label(ModL10n.T(
+                        "主菜单/离线编辑模式：可自由新建、编辑与保存方案，进入存档并打开打印舱后即可自动或手动套用。",
+                        "Main menu / offline edit mode: create, edit & save presets freely. Apply automatically or manually once a save and Pod are open."),
+                        ModUiTheme.SubLabelStyle);
+                }
+                else
+                {
+                    GUILayout.Label(ModL10n.T(
+                        "提示：「写入打印舱」需先激活打印舱并点开游戏内选人界面（也可勾选上方「打开打印舱时自动套用」）。",
+                        "Tip: 'Write Pod' requires an active Printing Pod with its selection screen open (or enable Auto-apply above)."),
+                        ModUiTheme.SubLabelStyle);
+                }
                 GUILayout.BeginHorizontal();
                 if (GUILayout.Button(ModL10n.T("保存修改", "Save Preset"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
                 { FlushEditorIntoProfile(); Log(ModL10n.T("[完成] 方案已保存", "[Done] Preset saved"), true); }

@@ -39,6 +39,8 @@ namespace ONITrainer.Features
         public bool Dlc3Active;
         public int ScreenHash;
         public bool CanWrite;
+        public int TotalCount;
+        public bool BatchApplied;
         public readonly List<ImmigrantSlotDto> Slots = new List<ImmigrantSlotDto>();
 
         public int StagedCount
@@ -79,7 +81,8 @@ namespace ONITrainer.Features
         bool _featureEnabled;
         int _epoch;
         int _watcherBusy;
-        int _lastAutoAppliedScreenHash;
+        readonly object _autoGate = new object();
+        readonly HashSet<int> _autoAppliedHashes = new HashSet<int>();
         bool _disposed;
 
         List<SkillGroupDto> _cachedSkillGroups;
@@ -119,7 +122,7 @@ namespace ONITrainer.Features
         public void ResetForSaveChange(string reason)
         {
             Interlocked.Increment(ref _epoch);
-            _lastAutoAppliedScreenHash = 0;
+            lock (_autoGate) { _autoAppliedHashes.Clear(); }
             _cachedSkillGroups = null;
             _cachedTraitCatalog = null;
             _cachedTraitRules = null;
@@ -181,12 +184,12 @@ namespace ONITrainer.Features
             ImmigrantScreenState st;
             if (!QueryState(br, out st, out err) || st == null) return;
             if (epochSnap != _epoch) return;
-            if (!st.ScreenOpen)
-            {
-                _lastAutoAppliedScreenHash = 0;
+            if (!st.ScreenOpen || !st.CanWrite || st.ScreenHash == 0 || st.BatchApplied)
                 return;
+            lock (_autoGate)
+            {
+                if (_autoAppliedHashes.Contains(st.ScreenHash)) return;
             }
-            if (!st.CanWrite || st.ScreenHash == 0 || st.ScreenHash == _lastAutoAppliedScreenHash) return;
 
             if (DupeProfileStore.ApplyMode != DupeProfileApplyMode.Auto) return;
             DupeProfile prof = DupeProfileStore.GetDefaultProfile();
@@ -199,13 +202,15 @@ namespace ONITrainer.Features
             }
             if (firstChar == null)
             {
-                _lastAutoAppliedScreenHash = st.ScreenHash;
+                if (st.TotalCount > 0 && st.Slots.Count < st.TotalCount)
+                    return; // Containers still finishing DelayedGeneration
+                lock (_autoGate) { _autoAppliedHashes.Add(st.ScreenHash); }
                 return;
             }
 
             if (string.Equals(prof.Model, "bionic", StringComparison.OrdinalIgnoreCase) && !st.Dlc3Active)
             {
-                _lastAutoAppliedScreenHash = st.ScreenHash;
+                lock (_autoGate) { _autoAppliedHashes.Add(st.ScreenHash); }
                 if (_log != null)
                     _log("[工坊] 自动套用已跳过：默认方案「" + prof.Name + "」为仿生型号，当前存档未启用仿生 DLC3");
                 return;
@@ -214,14 +219,22 @@ namespace ONITrainer.Features
             Dictionary<string, int> rolled = DupeProfileStore.RollAttributes(prof, new Random());
             string b64 = DupeProfileStore.EncodePayloadBase64(prof, rolled);
             string resp = br.RunHelperCmd(
-                string.Format(CultureInfo.InvariantCulture, "IMMIGRANT_APPLY_PROFILE {0} 1 {1}", firstChar.Index, b64),
+                string.Format(CultureInfo.InvariantCulture, "IMMIGRANT_APPLY_PROFILE {0} 2 {1}", firstChar.Index, b64),
                 out err, 5000);
 
-            _lastAutoAppliedScreenHash = st.ScreenHash;
-            if (resp != null && _log != null)
-                _log("[工坊] 打印舱打开，已自动套用方案「" + prof.Name + "」→ 槽位 " + (firstChar.Index + 1));
+            if (resp == null && err != null && err.IndexOf("container-initializing", StringComparison.OrdinalIgnoreCase) >= 0)
+                return; // Retry once on next tick after DelayedGeneration finishes
+
+            lock (_autoGate) { _autoAppliedHashes.Add(st.ScreenHash); }
+            if (resp != null)
+            {
+                if (!resp.StartsWith("skipped-already-applied", StringComparison.OrdinalIgnoreCase) && _log != null)
+                    _log("[工坊] 打印舱打开，已自动套用方案「" + prof.Name + "」→ 槽位 " + (firstChar.Index + 1));
+            }
             else if (err != null && _log != null)
+            {
                 _log("[工坊] 自动套用方案失败：" + HumanizeHelperError(err));
+            }
         }
 
         public bool QueryState(out ImmigrantScreenState state, out string err)
@@ -244,12 +257,18 @@ namespace ONITrainer.Features
             err = null;
             if (_cachedSkillGroups != null && _cachedSkillGroups.Count > 0) return _cachedSkillGroups;
             Bridge br = _getBridge();
-            if (br == null) { err = "未连接游戏存档"; return new List<SkillGroupDto>(); }
-            string resp = br.RunHelperCmd("SKILLGROUPS", out err, 5000);
-            if (resp == null) { err = HumanizeHelperError(err); return new List<SkillGroupDto>(); }
-            List<SkillGroupDto> parsed = ParseSkillGroups("OK " + resp);
-            if (parsed.Count > 0) _cachedSkillGroups = parsed;
-            return parsed;
+            if (br != null)
+            {
+                string resp = br.RunHelperCmd("SKILLGROUPS", out err, 5000);
+                if (resp == null && err != null && err.IndexOf("not-in-save", StringComparison.OrdinalIgnoreCase) >= 0)
+                    resp = br.RunMenuCmd("SKILLGROUPS", out err, 5000);
+                if (resp != null)
+                {
+                    List<SkillGroupDto> parsed = ParseSkillGroups("OK " + resp);
+                    if (parsed.Count > 0) { _cachedSkillGroups = parsed; return parsed; }
+                }
+            }
+            return DupeProfileStore.BuildDefaultSkillGroups();
         }
 
         public List<TraitCatalogDto> GetTraitCatalog(out string err)
@@ -257,12 +276,18 @@ namespace ONITrainer.Features
             err = null;
             if (_cachedTraitCatalog != null && _cachedTraitCatalog.Count > 0) return _cachedTraitCatalog;
             Bridge br = _getBridge();
-            if (br == null) { err = "未连接游戏存档"; return new List<TraitCatalogDto>(); }
-            string resp = br.RunHelperCmd("TRAITCATALOG", out err, 6000);
-            if (resp == null) { err = HumanizeHelperError(err); return new List<TraitCatalogDto>(); }
-            List<TraitCatalogDto> parsed = ParseTraitCatalog("OK " + resp);
-            if (parsed.Count > 0) _cachedTraitCatalog = parsed;
-            return parsed;
+            if (br != null)
+            {
+                string resp = br.RunHelperCmd("TRAITCATALOG", out err, 6000);
+                if (resp == null && err != null && err.IndexOf("not-in-save", StringComparison.OrdinalIgnoreCase) >= 0)
+                    resp = br.RunMenuCmd("TRAITCATALOG", out err, 6000);
+                if (resp != null)
+                {
+                    List<TraitCatalogDto> parsed = ParseTraitCatalog("OK " + resp);
+                    if (parsed.Count > 0) { _cachedTraitCatalog = parsed; return parsed; }
+                }
+            }
+            return DupeProfileStore.BuildDefaultTraitCatalog();
         }
 
         public Dictionary<string, TraitRuleDto> GetTraitRules(out string err)
@@ -270,12 +295,18 @@ namespace ONITrainer.Features
             err = null;
             if (_cachedTraitRules != null && _cachedTraitRules.Count > 0) return _cachedTraitRules;
             Bridge br = _getBridge();
-            if (br == null) { err = "未连接游戏存档"; return new Dictionary<string, TraitRuleDto>(StringComparer.OrdinalIgnoreCase); }
-            string resp = br.RunHelperCmd("TRAITRULES", out err, 5000);
-            if (resp == null) { err = HumanizeHelperError(err); return new Dictionary<string, TraitRuleDto>(StringComparer.OrdinalIgnoreCase); }
-            Dictionary<string, TraitRuleDto> parsed = ParseTraitRules("OK " + resp);
-            if (parsed.Count > 0) _cachedTraitRules = parsed;
-            return parsed;
+            if (br != null)
+            {
+                string resp = br.RunHelperCmd("TRAITRULES", out err, 5000);
+                if (resp == null && err != null && err.IndexOf("not-in-save", StringComparison.OrdinalIgnoreCase) >= 0)
+                    resp = br.RunMenuCmd("TRAITRULES", out err, 5000);
+                if (resp != null)
+                {
+                    Dictionary<string, TraitRuleDto> parsed = ParseTraitRules("OK " + resp);
+                    if (parsed.Count > 0) { _cachedTraitRules = parsed; return parsed; }
+                }
+            }
+            return new Dictionary<string, TraitRuleDto>(StringComparer.OrdinalIgnoreCase);
         }
 
         public List<LiveDupeSummary> GetLiveDupes(out string err)
@@ -381,7 +412,7 @@ namespace ONITrainer.Features
         {
             if (string.IsNullOrEmpty(raw)) return "游戏进程未响应";
             if (raw.IndexOf("screen-closed", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "游戏内「选择殖民地补给 / 开局选人」界面未打开，请先点击打印舱后再试";
+                return "游戏内「选择殖民地补给 / 开局选人」界面未打开，请先激活打印舱并点开选人界面后再试";
             if (raw.IndexOf("dlc3-inactive", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "当前存档未启用仿生包（DLC3），无法使用仿生复制人";
             if (raw.IndexOf("model-mismatch", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -420,6 +451,8 @@ namespace ONITrainer.Features
                 else if (k == "dlc3") st.Dlc3Active = v == "1";
                 else if (k == "screenHash" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv)) st.ScreenHash = iv;
                 else if (k == "canWrite") st.CanWrite = v == "1";
+                else if (k == "count" && int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out iv)) st.TotalCount = iv;
+                else if (k == "batchApplied") st.BatchApplied = v == "1";
             }
 
             for (int i = 1; i < lines.Length; i++)

@@ -216,8 +216,8 @@ namespace ONIPreviewHelper
         static MethodInfo s_mSkillsScreenRefreshAll, s_mSmwRefresh, s_mCrewJobsRefresh, s_mDetailsRefresh, s_mMppRefresh;
         static ConstructorInfo s_cMinionStats5, s_cHashedStringStr;
         static readonly Dictionary<int, object> s_stagedImmigrants = new Dictionary<int, object>();
+        static readonly HashSet<int> s_autoAppliedBatches = new HashSet<int>();
         static int s_stagedScreenHash;
-        static int s_screenEpoch;
         static bool s_wasImmigrantScreenOpen;
         static readonly Dictionary<string, string> s_componentTraitFallback = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -1099,6 +1099,21 @@ namespace ONIPreviewHelper
                     {
                         string path = clean.Length > 9 ? clean.Substring(9).Trim() : "";
                         return CmdTechIcons(path);
+                    }
+                    if (string.Equals(clean, "SKILLGROUPS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!InitInSaveReflection()) return "ERR init-catalog";
+                        return CmdSkillGroups();
+                    }
+                    if (string.Equals(clean, "TRAITCATALOG", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!InitInSaveReflection()) return "ERR init-catalog";
+                        return CmdTraitCatalog();
+                    }
+                    if (string.Equals(clean, "TRAITRULES", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!InitInSaveReflection()) return "ERR init-catalog";
+                        return CmdTraitRules();
                     }
                     return "ERR unknown-menu-cmd";
                 }
@@ -6826,6 +6841,7 @@ namespace ONIPreviewHelper
                 {
                     s_undoStack.Clear();
                     s_stagedImmigrants.Clear();
+                    s_autoAppliedBatches.Clear();
                     s_stagedScreenHash = 0;
                     s_wasImmigrantScreenOpen = false;
                     RestoreNoManualDelivery();
@@ -11172,15 +11188,11 @@ namespace ONIPreviewHelper
             }
 
             if (!s_wasImmigrantScreenOpen)
-            {
                 s_wasImmigrantScreenOpen = true;
-                s_screenEpoch++;
-            }
 
             unchecked
             {
                 int h = 17;
-                h = h * 31 + s_screenEpoch;
                 h = h * 31 + GetUnityInstanceId(screen);
                 h = h * 31 + containers.Count;
                 for (int i = 0; i < containers.Count; i++)
@@ -11365,10 +11377,11 @@ namespace ONIPreviewHelper
             bool open = IsImmigrantScreenOpen(out screen, out containers, out isStarter, out screenHash);
             int count = (open && containers != null) ? containers.Count : 0;
 
+            bool batchApplied = (open && screenHash != 0 && s_autoAppliedBatches.Contains(screenHash));
             StringBuilder sb = new StringBuilder();
             sb.AppendFormat(CultureInfo.InvariantCulture,
-                "OK available:{0} time:{1:0.#} open:{2} dlc3:{3} screenHash:{4} canWrite:{5} count:{6}",
-                avail ? 1 : 0, remain, open ? 1 : 0, dlc3 ? 1 : 0, screenHash, canWrite ? 1 : 0, count);
+                "OK available:{0} time:{1:0.#} open:{2} dlc3:{3} screenHash:{4} canWrite:{5} count:{6} batchApplied:{7}",
+                avail ? 1 : 0, remain, open ? 1 : 0, dlc3 ? 1 : 0, screenHash, canWrite ? 1 : 0, count, batchApplied ? 1 : 0);
 
             if (open && containers != null)
             {
@@ -11687,6 +11700,10 @@ namespace ONIPreviewHelper
             if (s_cMinionStats5 == null || s_mCharSetMinion == null)
                 return "ERR readonly-unsupported";
 
+            bool isAutoApply = (commitFlag == 2);
+            if (isAutoApply && screenHash != 0 && s_autoAppliedBatches.Contains(screenHash))
+                return "OK skipped-already-applied";
+
             if (slot == -1)
             {
                 for (int i = 0; i < containers.Count; i++)
@@ -11702,6 +11719,13 @@ namespace ONIPreviewHelper
             object container = containers[slot];
             if (!IsUnityAlive(container) || s_tCharContainer == null || !s_tCharContainer.IsInstanceOfType(container))
                 return "ERR not-char-slot";
+
+            if (isAutoApply)
+            {
+                object liveStats = s_fCharStats != null ? s_fCharStats.GetValue(container) : null;
+                if (liveStats == null)
+                    return "ERR container-initializing";
+            }
 
             ParsedProfilePayload p = ParseProfileBase64(ps[2]);
             SplitSpecialReactionTraits(p.Traits, ref p.Stress, ref p.Joy);
@@ -11797,6 +11821,8 @@ namespace ONIPreviewHelper
             {
                 s_mCharSetMinion.Invoke(container, new object[] { newStats });
                 s_stagedImmigrants.Remove(slot);
+                if (isAutoApply && screenHash != 0)
+                    s_autoAppliedBatches.Add(screenHash);
             }
             else
             {

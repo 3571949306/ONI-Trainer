@@ -1881,14 +1881,13 @@ namespace ONITrainer
 
         void OpenDupeProfiles()
         {
-            if (!EnsureReady()) return;
-            string err;
-            if (!_bridge.EnsureHelperLoaded(out err))
+            // 允许在未启动游戏或主菜单离线编辑与保存方案；仅当已进入存档时顺带预载组件与自动备份
+            if (_bridge != null && _inSave)
             {
-                Log("[失败] 加载组件：" + (err ?? "未知"));
-                return;
+                string err;
+                _bridge.EnsureHelperLoaded(out err);
+                EnsureAutoBackupOnce();
             }
-            EnsureAutoBackupOnce();
             ImmigrantsService svc = _featurePage != null ? _featurePage.Immigrants : new ImmigrantsService(() => _bridge, Log);
             using (DupeProfilesForm f = new DupeProfilesForm(svc, Log))
                 f.ShowDialog(this);

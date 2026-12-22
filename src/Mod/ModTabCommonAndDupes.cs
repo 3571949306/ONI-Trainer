@@ -75,6 +75,10 @@ namespace ONITrainerMod
         readonly List<DupeTraitItem> _traitCatalog = new List<DupeTraitItem>();
         readonly List<ModSkillGroupItem> _skillGroups = new List<ModSkillGroupItem>();
         readonly Dictionary<string, ModTraitRuleItem> _traitRules = new Dictionary<string, ModTraitRuleItem>(StringComparer.OrdinalIgnoreCase);
+        bool _skillGroupsFromGame;
+        bool _traitCatalogFromGame;
+        bool _traitRulesFromGame;
+        bool _catalogTriedInSave;
 
         int _selDupeIdx;
         readonly string[] _dupeAttrInputs = new string[12];
@@ -351,8 +355,10 @@ namespace ONITrainerMod
                 OpenFloatingWindow(WIN_DUPEEDIT);
             if (GUILayout.Button(ModL10n.T("按名字指定技能点…", "Skill Points by Name…"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
                 OpenFloatingWindow(WIN_DUPESKILL);
+            GUI.enabled = true;
             if (GUILayout.Button(ModL10n.T("打印舱方案…", "Printing Pod Presets…"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
                 OpenFloatingWindow(WIN_DUPEPROFILES);
+            GUI.enabled = _inSave;
             GUILayout.EndHorizontal();
             GUILayout.Label(ModL10n.T("支持 12 维工作属性（含驾驶）、正负面特质增删与效果说明、技能兴趣模板与打印舱候选套用。",
                 "Edit all 12 attributes (incl. Piloting), add/remove traits with descriptions, and apply reusable Printing Pod presets."), ModUiTheme.SubLabelStyle);
@@ -1131,55 +1137,102 @@ namespace ONITrainerMod
 
         void RefreshTraitCatalog()
         {
-            if (_traitCatalog.Count > 0) return;
+            if (_traitCatalogFromGame) return;
             string p, e;
-            if (!ExecOk("HELPERCMD TRAITCATALOG", out p, out e)) return;
-            string[] lines = p.Replace("\r\n", "\n").Split('\n');
-            for (int i = 1; i < lines.Length; i++)
+            if (ExecOk("HELPERCMD TRAITCATALOG", out p, out e))
             {
-                string[] c = lines[i].Split('|');
-                if (c.Length < 4) continue;
-                _traitCatalog.Add(new DupeTraitItem
+                List<DupeTraitItem> live = new List<DupeTraitItem>();
+                string[] lines = p.Replace("\r\n", "\n").Split('\n');
+                for (int i = 1; i < lines.Length; i++)
                 {
-                    Id = c[0],
-                    Name = c[1],
-                    Positive = c[2] == "1",
-                    Category = c[3],
-                    Desc = c.Length > 4 ? c[4] : ""
-                });
+                    string[] c = lines[i].Split('|');
+                    if (c.Length < 4) continue;
+                    live.Add(new DupeTraitItem
+                    {
+                        Id = c[0],
+                        Name = c[1],
+                        Positive = c[2] == "1",
+                        Category = c[3],
+                        Desc = c.Length > 4 ? c[4] : ""
+                    });
+                }
+                if (live.Count > 0)
+                {
+                    _traitCatalog.Clear();
+                    _traitCatalog.AddRange(live);
+                    _traitCatalogFromGame = true;
+                    return;
+                }
+            }
+            if (_traitCatalog.Count == 0)
+            {
+                for (int i = 0; i < ModStorage.FallbackTraits.GetLength(0); i++)
+                {
+                    _traitCatalog.Add(new DupeTraitItem
+                    {
+                        Id = ModStorage.FallbackTraits[i, 0],
+                        Name = ModL10n.T(ModStorage.FallbackTraits[i, 1], ModStorage.FallbackTraits[i, 2]),
+                        Positive = ModStorage.FallbackTraits[i, 3] == "1",
+                        Category = ModStorage.FallbackTraits[i, 4],
+                        Desc = ""
+                    });
+                }
             }
         }
 
         void EnsureSkillGroupsLoaded()
         {
-            if (_skillGroups.Count > 0 || !_inSave) return;
+            if (_skillGroupsFromGame) return;
             string p, e;
-            if (!ExecOk("HELPERCMD SKILLGROUPS", out p, out e)) return;
-            string[] lines = p.Replace("\r\n", "\n").Split('\n');
-            for (int i = 1; i < lines.Length; i++)
+            if (ExecOk("HELPERCMD SKILLGROUPS", out p, out e))
             {
-                string[] c = lines[i].Split('|');
-                if (c.Length < 3) continue;
-                _skillGroups.Add(new ModSkillGroupItem
+                List<ModSkillGroupItem> live = new List<ModSkillGroupItem>();
+                string[] lines = p.Replace("\r\n", "\n").Split('\n');
+                for (int i = 1; i < lines.Length; i++)
                 {
-                    Id = c[0].Trim(),
-                    Name = c[1].Trim(),
-                    AllowApt = c[2].Trim() == "1"
-                });
+                    string[] c = lines[i].Split('|');
+                    if (c.Length < 3) continue;
+                    live.Add(new ModSkillGroupItem
+                    {
+                        Id = c[0].Trim(),
+                        Name = c[1].Trim(),
+                        AllowApt = c[2].Trim() == "1"
+                    });
+                }
+                if (live.Count > 0)
+                {
+                    _skillGroups.Clear();
+                    _skillGroups.AddRange(live);
+                    _skillGroupsFromGame = true;
+                    return;
+                }
+            }
+            if (_skillGroups.Count == 0)
+            {
+                for (int i = 0; i < ModStorage.FallbackSkillGroups.GetLength(0); i++)
+                {
+                    _skillGroups.Add(new ModSkillGroupItem
+                    {
+                        Id = ModStorage.FallbackSkillGroups[i, 0],
+                        Name = ModL10n.T(ModStorage.FallbackSkillGroups[i, 1], ModStorage.FallbackSkillGroups[i, 2]),
+                        AllowApt = true
+                    });
+                }
             }
         }
 
         void RefreshTraitRules()
         {
-            if (_traitRules.Count > 0 || !_inSave) return;
+            if (_traitRulesFromGame) return;
             string p, e;
             if (!ExecOk("HELPERCMD TRAITRULES", out p, out e)) return;
             string[] lines = p.Replace("\r\n", "\n").Split('\n');
+            Dictionary<string, ModTraitRuleItem> live = new Dictionary<string, ModTraitRuleItem>(StringComparer.OrdinalIgnoreCase);
             for (int i = 1; i < lines.Length; i++)
             {
                 string[] c = lines[i].Split('|');
                 if (c.Length < 2) continue;
-                _traitRules[c[0].Trim()] = new ModTraitRuleItem
+                live[c[0].Trim()] = new ModTraitRuleItem
                 {
                     Id = c[0].Trim(),
                     Pool = c[1].Trim(),
@@ -1188,6 +1241,13 @@ namespace ONITrainerMod
                     MutTraits = c.Length > 4 ? c[4].Trim() : "",
                     MutApts = c.Length > 5 ? c[5].Trim() : ""
                 };
+            }
+            if (live.Count > 0)
+            {
+                _traitRules.Clear();
+                foreach (KeyValuePair<string, ModTraitRuleItem> kv in live)
+                    _traitRules[kv.Key] = kv.Value;
+                _traitRulesFromGame = true;
             }
         }
     }

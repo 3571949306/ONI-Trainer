@@ -564,10 +564,13 @@ namespace ONIPreviewHelper
             }
             if (buf.StartsWith("HELPERCMD ", StringComparison.OrdinalIgnoreCase))
             {
-                if (!IsWorldPresent()) return "ERR not-in-save";
                 string args = buf.Substring(10).Trim();
+                bool allowMenuCatalog = string.Equals(args, "SKILLGROUPS", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(args, "TRAITCATALOG", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(args, "TRAITRULES", StringComparison.OrdinalIgnoreCase);
+                if (!allowMenuCatalog && !IsWorldPresent()) return "ERR not-in-save";
                 // 复核 BR-04/PB-01：客户端 RunHelperCmd 最长等 25s，服务端不得先 6s 超时
-                return RunOnMainThreadSync(() => ExecMainThread(args), 30000);
+                return RunOnMainThreadSync(() => ExecMainThread(args), allowMenuCatalog ? 15000 : 30000);
             }
             if (buf.StartsWith("MENUCMD ", StringComparison.OrdinalIgnoreCase))
             {

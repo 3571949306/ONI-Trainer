@@ -182,8 +182,46 @@ namespace ONITrainerMod
                 return T("游戏当前繁忙，请稍候再试。", "The game is busy right now. Please try again in a moment.");
             if (low.Contains("cursor") || s.Contains("鼠标"))
                 return T("请将鼠标移动到游戏地图格上方后再试。", "Move the cursor over a valid map tile and try again.");
+            if (low.Contains("screen-closed"))
+                return T("打印舱选人界面未打开：请先激活打印舱并点击打开游戏内选人界面（或开局选人界面）后再写入。",
+                    "Printing Pod selection screen is not open. Activate the Pod and open the selection screen first.");
+            if (low.Contains("dlc3-inactive"))
+                return T("当前存档未启用仿生增幅包（DLC3），无法生成仿生复制人。",
+                    "Bionic Booster Pack (DLC3) is not active in this save.");
+            if (low.Contains("model-mismatch"))
+                return T("型号不匹配：普通复制人与仿生复制人不能互相套用模板。",
+                    "Model mismatch: Standard and Bionic presets cannot be applied across types.");
+            if (low.Contains("not-char-slot"))
+                return T("所选槽位当前为补给包而非复制人，请改选「首个小人槽」或其他复制人槽位。",
+                    "Selected slot is a care package, not a Duplicant. Choose Auto Slot or a Duplicant slot.");
+            if (low.Contains("no-char-slot"))
+                return T("当前打印舱没有可用的复制人槽位（全部为补给包）。",
+                    "No Duplicant slot is available in the Printing Pod (care packages only).");
+            if (low.Contains("not-staged"))
+                return T("该槽位暂无暂存的新候选。",
+                    "No staged candidate is pending in this slot.");
+            if (low.Contains("readonly-unsupported"))
+                return T("当前游戏版本暂不支持直接写入打印舱候选。",
+                    "Writing Printing Pod candidates is not supported on this game build.");
+            if (low.Contains("generate-failed"))
+                return T("生成候选复制人失败，请重试。",
+                    "Failed to generate candidate Duplicant. Please try again.");
+            if (low.Contains("no-reshuffle"))
+                return T("当前槽位不支持重抽。",
+                    "This slot cannot be reshuffled.");
+            if (low.Contains("bad-slot"))
+                return T("所选打印舱槽位无效。",
+                    "Invalid Printing Pod slot.");
+            if (low.Contains("no-dupe") || low.Contains("bad-id"))
+                return T("未找到目标复制人，请刷新列表后重试。",
+                    "Target Duplicant not found. Refresh the list and try again.");
             if (s.StartsWith("ERR", StringComparison.OrdinalIgnoreCase))
-                return T("操作未生效，请确认已进入存档后重试。", "Action did not apply. Make sure you are inside a loaded colony and try again.");
+            {
+                string code = s.Substring(3).Trim();
+                if (code.Length == 0) code = "unknown";
+                return T("操作未生效（" + code + "），请检查当前界面状态后重试。",
+                    "Action did not apply (" + code + "). Check game state and try again.");
+            }
             return s;
         }
     }

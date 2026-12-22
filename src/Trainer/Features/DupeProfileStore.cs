@@ -530,6 +530,135 @@ namespace ONITrainer.Features
             return id;
         }
 
+        // 离线兜底技能兴趣表（13 项，与游戏 SkillGroups ID 一致，未进存档时可自由编辑方案）
+        public static List<SkillGroupDto> BuildDefaultSkillGroups()
+        {
+            string[,] defs = new string[,]
+            {
+                { "Mining", "挖掘" },
+                { "Building", "建造" },
+                { "Farming", "耕种" },
+                { "Ranching", "养殖" },
+                { "Cooking", "烹饪" },
+                { "Art", "装饰" },
+                { "Research", "研究" },
+                { "Rocketry", "火箭" },
+                { "Suits", "穿服" },
+                { "Hauling", "供应" },
+                { "Technicals", "操作" },
+                { "MedicalAid", "医疗" },
+                { "Basekeeping", "整理" }
+            };
+            List<SkillGroupDto> list = new List<SkillGroupDto>();
+            for (int i = 0; i < defs.GetLength(0); i++)
+                list.Add(new SkillGroupDto { Id = defs[i, 0], Name = defs[i, 1], AllowAsAptitude = true });
+            return list;
+        }
+
+        // 离线兜底特质与压力/喜悦反应表（与游戏数据库 ID 一致）
+        public static List<TraitCatalogDto> BuildDefaultTraitCatalog()
+        {
+            string[,] defs = new string[,]
+            {
+                { "FastLearner", "快速学习者", "1", "正面特质" },
+                { "EarlyBird", "早起鸟", "1", "正面特质" },
+                { "NightOwl", "夜猫子", "1", "正面特质" },
+                { "MoleHands", "鼹鼠之手", "1", "正面特质" },
+                { "Twinkletoes", "健步如飞", "1", "正面特质" },
+                { "StrongArm", "健美者", "1", "正面特质" },
+                { "Greasemonkey", "机灵鬼", "1", "正面特质" },
+                { "DiversLung", "潜水员之肺", "1", "正面特质" },
+                { "DeeperDiversLungs", "深潜员之肺", "1", "正面特质" },
+                { "IronGut", "铁石胃肠", "1", "正面特质" },
+                { "StrongImmuneSystem", "病菌抗性", "1", "正面特质" },
+                { "InteriorDecorator", "装饰达人", "1", "正面特质" },
+                { "GreenThumb", "园艺能手", "1", "正面特质" },
+                { "Foodie", "美食家", "1", "正面特质" },
+                { "BedsideManner", "护理员", "1", "正面特质" },
+                { "ConstructionUp", "心灵手巧", "1", "正面特质" },
+                { "RanchingUp", "动物热爱者", "1", "正面特质" },
+                { "DecorUp", "天生时尚", "1", "正面特质" },
+                { "SunnyDisposition", "乐观阳光", "1", "正面特质" },
+                { "GlowStick", "荧光棒", "1", "正面特质" },
+                { "RadiationEater", "辐射吸收者", "1", "正面特质" },
+                { "FrostProof", "抗寒皮肤", "1", "正面特质" },
+                { "StarryEyed", "观星者", "1", "正面特质" },
+                { "Thriver", "受迫激励", "1", "正面特质" },
+                { "Loner", "独行客", "1", "正面特质" },
+                { "Chatty", "魅力超凡", "1", "正面特质" },
+                { "RockCrusher", "大力士", "1", "正面特质" },
+                { "Archaeologist", "文物猎人", "1", "正面特质" },
+                { "AncientKnowledge", "远古学识", "1", "正面特质" },
+                { "MeteorPhile", "岩石迷", "1", "正面特质" },
+                { "Regeneration", "再生性", "1", "正面特质" },
+                { "Snorer", "鼾声如雷", "0", "负面特质" },
+                { "Flatulence", "胃肠胀气", "0", "负面特质" },
+                { "Narcolepsy", "发作性睡病", "0", "负面特质" },
+                { "MouthBreather", "大口呼吸者", "0", "负面特质" },
+                { "CalorieBurner", "无底洞之胃", "0", "负面特质" },
+                { "Anemic", "运动贫血症", "0", "负面特质" },
+                { "SmallBladder", "尿频", "0", "负面特质" },
+                { "IrritableBowel", "肠易激综合征", "0", "负面特质" },
+                { "SlowLearner", "缓慢学习者", "0", "负面特质" },
+                { "NoodleArms", "面条臂", "0", "负面特质" },
+                { "Allergies", "过敏症", "0", "负面特质" },
+                { "NightLight", "黑暗恐惧症", "0", "负面特质" },
+                { "Hemophobia", "神经脆弱", "0", "负面特质" },
+                { "ScaredyCat", "和平主义者", "0", "负面特质" },
+                { "CantBuild", "无建设力", "0", "负面特质" },
+                { "CantDig", "密集恐惧症", "0", "负面特质" },
+                { "CantCook", "烹饪恐惧症", "0", "负面特质" },
+                { "CantResearch", "乡下佬", "0", "负面特质" },
+                { "Uncultured", "艺术拙劣", "0", "负面特质" },
+                { "WeakImmuneSystem", "生物危害", "0", "负面特质" },
+                { "SimpleTastes", "粗茶淡饭", "0", "负面特质" },
+                { "DecorDown", "寒酸装扮", "0", "负面特质" },
+                { "Fussy", "挑剔", "0", "负面特质" },
+                { "Anxious", "焦虑症", "0", "负面特质" },
+                { "ConstructionDown", "建造障碍", "0", "负面特质" },
+                { "DiggingDown", "挖掘困难", "0", "负面特质" },
+                { "CookingDown", "厨房祸害", "0", "负面特质" },
+                { "BotanistDown", "植物杀手", "0", "负面特质" },
+                { "RanchingDown", "小动物反感", "0", "负面特质" },
+                { "CaringDown", "冷漠", "0", "负面特质" },
+                { "ArtDown", "理论艺术家", "0", "负面特质" },
+                { "MachineryDown", "技术保守", "0", "负面特质" },
+                { "BionicBug1", "仿生漏洞：僵化思维", "0", "仿生漏洞" },
+                { "BionicBug2", "仿生漏洞：情感解离", "0", "仿生漏洞" },
+                { "BionicBug3", "仿生漏洞：笨手笨脚", "0", "仿生漏洞" },
+                { "BionicBug4", "仿生漏洞：过度设计", "0", "仿生漏洞" },
+                { "BionicBug5", "仿生漏洞：大器晚成", "0", "仿生漏洞" },
+                { "BionicBug6", "仿生漏洞：都市头脑", "0", "仿生漏洞" },
+                { "BionicBug7", "仿生漏洞：错误倾向", "0", "仿生漏洞" },
+                { "UglyCrier", "大哭", "0", "压力反应" },
+                { "BingeEater", "狂吃", "0", "压力反应" },
+                { "Aggressive", "毁坏", "0", "压力反应" },
+                { "StressVomiter", "呕吐", "0", "压力反应" },
+                { "Banshee", "鬼嚎", "0", "压力反应" },
+                { "StressShocker", "漏电", "0", "压力反应" },
+                { "BalloonArtist", "气球艺术家", "1", "愉悦反应" },
+                { "SparkleStreaker", "闪光飞奔者", "1", "愉悦反应" },
+                { "StickerBomber", "贴纸炸弹人", "1", "愉悦反应" },
+                { "SuperProductive", "超级生产力", "1", "愉悦反应" },
+                { "HappySinger", "轻曲哼唱者", "1", "愉悦反应" },
+                { "RoboDancer", "快闪族", "1", "愉悦反应" },
+                { "DataRainer", "呼风唤雨者", "1", "愉悦反应" }
+            };
+            List<TraitCatalogDto> list = new List<TraitCatalogDto>();
+            for (int i = 0; i < defs.GetLength(0); i++)
+            {
+                list.Add(new TraitCatalogDto
+                {
+                    Id = defs[i, 0],
+                    Name = defs[i, 1],
+                    Positive = defs[i, 2] == "1",
+                    Category = defs[i, 3],
+                    Description = ""
+                });
+            }
+            return list;
+        }
+
         static void RaiseChanged()
         {
             Action cb = Changed;

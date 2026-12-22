@@ -38,6 +38,7 @@ namespace ONITrainer.Features
         readonly Dictionary<string, NumericUpDown> _maxNums = new Dictionary<string, NumericUpDown>(StringComparer.OrdinalIgnoreCase);
 
         bool _dlc3Active = true;
+        bool _connectedInSave;
         bool _suppressUi;
         bool _busy;
         bool _initialCatalogLoaded;
@@ -681,9 +682,18 @@ namespace ONITrainer.Features
 
                 PostUi(delegate
                 {
-                    if (st != null) _dlc3Active = st.Dlc3Active;
+                    _connectedInSave = (st != null);
+                    _dlc3Active = st != null ? st.Dlc3Active : true;
                     PopulateCatalogCombos(sgs, trs, rules, dupes);
                     LoadEditorFromProfile(_editing);
+                    if (_btnApplyPod != null && !_btnApplyPod.IsDisposed)
+                        _btnApplyPod.Enabled = !_busy && _connectedInSave;
+                    if (_lblTopHint != null && !_lblTopHint.IsDisposed)
+                    {
+                        _lblTopHint.Text = _connectedInSave
+                            ? "默认为手动套用；勾选「打开打印舱时自动套用」并选定默认方案后，每批打印舱打开时会自动写入第 1 个小人槽（仅一次）。"
+                            : "离线/主菜单编辑模式：可自由新建、编辑与保存方案，进入存档并打开打印舱后即可自动或手动套用。";
+                    }
                     _initialCatalogLoaded = true;
                     _lastLiveRefreshTick = Environment.TickCount;
                 });
@@ -1324,7 +1334,7 @@ namespace ONITrainer.Features
         void SetBusy(bool busy, string msg)
         {
             _busy = busy;
-            _btnApplyPod.Enabled = !busy;
+            _btnApplyPod.Enabled = !busy && _connectedInSave;
             _btnApplyLive.Enabled = !busy && _cboLiveDupe.Items.Count > 0;
             _btnRoll.Enabled = !busy;
             if (busy && !string.IsNullOrEmpty(msg))

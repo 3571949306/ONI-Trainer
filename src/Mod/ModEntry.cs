@@ -9,7 +9,7 @@ namespace ONITrainerMod
 {
     public sealed class ModEntry : UserMod2
     {
-        const string ModVersion = "2.7.0";
+        const string ModVersion = "2.7.1";
         const string ModStaticId = "ONITrainerMod";
         const string WorkshopItemId = "3858103753";
 

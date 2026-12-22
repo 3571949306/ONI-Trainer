@@ -75,7 +75,7 @@ namespace ONITrainerMod
         float _nextLangPollAt;
         float _nextResearchStepAt;
         float _nextPodWatchAt;
-        int _lastAutoAppliedPodHash;
+        readonly HashSet<int> _autoAppliedPodHashes = new HashSet<int>();
         bool _pendingRestoreToggles;
         float _restoreTogglesAt;
         bool _moraleRestoreRetry;
@@ -267,7 +267,10 @@ namespace ONITrainerMod
                     break;
                 case WIN_DUPEPROFILES:
                     _showDupeProfiles = true; _dupeProfilesShaded = false;
-                    if (_inSave) { EnsureSkillGroupsLoaded(); RefreshTraitCatalog(); RefreshTraitRules(); RefreshDupesFull(); }
+                    EnsureSkillGroupsLoaded();
+                    RefreshTraitCatalog();
+                    RefreshTraitRules();
+                    if (_inSave) RefreshDupesFull();
                     break;
                 case WIN_DUPEEDIT:
                     _showDupeEdit = true; _dupeEditShaded = false;
@@ -397,7 +400,7 @@ namespace ONITrainerMod
             _researchLastLogKey = "";
             _achText = "";
             _achIsSafe = true;
-            _lastAutoAppliedPodHash = 0;
+            _autoAppliedPodHashes.Clear();
             ClearRuntimeCaches();
 
             if (entered)
@@ -434,6 +437,10 @@ namespace ONITrainerMod
             _traitCatalog.Clear();
             _traitRules.Clear();
             _skillGroups.Clear();
+            _skillGroupsFromGame = false;
+            _traitCatalogFromGame = false;
+            _traitRulesFromGame = false;
+            _catalogTriedInSave = false;
             _geysers.Clear();
             _geyserCatalog.Clear();
             _logisticsBuildings.Clear();
@@ -470,7 +477,9 @@ namespace ONITrainerMod
             if (!ExecOk("HELPERCMD IMMIGRANT_STATE", out p, out e) || string.IsNullOrEmpty(p)) return;
             string[] lines = p.Replace("\r\n", "\n").Split('\n');
             bool open = false;
+            bool batchApplied = false;
             int hash = 0;
+            int count = 0;
             string[] hdr = lines[0].Split(' ');
             for (int i = 0; i < hdr.Length; i++)
             {
@@ -479,28 +488,57 @@ namespace ONITrainerMod
                 string k = hdr[i].Substring(0, col);
                 string v = hdr[i].Substring(col + 1);
                 if (k == "open") open = (v == "1");
+                else if (k == "batchApplied") batchApplied = (v == "1");
                 else if (k == "screenHash") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out hash);
+                else if (k == "count") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out count);
             }
-            if (!open) { _lastAutoAppliedPodHash = 0; return; }
-            if (hash == 0 || hash == _lastAutoAppliedPodHash) return;
+            // Do NOT clear _autoAppliedPodHashes when !open — ONI reuses the exact same containers across close/reopen.
+            if (!open || hash == 0 || batchApplied || _autoAppliedPodHashes.Contains(hash)) return;
 
+            int parsedRows = 0;
+            int firstCharSlot = -1;
             for (int i = 1; i < lines.Length; i++)
             {
-                if (!lines[i].StartsWith("CHAR|", StringComparison.Ordinal)) continue;
-                string[] c = lines[i].Split('|');
-                if (c.Length < 2) continue;
-                int slotIdx = ParseI(c, 1);
-                string rp, re;
-                if (ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD IMMIGRANT_APPLY_PROFILE {0} 1 {1}",
-                    slotIdx, defProf.RollPayloadBase64(_modRng)), out rp, out re))
+                if (lines[i].StartsWith("CHAR|", StringComparison.Ordinal))
                 {
-                    _lastAutoAppliedPodHash = hash;
+                    parsedRows++;
+                    string[] c = lines[i].Split('|');
+                    if (firstCharSlot < 0 && c.Length >= 2)
+                        firstCharSlot = ParseI(c, 1);
+                }
+                else if (lines[i].StartsWith("PKG|", StringComparison.Ordinal))
+                {
+                    parsedRows++;
+                }
+            }
+
+            if (firstCharSlot < 0)
+            {
+                if (count > 0 && parsedRows < count) return; // DelayedGeneration not finished yet
+                _autoAppliedPodHashes.Add(hash); // care-packages only
+                return;
+            }
+
+            string rp, re;
+            bool ok = ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD IMMIGRANT_APPLY_PROFILE {0} 2 {1}",
+                firstCharSlot, defProf.RollPayloadBase64(_modRng)), out rp, out re);
+            if (!ok && re != null && re.IndexOf("container-initializing", StringComparison.OrdinalIgnoreCase) >= 0)
+                return; // Retry once on next tick after DelayedGeneration finishes
+
+            _autoAppliedPodHashes.Add(hash);
+            if (ok)
+            {
+                if (string.IsNullOrEmpty(rp) || !rp.StartsWith("skipped-already-applied", StringComparison.OrdinalIgnoreCase))
+                {
                     Log(ModL10n.F("[打印舱方案] 已自动将默认方案「{0}」套用至槽位 {1}",
                         "[Pod Preset] Auto-applied default '{0}' to slot {1}",
-                        ModL10n.ProfileDisplayName(defProf.Name), slotIdx + 1), true);
+                        ModL10n.ProfileDisplayName(defProf.Name), firstCharSlot + 1), true);
                     if (_showImmReroll) RefreshImmigrantState();
-                    break;
                 }
+            }
+            else if (!string.IsNullOrEmpty(re))
+            {
+                Log(ModL10n.T("[打印舱方案] 自动套用已跳过：", "[Pod Preset] Auto-apply skipped: ") + ModL10n.HumanizeErr(re), false);
             }
         }
 
