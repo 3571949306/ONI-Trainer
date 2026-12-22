@@ -445,9 +445,16 @@ namespace ONIPreviewHelper
         static MethodInfo s_mScsGetInst, s_mScsGetPaused, s_mScsGetSpeed, s_mScsSetSpeed, s_mScsOnChanged;
         static MethodInfo s_mScsTogglePause, s_mScsTogglePauseNoArg, s_mScsPlaySound;
         static FieldInfo s_fScsNorm, s_fScsFast, s_fScsUltra, s_fScsSlowBtn, s_fScsMedBtn, s_fScsFastBtn;
+        static FieldInfo s_fScsSpeed;
+        static PropertyInfo s_pTimeScale;
         static object s_hookedScsInst;
         static int s_lastKnownSpeedSlot = -1;
         static bool s_suppressScsBtnHook;
+        static bool s_trainerSpeedOverride;
+        static float s_trainerTargetSpeed = 1f;
+        static int s_trainerTargetSlot = -1;
+        static float s_savedSlotPrevVal = -1f;
+        static float s_origNormSpd = 1f, s_origFastSpd = 2f, s_origUltraSpd = 3f;
 
         // M2-②：只读覆盖层与增强信息卡（BetterInfoCards / GasOverlay / MapOverlay / AutomationOverlay）
         static Type s_tGameObject, s_tComponent;
@@ -6844,6 +6851,7 @@ namespace ONIPreviewHelper
                     s_autoAppliedBatches.Clear();
                     s_stagedScreenHash = 0;
                     s_wasImmigrantScreenOpen = false;
+                    RestoreTrainerSpeedOverride(GetSpeedControlInstance());
                     RestoreNoManualDelivery();
                     RestoreEfficientSupply();
                     s_noManualEnabled = false;
@@ -14287,6 +14295,9 @@ namespace ONIPreviewHelper
                 s_fScsSlowBtn = s_tScs.GetField("slowButton", ALL);
                 s_fScsMedBtn = s_tScs.GetField("mediumButton", ALL);
                 s_fScsFastBtn = s_tScs.GetField("fastButton", ALL);
+                s_fScsSpeed = s_tScs.GetField("speed", ALL);
+                Type tTime = ResolveUnityType("UnityEngine.Time");
+                if (tTime != null) s_pTimeScale = tTime.GetProperty("timeScale", ALL);
                 return true;
             }
             catch
@@ -14307,12 +14318,117 @@ namespace ONIPreviewHelper
             catch { return null; }
         }
 
-        static void ResetSpeedPresetFields(object scsInst)
+        static float DefaultSlotSpeed(int slot)
+        {
+            if (slot == 0) return s_origNormSpd > 0.05f ? s_origNormSpd : 1f;
+            if (slot == 1) return s_origFastSpd > 0.05f ? s_origFastSpd : 2f;
+            return s_origUltraSpd > 0.05f ? s_origUltraSpd : 3f;
+        }
+
+        static bool ReadScsPaused(object scsInst)
+        {
+            if (scsInst == null || s_mScsGetPaused == null) return false;
+            try
+            {
+                object pv = s_mScsGetPaused.Invoke(scsInst, null);
+                if (pv is bool) return (bool)pv;
+            }
+            catch { }
+            return false;
+        }
+
+        static int ReadScsSlot(object scsInst)
+        {
+            if (scsInst == null) return 0;
+            try
+            {
+                if (s_mScsGetSpeed != null)
+                    return Convert.ToInt32(s_mScsGetSpeed.Invoke(scsInst, null));
+            }
+            catch { }
+            try
+            {
+                if (s_fScsSpeed != null)
+                    return Convert.ToInt32(s_fScsSpeed.GetValue(scsInst));
+            }
+            catch { }
+            return 0;
+        }
+
+        static float ReadSlotFieldSpeed(object scsInst, int slot)
+        {
+            if (scsInst == null) return DefaultSlotSpeed(slot);
+            try
+            {
+                FieldInfo f = slot == 0 ? s_fScsNorm : (slot == 1 ? s_fScsFast : s_fScsUltra);
+                if (f != null)
+                {
+                    float v = Convert.ToSingle(f.GetValue(scsInst));
+                    if (v > 0.01f) return v;
+                }
+            }
+            catch { }
+            return DefaultSlotSpeed(slot);
+        }
+
+        static void WriteSlotFieldSpeed(object scsInst, int slot, float val)
         {
             if (scsInst == null) return;
-            try { if (s_fScsNorm != null) s_fScsNorm.SetValue(scsInst, 1f); } catch { }
-            try { if (s_fScsFast != null) s_fScsFast.SetValue(scsInst, 2f); } catch { }
-            try { if (s_fScsUltra != null) s_fScsUltra.SetValue(scsInst, 3f); } catch { }
+            try
+            {
+                FieldInfo f = slot == 0 ? s_fScsNorm : (slot == 1 ? s_fScsFast : s_fScsUltra);
+                if (f != null) f.SetValue(scsInst, val);
+            }
+            catch { }
+        }
+
+        static float ReadUnityTimeScale()
+        {
+            try
+            {
+                if (s_pTimeScale == null)
+                {
+                    Type tTime = ResolveUnityType("UnityEngine.Time");
+                    if (tTime != null) s_pTimeScale = tTime.GetProperty("timeScale", ALL);
+                }
+                if (s_pTimeScale != null)
+                {
+                    object v = s_pTimeScale.GetValue(null, null);
+                    if (v != null) return Convert.ToSingle(v);
+                }
+            }
+            catch { }
+            return -1f;
+        }
+
+        static void WriteUnityTimeScale(float val)
+        {
+            try
+            {
+                if (s_pTimeScale == null)
+                {
+                    Type tTime = ResolveUnityType("UnityEngine.Time");
+                    if (tTime != null) s_pTimeScale = tTime.GetProperty("timeScale", ALL);
+                }
+                if (s_pTimeScale != null)
+                    s_pTimeScale.SetValue(null, val, null);
+            }
+            catch { }
+        }
+
+        static void RestoreTrainerSpeedOverride(object scsInst)
+        {
+            if (!s_trainerSpeedOverride) return;
+            int prevSlot = s_trainerTargetSlot;
+            float prevVal = s_savedSlotPrevVal;
+            s_trainerSpeedOverride = false;
+            s_trainerTargetSlot = -1;
+            s_savedSlotPrevVal = -1f;
+            if (scsInst != null && prevSlot >= 0)
+            {
+                float restore = prevVal > 0.05f ? prevVal : DefaultSlotSpeed(prevSlot);
+                WriteSlotFieldSpeed(scsInst, prevSlot, restore);
+            }
         }
 
         static void AttachScsToggleCallback(object btn, string staticMethodName)
@@ -14341,19 +14457,37 @@ namespace ONIPreviewHelper
             if (s_suppressScsBtnHook) return;
             object inst = GetSpeedControlInstance();
             if (inst == null) return;
-            ResetSpeedPresetFields(inst);
+            bool hadOverride = s_trainerSpeedOverride;
+            if (hadOverride)
+                RestoreTrainerSpeedOverride(inst);
             s_lastKnownSpeedSlot = slot;
-            try { if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null); } catch { }
+            if (hadOverride)
+            {
+                try { if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null); } catch { }
+            }
         }
 
         static void EnsureSpeedControlHooked(object scsInst)
         {
             if (!IsUnityAlive(scsInst) || object.ReferenceEquals(scsInst, s_hookedScsInst)) return;
             s_hookedScsInst = scsInst;
+            s_trainerSpeedOverride = false;
+            s_trainerTargetSlot = -1;
+            s_savedSlotPrevVal = -1f;
+            s_trainerTargetSpeed = 1f;
+            s_origNormSpd = 1f;
+            s_origFastSpd = 2f;
+            s_origUltraSpd = 3f;
             try
             {
-                if (s_mScsGetSpeed != null)
-                    s_lastKnownSpeedSlot = Convert.ToInt32(s_mScsGetSpeed.Invoke(scsInst, null));
+                if (s_fScsNorm != null) { float v = Convert.ToSingle(s_fScsNorm.GetValue(scsInst)); if (v > 0.05f) s_origNormSpd = v; }
+                if (s_fScsFast != null) { float v = Convert.ToSingle(s_fScsFast.GetValue(scsInst)); if (v > 0.05f) s_origFastSpd = v; }
+                if (s_fScsUltra != null) { float v = Convert.ToSingle(s_fScsUltra.GetValue(scsInst)); if (v > 0.05f) s_origUltraSpd = v; }
+            }
+            catch { }
+            try
+            {
+                s_lastKnownSpeedSlot = ReadScsSlot(scsInst);
             }
             catch { s_lastKnownSpeedSlot = -1; }
             try
@@ -14372,22 +14506,39 @@ namespace ONIPreviewHelper
             {
                 s_hookedScsInst = null;
                 s_lastKnownSpeedSlot = -1;
+                s_trainerSpeedOverride = false;
+                s_trainerTargetSlot = -1;
+                s_savedSlotPrevVal = -1f;
                 return;
             }
             EnsureSpeedControlHooked(inst);
-            if (s_mScsGetSpeed == null) return;
             try
             {
-                int curSlot = Convert.ToInt32(s_mScsGetSpeed.Invoke(inst, null));
+                int curSlot = ReadScsSlot(inst);
                 if (s_lastKnownSpeedSlot >= 0 && curSlot != s_lastKnownSpeedSlot)
                 {
-                    ResetSpeedPresetFields(inst);
+                    if (s_trainerSpeedOverride)
+                    {
+                        RestoreTrainerSpeedOverride(inst);
+                        if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
+                    }
                     s_lastKnownSpeedSlot = curSlot;
-                    if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
                 }
                 else if (s_lastKnownSpeedSlot < 0)
                 {
                     s_lastKnownSpeedSlot = curSlot;
+                }
+                else if (s_trainerSpeedOverride && curSlot == s_trainerTargetSlot)
+                {
+                    if (!ReadScsPaused(inst))
+                    {
+                        float fSpd = ReadSlotFieldSpeed(inst, curSlot);
+                        float ts = ReadUnityTimeScale();
+                        if (Math.Abs(fSpd - s_trainerTargetSpeed) > 0.05f)
+                            WriteSlotFieldSpeed(inst, curSlot, s_trainerTargetSpeed);
+                        if (ts > 0.01f && Math.Abs(ts - s_trainerTargetSpeed) > 0.05f)
+                            WriteUnityTimeScale(s_trainerTargetSpeed);
+                    }
                 }
             }
             catch { }
@@ -14399,30 +14550,19 @@ namespace ONIPreviewHelper
             slot = 0;
             activeSpd = 1f;
             if (scsInst == null) return;
-            try
+            paused = ReadScsPaused(scsInst);
+            slot = ReadScsSlot(scsInst);
+            float fieldSpd = ReadSlotFieldSpeed(scsInst, slot);
+            if (!paused)
             {
-                if (s_mScsGetPaused != null)
-                {
-                    object pv = s_mScsGetPaused.Invoke(scsInst, null);
-                    if (pv is bool) paused = (bool)pv;
-                }
+                float ts = ReadUnityTimeScale();
+                activeSpd = ts > 0.05f ? ts : fieldSpd;
             }
-            catch { }
-            try
+            else
             {
-                if (s_mScsGetSpeed != null)
-                    slot = Convert.ToInt32(s_mScsGetSpeed.Invoke(scsInst, null));
+                activeSpd = (s_trainerSpeedOverride && slot == s_trainerTargetSlot) ? s_trainerTargetSpeed : fieldSpd;
             }
-            catch { slot = 0; }
-            try
-            {
-                if (slot == 0 && s_fScsNorm != null) activeSpd = Convert.ToSingle(s_fScsNorm.GetValue(scsInst));
-                else if (slot == 1 && s_fScsFast != null) activeSpd = Convert.ToSingle(s_fScsFast.GetValue(scsInst));
-                else if (slot == 2 && s_fScsUltra != null) activeSpd = Convert.ToSingle(s_fScsUltra.GetValue(scsInst));
-                else activeSpd = slot == 0 ? 1f : (slot == 1 ? 2f : 3f);
-            }
-            catch { activeSpd = slot == 0 ? 1f : (slot == 1 ? 2f : 3f); }
-            if (activeSpd <= 0.01f) activeSpd = slot == 0 ? 1f : (slot == 1 ? 2f : 3f);
+            if (activeSpd <= 0.01f) activeSpd = DefaultSlotSpeed(slot);
         }
 
         static void ApplyManagedGameSpeed(float speed)
@@ -14434,20 +14574,29 @@ namespace ONIPreviewHelper
             if (inst != null)
             {
                 EnsureSpeedControlHooked(inst);
-                ResetSpeedPresetFields(inst);
+                RestoreTrainerSpeedOverride(inst);
                 int slot = speed <= 1.25f ? 0 : (speed <= 2.50f ? 1 : 2);
-                try
+                float slotBase = ReadSlotFieldSpeed(inst, slot);
+                if (Math.Abs(speed - slotBase) > 0.01f)
                 {
-                    if (slot == 0 && s_fScsNorm != null) s_fScsNorm.SetValue(inst, speed);
-                    else if (slot == 1 && s_fScsFast != null) s_fScsFast.SetValue(inst, speed);
-                    else if (slot == 2 && s_fScsUltra != null) s_fScsUltra.SetValue(inst, speed);
+                    s_savedSlotPrevVal = slotBase;
+                    s_trainerTargetSlot = slot;
+                    s_trainerTargetSpeed = speed;
+                    s_trainerSpeedOverride = true;
+                    WriteSlotFieldSpeed(inst, slot, speed);
                 }
-                catch { }
+                else
+                {
+                    s_trainerSpeedOverride = false;
+                    s_trainerTargetSlot = -1;
+                    s_savedSlotPrevVal = -1f;
+                }
                 s_lastKnownSpeedSlot = slot;
                 s_suppressScsBtnHook = true;
                 try
                 {
                     if (s_mScsSetSpeed != null) s_mScsSetSpeed.Invoke(inst, new object[] { slot });
+                    else if (s_fScsSpeed != null) s_fScsSpeed.SetValue(inst, slot);
                     if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
                 }
                 catch { }
@@ -14455,29 +14604,12 @@ namespace ONIPreviewHelper
                 {
                     s_suppressScsBtnHook = false;
                 }
-                try
-                {
-                    if (s_mScsGetPaused != null)
-                    {
-                        object pv = s_mScsGetPaused.Invoke(inst, null);
-                        if (pv is bool) isPaused = (bool)pv;
-                    }
-                }
-                catch { }
+                if (s_trainerSpeedOverride && Math.Abs(ReadSlotFieldSpeed(inst, slot) - speed) > 0.05f)
+                    WriteSlotFieldSpeed(inst, slot, speed);
+                isPaused = ReadScsPaused(inst);
             }
             if (!isPaused)
-            {
-                try
-                {
-                    Type tTime = ResolveUnityType("UnityEngine.Time");
-                    if (tTime != null)
-                    {
-                        PropertyInfo pTs = tTime.GetProperty("timeScale", ALL);
-                        if (pTs != null) pTs.SetValue(null, speed, null);
-                    }
-                }
-                catch { }
-            }
+                WriteUnityTimeScale(speed);
         }
 
         static void InvokeScsTogglePause(object scsInst)
@@ -14520,13 +14652,14 @@ namespace ONIPreviewHelper
                 bool p0; int curSlot; float curSpd;
                 ReadSpeedControlState(inst, out p0, out curSlot, out curSpd);
                 int nextSlot = (Math.Abs(curSpd - 1f) > 0.05f && curSpd < 1f) ? 0 : ((curSlot + 1) % 3);
-                ResetSpeedPresetFields(inst);
+                RestoreTrainerSpeedOverride(inst);
                 s_lastKnownSpeedSlot = nextSlot;
                 try { if (s_mScsPlaySound != null) s_mScsPlaySound.Invoke(inst, new object[] { (float)(nextSlot + 1) }); } catch { }
                 s_suppressScsBtnHook = true;
                 try
                 {
                     if (s_mScsSetSpeed != null) s_mScsSetSpeed.Invoke(inst, new object[] { nextSlot });
+                    else if (s_fScsSpeed != null) s_fScsSpeed.SetValue(inst, nextSlot);
                     if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(inst, null);
                 }
                 catch { }

@@ -892,6 +892,7 @@ static HANDLE g_cmd_done_evt = 0;
 static volatile LONG g_cmd_seq = 0;
 static volatile LONG g_cmd_done_seq = 0;
 static volatile int g_cmd_result = 0;
+static volatile LONG g_pending_disconnect_cleanup = 0;
 
 static int qc_enqueue(QcCmd c) {
     LONG h = g_qc_head, t = g_qc_tail;
@@ -1275,6 +1276,12 @@ static int feature_put(int cell, int hash, float mass, float temp) {
 static int feature_speed(float speed) {
     if (speed < 0.1f) speed = 0.1f;
     if (speed > 100.0f) speed = 100.0f;
+    char cmd[64];
+    char out[256];
+    snprintf(cmd, sizeof(cmd), "SPEEDCTL set:%.2f", speed);
+    out[0] = 0;
+    if (run_helper_exec(cmd, out, sizeof(out)) == 1 && !strncmp(out, "OK", 2))
+        return (int)(speed * 100.0f + 0.5f);
     int is_paused = 0;
     MonoClass* spd = cls("", "SpeedControlScreen");
     MonoMethod* setspd = spd ? m_class_get_method(spd, "SetSpeed", 1) : 0;
@@ -2392,11 +2399,18 @@ static void game_update_hook(MonoObject* self) {
     }
     QcCmd c;
     while (qc_dequeue(&c)) qc_dispatch(&c);
+    if (InterlockedExchange(&g_pending_disconnect_cleanup, 0) != 0) {
+        QcCmd cc; memset(&cc, 0, sizeof(cc)); cc.type = QC_CLEANUP;
+        cc.i1 = 1; cc.i2 = 1; cc.f1 = 1.f; cc.f2 = 1.f;
+        qc_dispatch(&cc);
+    }
     unsigned int f = (unsigned int)(++g_frame);
     if ((f & 31u) == 0u) {
         if (g_stress_cap >= 0.f) clamp_stress_all(g_stress_cap);
         int tickMask = g_survival_mask | (g_printpod_lock ? 256 : 0) | g_logistics_mask;
-        if (tickMask != 0) run_helper_tick(tickMask);
+        run_helper_tick(tickMask);
+    } else if ((f & 7u) == 0u) {
+        run_helper_tick(0);
     }
     ((void(*)(MonoObject*))g_game_update_tramp)(self);
 }
@@ -2606,7 +2620,7 @@ static int run_helper_starmap(const char* inStr, char* outBuf, int outCap) {
 }
 
 static void run_helper_tick(int mask) {
-    if (!g_helper_tick_main || mask == 0) return;
+    if (!g_helper_tick_main) return;
     void* a[1] = { &mask };
     MonoObject* exc = 0;
     m_runtime_invoke(g_helper_tick_main, 0, a, &exc);
@@ -3426,13 +3440,151 @@ static void proc_cmd(char* buf, char* out, int outsz) {
     snprintf(out, outsz, "ERR unknown");
 }
 
-// ---------------- pipe server ----------------
+// ---------------- client PID watchdog & pipe server ----------------
+// NOTE: Bridge.Cmd() opens a short-lived named pipe per RPC, so closing a pipe
+// connection MUST NOT be treated as trainer exit. Watch the actual client process
+// handle via KERNEL32 APIs and clean up only when the trainer exits unexpectedly.
+typedef BOOL (WINAPI *PFN_GetNamedPipeClientProcessId)(HANDLE, PULONG);
+static PFN_GetNamedPipeClientProcessId g_pfnGetNamedPipeClientProcessId = 0;
+static volatile LONG g_npcpid_resolved = 0;
+static CRITICAL_SECTION g_client_cs;
+static DWORD g_client_pid = 0;
+static DWORD g_clean_exit_pid = 0;
+static HANDLE g_client_proc = 0;
+static HANDLE g_client_wake_evt = 0;
+static volatile LONG g_client_watch_started = 0;
+
+static void trigger_client_disconnect_cleanup(DWORD exitedPid) {
+    logf("client_watch: trainer pid=%lu exited unexpectedly -> cleanup", (unsigned long)exitedPid);
+    g_survival_mask = 0;
+    g_logistics_mask = 0;
+    g_printpod_lock = 0;
+    g_stress_cap = -1.f;
+    if (g_runtime_mode == 2) {
+        if (g_coreclr_dispatch) {
+            char tmp[256];
+            coreclr_call("__CLIENT_DISCONNECTED__", tmp, sizeof(tmp));
+        }
+    } else if (g_game_update_tramp) {
+        // Defer QC_CLEANUP to game_update_hook (no Mono calls or g_qc_head race off-thread).
+        InterlockedExchange(&g_pending_disconnect_cleanup, 1);
+    }
+}
+
+static DWORD WINAPI client_watch_thread(void* p) {
+    (void)p;
+    for (;;) {
+        HANDLE hWatch = 0;
+        DWORD watchPid = 0;
+        EnterCriticalSection(&g_client_cs);
+        if (g_client_proc && g_client_pid) {
+            if (DuplicateHandle(GetCurrentProcess(), g_client_proc, GetCurrentProcess(),
+                                &hWatch, SYNCHRONIZE, FALSE, 0)) {
+                watchPid = g_client_pid;
+            } else {
+                hWatch = 0;
+            }
+        }
+        LeaveCriticalSection(&g_client_cs);
+
+        if (!hWatch) {
+            if (g_client_wake_evt) WaitForSingleObject(g_client_wake_evt, INFINITE);
+            else Sleep(250);
+            continue;
+        }
+
+        HANDLE hs[2] = { hWatch, g_client_wake_evt };
+        DWORD r = WaitForMultipleObjects(2, hs, FALSE, INFINITE);
+        CloseHandle(hWatch);
+
+        if (r == WAIT_OBJECT_0) {
+            bool shouldCleanup = false;
+            bool cleanExit = false;
+            EnterCriticalSection(&g_client_cs);
+            if (g_client_pid == watchPid) {
+                cleanExit = (g_clean_exit_pid == watchPid);
+                shouldCleanup = !cleanExit;
+                g_client_pid = 0;
+                g_clean_exit_pid = 0;
+                if (g_client_proc) {
+                    CloseHandle(g_client_proc);
+                    g_client_proc = 0;
+                }
+            }
+            LeaveCriticalSection(&g_client_cs);
+
+            if (shouldCleanup)
+                trigger_client_disconnect_cleanup(watchPid);
+            else if (cleanExit)
+                logf("client_watch: trainer pid=%lu exited cleanly", (unsigned long)watchPid);
+        }
+    }
+    return 0;
+}
+
+static void register_pipe_client(HANDLE hPipe, DWORD* outPid) {
+    if (outPid) *outPid = 0;
+    if (InterlockedCompareExchange(&g_npcpid_resolved, 1, 0) == 0) {
+        HMODULE k32 = GetModuleHandleA("kernel32.dll");
+        if (k32) {
+            g_pfnGetNamedPipeClientProcessId =
+                (PFN_GetNamedPipeClientProcessId)GetProcAddress(k32, "GetNamedPipeClientProcessId");
+        }
+    }
+    if (!g_pfnGetNamedPipeClientProcessId) return;
+    ULONG cpidUl = 0;
+    if (!g_pfnGetNamedPipeClientProcessId(hPipe, &cpidUl)) return;
+    DWORD cpid = (DWORD)cpidUl;
+    if (cpid == 0 || cpid == GetCurrentProcessId()) return;
+    if (outPid) *outPid = cpid;
+
+    EnterCriticalSection(&g_client_cs);
+    if (cpid == g_client_pid && g_client_proc != 0) {
+        LeaveCriticalSection(&g_client_cs);
+        return;
+    }
+    HANDLE hp = OpenProcess(SYNCHRONIZE, FALSE, cpid);
+    if (g_client_proc) {
+        CloseHandle(g_client_proc);
+        g_client_proc = 0;
+    }
+    g_client_pid = cpid;
+    g_client_proc = hp;
+    g_clean_exit_pid = 0;
+    LeaveCriticalSection(&g_client_cs);
+
+    if (hp != 0) {
+        if (InterlockedCompareExchange(&g_client_watch_started, 1, 0) == 0) {
+            HANDLE th = CreateThread(0, 0, client_watch_thread, 0, 0, 0);
+            if (th) CloseHandle(th);
+            else InterlockedExchange(&g_client_watch_started, 0);
+        }
+        if (g_client_wake_evt) SetEvent(g_client_wake_evt);
+    }
+}
+
+static void note_client_command(DWORD cpid, const char* cmd) {
+    if (cpid == 0 || !cmd) return;
+    EnterCriticalSection(&g_client_cs);
+    if (cpid == g_client_pid) {
+        if (!_strnicmp(cmd, "CLEANUP", 7)) {
+            g_clean_exit_pid = cpid;
+        } else {
+            g_clean_exit_pid = 0;
+            InterlockedExchange(&g_pending_disconnect_cleanup, 0);
+        }
+    }
+    LeaveCriticalSection(&g_client_cs);
+}
+
 // NOTE: do NOT mono_thread_detach around the blocking pipe waits. Detach runs
 // Mono thread cleanup (finalizers etc.) on this thread; SimDLL native code
 // reached that way asserts thread affinity and raises a fatal SimDLL crash
 // (2026-11-24 12:56 dump: pipe_gc_detach -> mono_thread_detach -> SimDLL fatal).
 // The thread stays attached for the whole pipe loop, as in all verified builds.
 static DWORD WINAPI pipe_thread(void* p) {
+    InitializeCriticalSection(&g_client_cs);
+    g_client_wake_evt = CreateEventA(0, FALSE, FALSE, 0);
     char name[256];
     HMODULE base = 0;
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -3453,6 +3605,8 @@ static DWORD WINAPI pipe_thread(void* p) {
             h = INVALID_HANDLE_VALUE;
             continue;
         }
+        DWORD cpid = 0;
+        register_pipe_client(h, &cpid);
         for (;;) {
             // 复核 BR-03：消息模式管道按消息返回；原先 2048 字节缓冲会把 >2047 字节的
             // PREVIEW/BATCHPOI 等负载当作断线。与客户端 64K 读写缓冲对齐。
@@ -3460,26 +3614,11 @@ static DWORD WINAPI pipe_thread(void* p) {
             DWORD n = 0;
             if (!ReadFile(h, buf, sizeof(buf) - 1, &n, 0) || n == 0) break;
             buf[n] = 0;
+            note_client_command(cpid, buf);
             char out[65536];
             proc_cmd(buf, out, sizeof(out));
             DWORD w = 0;
             if (!WriteFile(h, out, (DWORD)strlen(out) + 1, &w, 0)) break;
-        }
-        // 修改器断开（关闭/崩溃）时立刻停止每帧校准并把 Helper 状态清零，避免镜头/倍速/物流被永久锁死
-        g_survival_mask = 0;
-        g_logistics_mask = 0;
-        g_printpod_lock = 0;
-        g_stress_cap = -1.f;
-        if (g_runtime_mode == 2) {
-            if (g_coreclr_dispatch) {
-                char tmp[256];
-                coreclr_call("__CLIENT_DISCONNECTED__", tmp, sizeof(tmp));
-            }
-        } else if (g_game_update_tramp && game_instance()) {
-            // Mono：在本进程下一帧主线程恢复速度/士气/helper 状态（不可在 pipe_thread 调 Unity/Mono）
-            QcCmd cc; memset(&cc, 0, sizeof(cc)); cc.type = QC_CLEANUP;
-            cc.i1 = 1; cc.i2 = 1; cc.f1 = 1.f; cc.f2 = 1.f;
-            qc_enqueue(cc);
         }
         DisconnectNamedPipe(h);
     }

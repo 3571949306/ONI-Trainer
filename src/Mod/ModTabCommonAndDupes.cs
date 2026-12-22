@@ -66,9 +66,11 @@ namespace ONITrainerMod
         float _nextProtectStatusPollAt;
         bool _printPodLock;
 
-        static readonly float[] ModSpeedStops = new float[] { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 6f, 7f };
-        static readonly float[] ModSpeedWeights = new float[] { 0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10.25f, 11.5f };
+        static readonly float[] ModSpeedStops = new float[] { 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f };
+        static readonly float[] ModSpeedWeights = new float[] { 0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f };
         bool _speedDragging;
+        float _speedDragPreview = 1f;
+        int _speedCtrlId;
 
         readonly List<DupeSkillRow> _dupesSkill = new List<DupeSkillRow>();
         readonly List<DupeFullRow> _dupesFull = new List<DupeFullRow>();
@@ -103,12 +105,15 @@ namespace ONITrainerMod
             GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
             GUILayout.Label(ModL10n.T("科技解锁与游戏倍速", "Research & Game Speed"), ModUiTheme.HeaderBarStyle, GUILayout.ExpandWidth(true));
-            bool spdOn = Math.Abs(_speedActive - 1f) > 0.01f;
-            string spdFmt = _speedActive.ToString("0.##", CultureInfo.InvariantCulture) + "×";
-            string spdBadge = _gamePaused
-                ? ModL10n.F("已暂停（预设 {0}）", "Paused ({0})", spdFmt)
-                : (spdOn ? ModL10n.F("当前：{0}", "Active: {0}", spdFmt) : ModL10n.T("当前：1×（空格暂停 / Tab切速）", "Active: 1× (Space / Tab)"));
-            ModUiTheme.DrawBadge(spdBadge, _gamePaused ? 2 : (spdOn ? 1 : 0), GUILayout.Width(196f));
+            float shownSpd = _speedDragging ? _speedDragPreview : _speedActive;
+            bool spdOn = Math.Abs(shownSpd - 1f) > 0.01f;
+            string spdFmt = shownSpd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+            string spdBadge = _speedDragging
+                ? ModL10n.F("倍速：{0}", "Speed: {0}", spdFmt)
+                : (_gamePaused
+                    ? ModL10n.F("已暂停（预设 {0}）", "Paused ({0})", spdFmt)
+                    : (spdOn ? ModL10n.F("当前：{0}", "Active: {0}", spdFmt) : ModL10n.T("当前：1×（空格暂停 / Tab切速）", "Active: 1× (Space / Tab)")));
+            ModUiTheme.DrawBadge(spdBadge, _speedDragging ? 1 : (_gamePaused ? 2 : (spdOn ? 1 : 0)), GUILayout.Width(196f));
             GUILayout.EndHorizontal();
             GUILayout.Space(6f);
 
@@ -135,7 +140,7 @@ namespace ONITrainerMod
             {
                 float spd = ModSpeedStops[i];
                 string lbl = spd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
-                bool on = !_gamePaused && Math.Abs(_speedActive - spd) < 0.03f;
+                bool on = Math.Abs(shownSpd - spd) < 0.03f;
                 if (GUILayout.Button(lbl, on ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Height(22f)))
                     SetGameSpeed(spd);
             }
@@ -765,60 +770,95 @@ namespace ONITrainerMod
             float right = r.xMax - 14f;
             float cy = r.y + 13f;
             float trackW = Math.Max(40f, right - left);
-
-            ModUiTheme.DrawSolidRect(new Rect(left, cy - 2.5f, trackW, 5f), ModUiTheme.Input);
-            int curIdx = 1;
-            float best = Math.Abs(ModSpeedStops[0] - _speedActive);
-            for (int i = 1; i < ModSpeedStops.Length; i++)
-            {
-                float d = Math.Abs(ModSpeedStops[i] - _speedActive);
-                if (d < best) { best = d; curIdx = i; }
-            }
-            float thumbX = left + trackW * (ModSpeedWeights[curIdx] / 11.5f);
-            ModUiTheme.DrawSolidRect(new Rect(left, cy - 2.5f, Math.Max(2f, thumbX - left), 5f), ModUiTheme.Acc);
-            GUIStyle tickLbl = new GUIStyle(ModUiTheme.SubLabelStyle);
-            tickLbl.fontSize = 10;
-            tickLbl.alignment = TextAnchor.MiddleCenter;
-            tickLbl.wordWrap = false;
-            for (int i = 0; i < ModSpeedStops.Length; i++)
-            {
-                float sx = left + trackW * (ModSpeedWeights[i] / 11.5f);
-                float sp = ModSpeedStops[i];
-                bool major = Math.Abs(sp - 0.5f) < 0.01f || Math.Abs(sp - 1f) < 0.01f || Math.Abs(sp - 2f) < 0.01f
-                    || Math.Abs(sp - 3f) < 0.01f || Math.Abs(sp - 4f) < 0.01f || Math.Abs(sp - 5f) < 0.01f
-                    || Math.Abs(sp - 6f) < 0.01f || Math.Abs(sp - 7f) < 0.01f;
-                float h = major ? 10f : 6f;
-                ModUiTheme.DrawSolidRect(new Rect(sx - 1f, cy - h * 0.5f, 2f, h), i <= curIdx ? ModUiTheme.CardDark : ModUiTheme.Sub);
-                if (major)
-                    GUI.Label(new Rect(sx - 18f, cy + 8f, 36f, 16f), sp.ToString("0.#", CultureInfo.InvariantCulture) + "×", tickLbl);
-            }
-            ModUiTheme.DrawCircle(new Rect(thumbX - 7f, cy - 7f, 14f, 14f), ModUiTheme.AccHover);
+            float maxW = ModSpeedWeights[ModSpeedWeights.Length - 1];
 
             Event ev = Event.current;
-            if (ev != null && (ev.type == EventType.MouseDown || (_speedDragging && ev.type == EventType.MouseDrag)) && ev.button == 0)
-            {
-                if (r.Contains(ev.mousePosition) || _speedDragging)
-                {
-                    _speedDragging = true;
-                    float frac = Math.Max(0f, Math.Min(1f, (ev.mousePosition.x - left) / trackW));
-                    float wTarget = frac * 11.5f;
-                    int hit = 0;
-                    float hd = Math.Abs(ModSpeedWeights[0] - wTarget);
-                    for (int i = 1; i < ModSpeedWeights.Length; i++)
-                    {
-                        float d = Math.Abs(ModSpeedWeights[i] - wTarget);
-                        if (d < hd) { hd = d; hit = i; }
-                    }
-                    if (Math.Abs(ModSpeedStops[hit] - _speedActive) > 0.01f)
-                        SetGameSpeed(ModSpeedStops[hit]);
-                    ev.Use();
-                }
-            }
-            else if (ev != null && _speedDragging && ev.type == EventType.MouseUp)
+            int ctrlId = GUIUtility.GetControlID(FocusType.Passive);
+            bool isMouseUpEv = ev != null && (ev.type == EventType.MouseUp || ev.rawType == EventType.MouseUp);
+            if (_speedDragging && !isMouseUpEv && !Input.GetMouseButton(0))
             {
                 _speedDragging = false;
-                ev.Use();
+                _speedCtrlId = 0;
             }
+
+            float shownSpd = _speedDragging ? _speedDragPreview : _speedActive;
+            int curIdx = 0;
+            float best = Math.Abs(ModSpeedStops[0] - shownSpd);
+            for (int i = 1; i < ModSpeedStops.Length; i++)
+            {
+                float d = Math.Abs(ModSpeedStops[i] - shownSpd);
+                if (d < best) { best = d; curIdx = i; }
+            }
+
+            if (ev != null)
+            {
+                EventType et = ev.GetTypeForControl(ctrlId);
+                if (et == EventType.Repaint)
+                {
+                    ModUiTheme.DrawSolidRect(new Rect(left, cy - 2.5f, trackW, 5f), ModUiTheme.Input);
+                    float thumbX = left + trackW * (ModSpeedWeights[curIdx] / maxW);
+                    ModUiTheme.DrawSolidRect(new Rect(left, cy - 2.5f, Math.Max(2f, thumbX - left), 5f), GUI.enabled ? ModUiTheme.Acc : ModUiTheme.Sub);
+                    GUIStyle tickLbl = new GUIStyle(ModUiTheme.SubLabelStyle);
+                    tickLbl.fontSize = 10;
+                    tickLbl.alignment = TextAnchor.MiddleCenter;
+                    tickLbl.wordWrap = false;
+                    for (int i = 0; i < ModSpeedStops.Length; i++)
+                    {
+                        float sx = left + trackW * (ModSpeedWeights[i] / maxW);
+                        float sp = ModSpeedStops[i];
+                        bool major = Math.Abs(sp - 1f) < 0.01f || Math.Abs(sp - 3f) < 0.01f || Math.Abs(sp - 6f) < 0.01f
+                            || Math.Abs(sp - 9f) < 0.01f || Math.Abs(sp - 12f) < 0.01f;
+                        float h = major ? 10f : 6f;
+                        ModUiTheme.DrawSolidRect(new Rect(sx - 1f, cy - h * 0.5f, 2f, h), i <= curIdx ? ModUiTheme.CardDark : ModUiTheme.Sub);
+                        GUI.Label(new Rect(sx - 16f, cy + 8f, 32f, 16f), sp.ToString("0", CultureInfo.InvariantCulture) + "×", tickLbl);
+                    }
+                    ModUiTheme.DrawCircle(new Rect(thumbX - 7f, cy - 7f, 14f, 14f), GUI.enabled ? ModUiTheme.AccHover : ModUiTheme.Sub);
+                }
+                else if (GUI.enabled && et == EventType.MouseDown && ev.button == 0 && r.Contains(ev.mousePosition))
+                {
+                    try { GUIUtility.keyboardControl = 0; } catch { }
+                    GUIUtility.hotControl = ctrlId;
+                    _speedCtrlId = ctrlId;
+                    _speedDragging = true;
+                    float hit = HitModSpeedStop(ev.mousePosition.x, left, trackW, maxW);
+                    _speedDragPreview = hit;
+                    SetGameSpeed(hit);
+                    ev.Use();
+                }
+                else if (_speedDragging && (GUIUtility.hotControl == ctrlId || _speedCtrlId == ctrlId) &&
+                         (et == EventType.MouseDrag || ev.rawType == EventType.MouseDrag))
+                {
+                    float hit = HitModSpeedStop(ev.mousePosition.x, left, trackW, maxW);
+                    _speedDragPreview = hit;
+                    if (Math.Abs(hit - _speedActive) > 0.01f)
+                        SetGameSpeed(hit);
+                    if (et == EventType.MouseDrag) ev.Use();
+                }
+                else if (_speedDragging && isMouseUpEv)
+                {
+                    float commit = HitModSpeedStop(ev.mousePosition.x, left, trackW, maxW);
+                    _speedDragging = false;
+                    _speedCtrlId = 0;
+                    if (GUIUtility.hotControl == ctrlId) GUIUtility.hotControl = 0;
+                    if (Math.Abs(commit - _speedActive) > 0.01f)
+                        SetGameSpeed(commit);
+                    if (et == EventType.MouseUp) ev.Use();
+                }
+            }
+        }
+
+        static float HitModSpeedStop(float mouseX, float left, float trackW, float maxW)
+        {
+            float frac = Math.Max(0f, Math.Min(1f, (mouseX - left) / trackW));
+            float wTarget = frac * maxW;
+            int hit = 0;
+            float hd = Math.Abs(ModSpeedWeights[0] - wTarget);
+            for (int i = 1; i < ModSpeedWeights.Length; i++)
+            {
+                float d = Math.Abs(ModSpeedWeights[i] - wTarget);
+                if (d < hd) { hd = d; hit = i; }
+            }
+            return ModSpeedStops[hit];
         }
 
         void ApplySpeedStatusPayload(string p)
@@ -843,6 +883,7 @@ namespace ONITrainerMod
 
         void PollSpeedStatusMod()
         {
+            if (_speedDragging) return;
             string p, e;
             if (ExecOk("HELPERCMD SPEEDCTL status", out p, out e))
                 ApplySpeedStatusPayload(p);
@@ -874,18 +915,26 @@ namespace ONITrainerMod
 
         void SetGameSpeed(float spd)
         {
+            spd = Math.Max(1f, Math.Min(12f, spd));
+            try { GUIUtility.keyboardControl = 0; } catch { }
             string fmt = spd.ToString("0.##", CultureInfo.InvariantCulture);
             string p, e;
             if (ExecOk("HELPERCMD SPEEDCTL set:" + fmt, out p, out e))
             {
                 ApplySpeedStatusPayload(p);
-                _speedActive = spd;
-                Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
+                string shown = _speedActive.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+                if (_gamePaused)
+                    Log(ModL10n.F("[完成] 预设倍速已设为 {0}（当前已暂停，按 Space 继续生效）", "[Done] Speed preset: {0} (paused, press Space)", shown), true);
+                else
+                    Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + shown, true);
             }
             else if (ExecOk("SPEED " + fmt, out p, out e))
             {
                 _speedActive = spd;
-                Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
+                if (_gamePaused)
+                    Log(ModL10n.F("[完成] 预设倍速已设为 {0}×（当前已暂停，按 Space 继续生效）", "[Done] Speed preset: {0}× (paused, press Space)", fmt), true);
+                else
+                    Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }

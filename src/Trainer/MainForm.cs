@@ -288,6 +288,10 @@ namespace ONITrainer
         System.Windows.Forms.Timer _speedSyncTimer;
         int _gameStatePolling;
         int _speedSyncPolling;
+        readonly object _speedApplyLock = new object();
+        float _pendingSpeedVal = 1f;
+        bool _hasPendingSpeed;
+        int _speedApplying;
         IMessageFilter _speedKeyFilter;
         RichTextBox _log;
         NumericUpDown _numStress, _numMorale, _numMoraleExp, _numMass, _numTemp;
@@ -393,7 +397,7 @@ namespace ONITrainer
                         bool hasSpd, pFlag;
                         float spdVal;
                         ParseSpeedStatus(resp, out hasSpd, out pFlag, out spdVal);
-                        if (hasSpd)
+                        if (hasSpd && Thread.VolatileRead(ref _speedApplying) == 0 && (_sldSpeed == null || !_sldSpeed.IsDragging))
                         {
                             _gamePaused = pFlag;
                             _currentSpeed = spdVal;
@@ -544,6 +548,7 @@ namespace ONITrainer
             {
                 Multiline = true,
                 ReadOnly = true,
+                TabStop = false,
                 ScrollBars = RichTextBoxScrollBars.Vertical,
                 BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(14, 26),
@@ -619,7 +624,7 @@ namespace ONITrainer
             {
                 string fmt = UiStepSlider.FormatSpeed(v);
                 SetToggleBadge(_lblSpeedState, Math.Abs(v - 1f) > 0.01f,
-                    Math.Abs(v - 1f) > 0.01f ? ("拖动：" + fmt + "x（松开生效）") : "当前：1x（空格暂停 / Tab切速）");
+                    Math.Abs(v - 1f) > 0.01f ? ("当前：" + fmt + "x") : "当前：1x（空格暂停 / Tab切速）");
             };
             _sldSpeed.StepCommitted += v => ApplySpeed(v);
             gTechSpeed.Controls.Add(_sldSpeed);
@@ -1118,7 +1123,7 @@ namespace ONITrainer
                 "• 直接启动游戏并进入存档，顶部状态条会自动变绿显示已就绪。\r\n" +
                 "• 如同时使用 OniMoono，请确保启动器里的 Sandbox 选项设为关闭 (Off)。\r\n" +
                 "• 点击「设置」可切换简体中文 / English 界面，随时可再次打开本引导。",
-                "• 常用基础：一键解锁全部科技 [F5]、解锁选中前置路径 [F9]、0.5x–7x 滑动挡位倍速。\r\n" +
+                "• 常用基础：一键解锁全部科技 [F5]、解锁选中前置路径 [F9]、1x–12x 滑动挡位倍速。\r\n" +
                 "• 技能与打印舱：全体技能点 +1 [F6]、全学满 [F7]、打印舱立刻就绪与重抽。\r\n" +
                 "• 游戏内浮窗：在桌面/无边框游戏上方悬浮快捷面板；Alt+~ 显隐，Alt+Z 展开，\r\n" +
                 "  Ctrl+Alt+~ 开启/关闭鼠标穿透，可自由拖动位置。",
@@ -1141,7 +1146,7 @@ namespace ONITrainer
                 "• Launch Oxygen Not Included and load any save; the top badge turns green automatically.\r\n" +
                 "• If using OniMoono, keep Sandbox turned Off in its launcher settings.\r\n" +
                 "• Switch between English & Simplified Chinese anytime inside Settings.",
-                "• Quick Basics: Unlock All Research [F5], Tech Prereqs [F9], 0.5x–7x stepped speed slider.\r\n" +
+                "• Quick Basics: Unlock All Research [F5], Tech Prereqs [F9], 1x–12x stepped speed slider.\r\n" +
                 "• Skills & Pod: +1 Skill Point [F6], Max All Skills [F7], instant pod & care reroll.\r\n" +
                 "• Mini Floating HUD: Alt+~ toggles HUD, Alt+Z expands quick drawer,\r\n" +
                 "  Ctrl+Alt+~ toggles click-through; drag top bar to reposition.",
@@ -2200,12 +2205,25 @@ namespace ONITrainer
                         ApplySpeed(3f);
                         return;
                     case 12:
-                        SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(7f); });
-                        ApplySpeed(7f);
+                        SetUi(() => { if (_sldSpeed != null) _sldSpeed.SetValueSilently(12f); });
+                        ApplySpeed(12f);
                         return;
                 }
             }
             base.WndProc(ref m);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if ((keyData == Keys.Tab || keyData == Keys.Space) &&
+                !_closing && !IsDisposed && _inSave && _bridge != null &&
+                !IsEditableTextControl(ActiveControl))
+            {
+                if (keyData == Keys.Space) TogglePauseFromUi();
+                else CycleSpeedFromUi();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         // ---------- Automatic game & save detection loop ----------
@@ -3469,31 +3487,51 @@ namespace ONITrainer
         }
 
         // ---------- Speed & Pause ----------
+        internal static bool IsEditableTextControl(Control ctl)
+        {
+            Control cur = ctl;
+            while (cur != null)
+            {
+                TextBoxBase tb = cur as TextBoxBase;
+                if (tb != null) return !tb.ReadOnly;
+                if (cur is UpDownBase || cur is NumericUpDown) return true;
+                ComboBox cb = cur as ComboBox;
+                if (cb != null && cb.DropDownStyle != ComboBoxStyle.DropDownList) return true;
+                cur = cur.Parent;
+            }
+            return false;
+        }
+
         sealed class TrainerSpeedKeyFilter : IMessageFilter
         {
             const int WM_KEYDOWN = 0x0100;
+            const int WM_CHAR = 0x0102;
             readonly MainForm _owner;
+            int _swallowCharKey;
+            int _swallowCharTick;
 
             public TrainerSpeedKeyFilter(MainForm owner)
             {
                 _owner = owner;
             }
 
-            static bool IsTextInputControl(Control ctl)
-            {
-                Control cur = ctl;
-                while (cur != null)
-                {
-                    if (cur is TextBoxBase || cur is UpDownBase || cur is NumericUpDown) return true;
-                    ComboBox cb = cur as ComboBox;
-                    if (cb != null && cb.DropDownStyle != ComboBoxStyle.DropDownList) return true;
-                    cur = cur.Parent;
-                }
-                return false;
-            }
-
             public bool PreFilterMessage(ref Message m)
             {
+                if (m.Msg == WM_CHAR)
+                {
+                    if (_swallowCharKey != 0)
+                    {
+                        int elapsed = unchecked(Environment.TickCount - _swallowCharTick);
+                        int ch = (int)m.WParam;
+                        if (elapsed <= 100 && ch == _swallowCharKey)
+                        {
+                            _swallowCharKey = 0;
+                            return true;
+                        }
+                        if (elapsed > 100) _swallowCharKey = 0;
+                    }
+                    return false;
+                }
                 if (m.Msg != WM_KEYDOWN) return false;
                 if (_owner == null || _owner._closing || _owner.IsDisposed) return false;
                 if (!_owner._inSave || _owner._bridge == null) return false;
@@ -3502,10 +3540,16 @@ namespace ONITrainer
                 Keys key = (Keys)((int)m.WParam & (int)Keys.KeyCode);
                 if (key != Keys.Space && key != Keys.Tab) return false;
 
-                Control ctl = Control.FromHandle(m.HWnd);
-                if (IsTextInputControl(ctl)) return false;
+                Control ctl = Control.FromChildHandle(m.HWnd);
+                if (ctl == null && Form.ActiveForm != null) ctl = Form.ActiveForm.ActiveControl;
+                Form top = ctl != null ? ctl.FindForm() : Form.ActiveForm;
+                if (top != _owner && (top == null || top != _owner._overlayForm)) return false;
 
-                // Ignore key auto-repeat while holding Space/Tab down.
+                if (IsEditableTextControl(ctl)) return false;
+
+                // Swallow paired WM_CHAR ('\t' / ' ') and ignore key auto-repeat while held.
+                _swallowCharKey = (int)key;
+                _swallowCharTick = Environment.TickCount;
                 if (((long)m.LParam & 0x40000000L) != 0) return true;
 
                 if (key == Keys.Space)
@@ -3552,7 +3596,7 @@ namespace ONITrainer
             SetUi(() =>
             {
                 if (_closing || IsDisposed) return;
-                if (_sldSpeed != null) _sldSpeed.SetValueSilently(_currentSpeed);
+                if (_sldSpeed != null && !_sldSpeed.IsDragging) _sldSpeed.SetValueSilently(_currentSpeed);
                 string fmt = UiStepSlider.FormatSpeed(_currentSpeed);
                 if (_btnPause != null)
                 {
@@ -3572,6 +3616,7 @@ namespace ONITrainer
         void PollSpeedStatus()
         {
             if (_closing || IsDisposed || _busy || !_inSave || _bridge == null) return;
+            if (Thread.VolatileRead(ref _speedApplying) != 0 || (_sldSpeed != null && _sldSpeed.IsDragging)) return;
             if (Interlocked.CompareExchange(ref _speedSyncPolling, 1, 0) != 0) return;
             Bridge br = _bridge;
             ThreadPool.QueueUserWorkItem(delegate
@@ -3581,6 +3626,7 @@ namespace ONITrainer
                     string err;
                     string resp = br.RunHelperCmd("SPEEDCTL status", out err, 1200);
                     if (_closing || IsDisposed || !IsHandleCreated) return;
+                    if (Thread.VolatileRead(ref _speedApplying) != 0 || (_sldSpeed != null && _sldSpeed.IsDragging)) return;
                     bool hasSpd, pFlag;
                     float spdVal;
                     ParseSpeedStatus(resp, out hasSpd, out pFlag, out spdVal);
@@ -3663,44 +3709,90 @@ namespace ONITrainer
 
         void ApplySpeed(float v)
         {
-            float spd = Math.Max(0.5f, Math.Min(7f, v));
-            string fmt = UiStepSlider.FormatSpeed(spd);
+            float spd = Math.Max(1f, Math.Min(12f, v));
             if (!EnsureReady())
             {
                 UpdateSpeedUiState();
                 return;
             }
-            RunBg("设置游戏倍速", () =>
+            lock (_speedApplyLock)
             {
-                string err;
-                string hResp = _bridge.RunHelperCmd("SPEEDCTL set:" + fmt, out err, 3000);
-                bool hasSpd, pFlag;
-                float spdVal;
-                ParseSpeedStatus(hResp, out hasSpd, out pFlag, out spdVal);
-                if (hasSpd)
+                _pendingSpeedVal = spd;
+                _hasPendingSpeed = true;
+            }
+            if (Interlocked.CompareExchange(ref _speedApplying, 1, 0) != 0) return;
+            Bridge br = _bridge;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
                 {
-                    _gamePaused = pFlag;
-                    _currentSpeed = spdVal;
-                    _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
-                    UpdateSpeedUiState();
-                    Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + fmt + "x");
-                    NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + fmt + "x"));
-                    return;
+                    while (!_closing && !IsDisposed && br != null)
+                    {
+                        float target;
+                        lock (_speedApplyLock)
+                        {
+                            if (!_hasPendingSpeed) break;
+                            target = _pendingSpeedVal;
+                            _hasPendingSpeed = false;
+                        }
+                        string fmt = UiStepSlider.FormatSpeed(target);
+                        string err;
+                        string hResp = br.RunHelperCmd("SPEEDCTL set:" + fmt, out err, 3000);
+                        bool hasSpd, pFlag;
+                        float spdVal;
+                        ParseSpeedStatus(hResp, out hasSpd, out pFlag, out spdVal);
+                        if (hasSpd)
+                        {
+                            _gamePaused = pFlag;
+                            _currentSpeed = spdVal;
+                            _speedApplied = (Math.Abs(spdVal - 1f) > 0.01f);
+                            UpdateSpeedUiState();
+                            string shown = UiStepSlider.FormatSpeed(spdVal);
+                            if (pFlag)
+                            {
+                                Log("[完成] 预设倍速已设为 " + shown + "x（当前已暂停，按空格继续生效）");
+                                NotifyInGame("预设倍速 " + shown + "x（暂停中）");
+                            }
+                            else
+                            {
+                                Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + shown + "x");
+                                NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + shown + "x"));
+                            }
+                            continue;
+                        }
+                        string resp = br.Cmd("SPEED " + fmt, 1000, 4000);
+                        int res;
+                        if (ParseDone(resp, out res))
+                        {
+                            _currentSpeed = target;
+                            _speedApplied = (Math.Abs(target - 1f) > 0.01f);
+                            UpdateSpeedUiState();
+                            if (_gamePaused)
+                            {
+                                Log("[完成] 预设倍速已设为 " + fmt + "x（当前已暂停，按空格继续生效）");
+                                NotifyInGame("预设倍速 " + fmt + "x（暂停中）");
+                            }
+                            else
+                            {
+                                Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + fmt + "x");
+                                NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + fmt + "x"));
+                            }
+                        }
+                        else
+                        {
+                            UpdateSpeedUiState();
+                            Log("[失败] 设置倍速：" + ErrReason(resp));
+                        }
+                    }
                 }
-                string resp = _bridge.Cmd("SPEED " + fmt, 1000, 4000);
-                int res;
-                if (ParseDone(resp, out res))
+                catch { }
+                finally
                 {
-                    _currentSpeed = spd;
-                    _speedApplied = (Math.Abs(spd - 1f) > 0.01f);
-                    UpdateSpeedUiState();
-                    Log(!_speedApplied ? "[完成] 游戏倍速已恢复 1x" : "[完成] 游戏倍速已设为 " + fmt + "x");
-                    NotifyInGame(!_speedApplied ? "倍速已恢复 1x" : ("倍速 " + fmt + "x"));
-                }
-                else
-                {
-                    UpdateSpeedUiState();
-                    Log("[失败] 设置倍速：" + ErrReason(resp));
+                    bool rerun = false;
+                    Interlocked.Exchange(ref _speedApplying, 0);
+                    lock (_speedApplyLock) { rerun = _hasPendingSpeed; }
+                    if (rerun && !_closing && !IsDisposed && _inSave)
+                        ApplySpeed(_pendingSpeedVal);
                 }
             });
         }

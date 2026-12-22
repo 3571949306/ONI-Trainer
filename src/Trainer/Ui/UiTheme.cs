@@ -296,26 +296,29 @@ namespace ONITrainer.Ui
         }
     }
 
-    // 非等距分档倍速滑块（0.5x~7x，5x 之前区间更长，支持拖动、点击、滚轮与方向键）
+    // 分档倍速滑块（1x~12x，支持拖动、点击、滚轮与方向键）
     public sealed class UiStepSlider : Control
     {
         public static readonly float[] DefaultStops = new float[]
         {
-            0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 6f, 7f
+            1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f
         };
 
         public static readonly float[] DefaultPositions = new float[]
         {
-            0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10.25f, 11.5f
+            0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f
         };
 
         readonly float[] _stops = DefaultStops;
         readonly float[] _positions = DefaultPositions;
-        readonly float _posMax = 11.5f;
-        int _index = 1; // 1.0x
+        readonly float _posMax = 11f;
+        int _index = 0; // 1.0x
+        int _lastCommittedIndex = -1;
         int _hoverIndex = -1;
         bool _dragging;
         bool _mouseOver;
+
+        public bool IsDragging { get { return _dragging; } }
 
         public event Action<float> StepCommitted;
         public event Action<float> PreviewChanged;
@@ -373,6 +376,7 @@ namespace ONITrainer.Ui
         public void SetValueSilently(float v)
         {
             int idx = NearestStopIndex(v);
+            _lastCommittedIndex = idx;
             if (idx != _index)
             {
                 _index = idx;
@@ -439,6 +443,7 @@ namespace ONITrainer.Ui
         {
             int next = Math.Max(0, Math.Min(_stops.Length - 1, idx));
             _index = next;
+            _lastCommittedIndex = next;
             Invalidate();
             Action<float> cb = StepCommitted;
             if (cb != null) cb(_stops[_index]);
@@ -458,6 +463,7 @@ namespace ONITrainer.Ui
                 Invalidate();
                 RaisePreview();
             }
+            CommitIndex(idx);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -472,6 +478,7 @@ namespace ONITrainer.Ui
                     _index = idx;
                     Invalidate();
                     RaisePreview();
+                    CommitIndex(idx);
                 }
             }
             else if (idx != _hoverIndex)
@@ -487,7 +494,8 @@ namespace ONITrainer.Ui
             if (!_dragging) return;
             _dragging = false;
             Capture = false;
-            if (Enabled) CommitIndex(HitStop(e.X));
+            int idx = HitStop(e.X);
+            if (Enabled && idx != _lastCommittedIndex) CommitIndex(idx);
         }
 
         protected override void OnMouseEnter(EventArgs e)
@@ -603,7 +611,7 @@ namespace ONITrainer.Ui
                     float v = _stops[i];
                     bool isActive = (i == _index);
                     bool isHover = (!_dragging && _hoverIndex == i);
-                    bool isMajor = (Math.Abs(v - 1f) < 0.01f || Math.Abs(v - 5f) < 0.01f);
+                    bool isMajor = (Math.Abs(v - 1f) < 0.01f || Math.Abs(v - 3f) < 0.01f || Math.Abs(v - 12f) < 0.01f);
 
                     float dotR = isMajor ? 2.6f * s : 1.7f * s;
                     Color dotCol = i <= _index ? Color.FromArgb(0x0B, 0x22, 0x1B) : Color.FromArgb(0x52, 0x5E, 0x72);

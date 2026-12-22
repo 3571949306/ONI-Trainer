@@ -95,8 +95,8 @@ namespace ONITrainerMod
                     ModUiTheme.BeginCard(ModL10n.T("2 / 5 · 常用调节与复制人管理", "2 / 5 · Colony Cheats & Duplicant Editor"));
                     DrawGuideLine(ModL10n.T("• 科技与探索：一键解锁全部科技、单独解锁当前选中科技及前置、一键清除全部科技，并支持揭开全图迷雾与完成全间歇泉分析。",
                         "• Research & Exploration: Unlock all tech, unlock selected tech path, reset research, reveal the whole map, and analyze all geysers."));
-                    DrawGuideLine(ModL10n.T("• 倍速与状态：支持 0.5×~7× 分档倍速滑块、打印舱冷却立即清零（可锁定）、全员零压力/锁定压力上限、超高士气与一键补满生命/体力/卡路里。",
-                        "• Speed & Status: Set 0.5x–7x stepped speed slider, clear or lock Printing Pod cooldown, clear stress / cap stress, boost morale, and restore health/stamina/calories."));
+                    DrawGuideLine(ModL10n.T("• 倍速与状态：支持 1×~12× 分档倍速滑块、打印舱冷却立即清零（可锁定）、全员零压力/锁定压力上限、超高士气与一键补满生命/体力/卡路里。",
+                        "• Speed & Status: Set 1x–12x stepped speed slider, clear or lock Printing Pod cooldown, clear stress / cap stress, boost morale, and restore health/stamina/calories."));
                     DrawGuideLine(ModL10n.T("• 建造挖掘提速与复制人保护：支持防活埋脱困、防淹死/窒息、防困死回城、防烫冻免死四项智能防死救援，以及五项生存状态持续锁。",
                         "• Work Speed & Duplicant Protection: Multiplier for building/digging speed, 4 smart anti-death rescues (burial, drowning, trapped, thermal/hazard), and 5 continuous vital locks."));
                     DrawGuideLine(ModL10n.T("• 复制人编辑器：按单个复制人或全体调整技能点、自定义 12 项基础属性数值、添加/移除特质，并支持仿生复制人。",

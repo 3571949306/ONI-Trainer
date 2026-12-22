@@ -82,7 +82,7 @@ namespace ONITrainer
         // Tab 0: 常用
         OverlayChipButton _btnPause;
         readonly OverlayChipButton[] _btnSpeeds = new OverlayChipButton[6];
-        readonly float[] _speedVals = { 0.5f, 1f, 2f, 3f, 5f, 7f };
+        readonly float[] _speedVals = { 1f, 2f, 3f, 5f, 8f, 12f };
         OverlayChipButton _btnStress, _btnMorale, _btnMoraleExp, _btnWork50;
 
         // Tab 1: 复制
@@ -337,7 +337,7 @@ namespace ONITrainer
             for (int i = 0; i < _speedVals.Length; i++)
             {
                 float spd = _speedVals[i];
-                int bw = (i == 0) ? 38 : 35;
+                int bw = (i == 5) ? 38 : 35;
                 OverlayChipButton b = MakeChip(spd.ToString("0.##", CultureInfo.InvariantCulture) + "x", sx, 4, bw, 26);
                 b.Click += (s, e) => RunAction(() => { if (_ctx.ApplySpeed != null) _ctx.ApplySpeed(spd); });
                 _btnSpeeds[i] = b;
@@ -799,7 +799,7 @@ namespace ONITrainer
                         _btnPause.Text = paused ? "▶" : "⏸";
                     }
                     for (int i = 0; i < _speedVals.Length; i++)
-                        if (_btnSpeeds[i] != null) _btnSpeeds[i].Active = ready && !paused && Math.Abs(spd - _speedVals[i]) < 0.03f;
+                        if (_btnSpeeds[i] != null) _btnSpeeds[i].Active = ready && Math.Abs(spd - _speedVals[i]) < 0.03f;
                     if (_btnStress != null) _btnStress.Active = ready && _ctx.GetStressActive != null && _ctx.GetStressActive();
                     if (_btnMorale != null) _btnMorale.Active = ready && _ctx.GetMoraleActive != null && _ctx.GetMoraleActive();
                     if (_btnMoraleExp != null) _btnMoraleExp.Active = ready && _ctx.GetMoraleExpActive != null && _ctx.GetMoraleExpActive();

@@ -799,14 +799,27 @@ namespace ONITrainerMod
                 return;
             }
 
-            if (!ModStorage.HotkeysEnabled) return;
             if (_typingInMod) return;
 
             bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+
+            // When the mouse is over a Mod window (_weBlockedGame == true), KInputManager.devToolFocus suppresses game hotkeys.
+            // Intercept Space / Tab here even when custom Mod hotkeys are disabled so pause & speed cycling still work seamlessly.
+            if (_inSave && _weBlockedGame && !alt && !ctrl && !shift)
+            {
+                if (Input.GetKeyDown(KeyCode.Space)) { ToggleGamePauseMod(); return; }
+                if (Input.GetKeyDown(KeyCode.Tab)) { CycleGameSpeedMod(); return; }
+            }
+
+            if (!ModStorage.HotkeysEnabled) return;
+
             if ((alt && Input.GetKeyDown(KeyCode.BackQuote)) || (ModStorage.HkToggleMain != KeyCode.None && Input.GetKeyDown(ModStorage.HkToggleMain)))
             {
                 _showMain = !_showMain;
                 if (_showMain) _pendingFrontWinId = WIN_MAIN;
+                else { try { GUIUtility.keyboardControl = 0; } catch { } }
                 Log(_showMain
                     ? ModL10n.T("[热键] 已展开主面板", "[Hotkey] Main panel opened")
                     : ModL10n.T("[热键] 已收起主面板", "[Hotkey] Main panel hidden"), false);
@@ -822,17 +835,7 @@ namespace ONITrainerMod
 
             if (alt && Input.GetKeyDown(KeyCode.Alpha1)) { SetGameSpeed(1f); return; }
             if (alt && Input.GetKeyDown(KeyCode.Alpha2)) { SetGameSpeed(3f); return; }
-            if (alt && Input.GetKeyDown(KeyCode.Alpha3)) { SetGameSpeed(7f); return; }
-
-            // When the mouse is over a Mod window (_weBlockedGame == true), KInputManager.devToolFocus suppresses game hotkeys.
-            // Intercept Space / Tab here so pause & speed cycling still work seamlessly without double-triggering.
-            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
-            if (_weBlockedGame && !alt && !ctrl && !shift)
-            {
-                if (Input.GetKeyDown(KeyCode.Space)) { ToggleGamePauseMod(); return; }
-                if (Input.GetKeyDown(KeyCode.Tab)) { CycleGameSpeedMod(); return; }
-            }
+            if (alt && Input.GetKeyDown(KeyCode.Alpha3)) { SetGameSpeed(12f); return; }
 
             if (ModStorage.HkResearchAll != KeyCode.None && Input.GetKeyDown(ModStorage.HkResearchAll)) DoResearchAll();
             else if (ModStorage.HkSkillAdd != KeyCode.None && Input.GetKeyDown(ModStorage.HkSkillAdd)) DoSkillAddAll();
@@ -896,6 +899,24 @@ namespace ONITrainerMod
             }
         }
 
+        bool HasAnyEditableModWindowOpen()
+        {
+            if (_showMain && !_mainShaded && _tabIndex != 0) return true;
+            if (_showTechTree && !_techTreeShaded) return true;
+            if (_showEffSupply && !_effSupplyShaded) return true;
+            if (_showNoManual && !_noManualShaded) return true;
+            if (_showImmReroll && !_immRerollShaded) return true;
+            if (_showDupeProfiles && !_dupeProfilesShaded) return true;
+            if (_showDupeEdit && !_dupeEditShaded) return true;
+            if (_showDupeSkill && !_dupeSkillShaded) return true;
+            if (_showGeyserEdit && !_geyserEditShaded) return true;
+            if (_showDiag && !_diagShaded) return true;
+            if (_showSeed && !_seedShaded) return true;
+            if (_showElemPicker && !_elemPickerShaded) return true;
+            if (_showSettings && !_settingsShaded) return true;
+            return false;
+        }
+
         void SyncInputIsolation()
         {
             Vector2 screenMouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
@@ -938,6 +959,8 @@ namespace ONITrainerMod
             bool typing = false;
             try
             {
+                if (!HasAnyEditableModWindowOpen() && GUIUtility.keyboardControl != 0)
+                    GUIUtility.keyboardControl = 0;
                 imGuiHot = GUIUtility.hotControl != 0;
                 typing = !_mouseDownOutsideMod && (GUIUtility.keyboardControl != 0);
             }
@@ -1043,7 +1066,7 @@ namespace ONITrainerMod
                 else if (k == "stress") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out stress);
                 else if (k == "morale") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out morale);
                 else if (k == "paused") _gamePaused = (v == "1");
-                else if (k == "speed") { float spv; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out spv) && spv > 0.05f) _speedActive = spv; }
+                else if (k == "speed" && !_speedDragging) { float spv; if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out spv) && spv > 0.05f) _speedActive = spv; }
             }
             if (cycle > 0)
             {
@@ -1143,7 +1166,8 @@ namespace ONITrainerMod
             if (_inSave && !_typingInMod && _capturingHotkeyIdx < 0 && topEv != null &&
                 (topEv.type == EventType.KeyDown || topEv.type == EventType.KeyUp) &&
                 !topEv.alt && !topEv.control && !topEv.shift &&
-                (topEv.keyCode == KeyCode.Space || topEv.keyCode == KeyCode.Tab))
+                (topEv.keyCode == KeyCode.Space || topEv.keyCode == KeyCode.Tab ||
+                 topEv.character == ' ' || topEv.character == '\t'))
             {
                 topEv.Use();
             }
@@ -1370,6 +1394,7 @@ namespace ONITrainerMod
             {
                 _showMain = !_showMain;
                 if (_showMain) _pendingFrontWinId = WIN_MAIN;
+                else { try { GUIUtility.keyboardControl = 0; } catch { } }
             }
             GUILayout.EndHorizontal();
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 34f));
@@ -1386,7 +1411,7 @@ namespace ONITrainerMod
                 GUI.Label(new Rect(hdr.x + 12f, hdr.y + 4f, 170f, 24f), ModL10n.T("ONI 修改器", "ONI Trainer"), ModUiTheme.BrandTitleStyle);
                 GUI.Label(new Rect(hdr.x + 150f, hdr.y + 5f, Math.Max(40f, hdr.width - 230f), 22f), _colonyInfoText, ModUiTheme.CapsuleLabelStyle);
                 if (GUI.Button(new Rect(hdr.xMax - 56f, hdr.y + 5f, 24f, 22f), "□", ModUiTheme.ChipOffStyle)) _mainShaded = false;
-                if (GUI.Button(new Rect(hdr.xMax - 28f, hdr.y + 5f, 24f, 22f), "×", ModUiTheme.DangerButtonStyle)) _showMain = false;
+                if (GUI.Button(new Rect(hdr.xMax - 28f, hdr.y + 5f, 24f, 22f), "×", ModUiTheme.DangerButtonStyle)) { _showMain = false; try { GUIUtility.keyboardControl = 0; } catch { } }
                 GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, hdr.width - 58f), 34f));
                 return;
             }
@@ -1402,9 +1427,9 @@ namespace ONITrainerMod
 
             float rightX = hdr.xMax - 6f;
             rightX -= 26f;
-            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "×", ModUiTheme.DangerButtonStyle)) _showMain = false;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "×", ModUiTheme.DangerButtonStyle)) { _showMain = false; try { GUIUtility.keyboardControl = 0; } catch { } }
             rightX -= 28f;
-            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "−", ModUiTheme.ChipOffStyle)) _mainShaded = true;
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "−", ModUiTheme.ChipOffStyle)) { _mainShaded = true; try { GUIUtility.keyboardControl = 0; } catch { } }
             rightX -= 174f;
             GUIStyle stStyle = !_inSave ? ModUiTheme.BadgeNeutralStyle : (_achIsSafe ? ModUiTheme.BadgeOkStyle : ModUiTheme.BadgeWarnStyle);
             string stTxt = !_inSave
@@ -1437,7 +1462,12 @@ namespace ONITrainerMod
                 ModL10n.T("工具与存档", "Tools & Saves"),
                 ModL10n.T("实用辅助", "Utility Suite")
             };
-            _tabIndex = ModUiTheme.DrawPillTabs(_tabIndex, tabs, 32f);
+            int nextTab = ModUiTheme.DrawPillTabs(_tabIndex, tabs, 32f);
+            if (nextTab != _tabIndex)
+            {
+                _tabIndex = nextTab;
+                try { GUIUtility.keyboardControl = 0; } catch { }
+            }
             GUILayout.Space(6f);
 
             GUILayout.BeginVertical(GUILayout.ExpandHeight(true));
@@ -1750,8 +1780,63 @@ namespace ONITrainerMod
                 catch (Exception sx) { chk("SNAPSHOT_CREATE", false, sx.Message); }
             }
 
-            chk("SPEED_3", ExecOk("SPEED 3", out p, out err), err ?? "");
-            chk("SPEED_1", ExecOk("SPEED 1", out p, out err), err ?? "");
+            SpeedControlScreen scs = SpeedControlScreen.Instance;
+            bool origPaused = scs != null && scs.IsPaused;
+            int origSlot = scs != null ? scs.GetSpeed() : 0;
+            float origUltra = scs != null ? scs.ultraSpeed : 3f;
+            try
+            {
+                if (scs != null && scs.IsPaused) ExecOk("HELPERCMD SPEEDCTL unpause", out p, out err);
+                chk("SPEEDCTL_12", ExecOk("HELPERCMD SPEEDCTL set:12", out p, out err) && Math.Abs(Time.timeScale - 12f) < 0.05f,
+                    "ts=" + Time.timeScale.ToString("0.##", CultureInfo.InvariantCulture) + " p=" + (p ?? err));
+                chk("SPEEDCTL_5", ExecOk("HELPERCMD SPEEDCTL set:5", out p, out err) && Math.Abs(Time.timeScale - 5f) < 0.05f,
+                    "ts=" + Time.timeScale.ToString("0.##", CultureInfo.InvariantCulture) + " p=" + (p ?? err));
+                chk("SPEEDCTL_1", ExecOk("HELPERCMD SPEEDCTL set:1", out p, out err) && Math.Abs(Time.timeScale - 1f) < 0.05f,
+                    "ts=" + Time.timeScale.ToString("0.##", CultureInfo.InvariantCulture) + " p=" + (p ?? err));
+
+                bool pauseOk = ExecOk("HELPERCMD SPEEDCTL pause", out p, out err) && Math.Abs(Time.timeScale - 0f) < 0.05f;
+                bool unpauseOk = ExecOk("HELPERCMD SPEEDCTL unpause", out p, out err) && Math.Abs(Time.timeScale - 1f) < 0.05f;
+                chk("SPEEDCTL_PAUSE", pauseOk && unpauseOk, "pauseOk=" + pauseOk + " unpauseOk=" + unpauseOk + " ts=" + Time.timeScale);
+
+                bool c2 = ExecOk("HELPERCMD SPEEDCTL cycle", out p, out err) && Math.Abs(Time.timeScale - 2f) < 0.05f;
+                bool c3 = ExecOk("HELPERCMD SPEEDCTL cycle", out p, out err) && Math.Abs(Time.timeScale - 3f) < 0.05f;
+                bool c1 = ExecOk("HELPERCMD SPEEDCTL cycle", out p, out err) && Math.Abs(Time.timeScale - 1f) < 0.05f;
+                chk("SPEEDCTL_CYCLE", c2 && c3 && c1, "c2=" + c2 + " c3=" + c3 + " c1=" + c1);
+
+                if (scs != null)
+                {
+                    scs.ultraSpeed = 10f;
+                    scs.SetSpeed(0);
+                    ONIPreviewHelper.Entry.ModTickFrame();
+                    scs.SetSpeed(2);
+                    ONIPreviewHelper.Entry.ModTickFrame();
+                    chk("SPEEDCTL_OTHER_MOD_SAFE",
+                        Math.Abs(scs.ultraSpeed - 10f) < 0.05f && Math.Abs(Time.timeScale - 10f) < 0.05f,
+                        "ultra=" + scs.ultraSpeed + " ts=" + Time.timeScale);
+                    scs.ultraSpeed = origUltra;
+                }
+                else
+                {
+                    chk("SPEEDCTL_OTHER_MOD_SAFE", false, "scs null");
+                }
+
+                bool set12 = ExecOk("HELPERCMD SPEEDCTL set:12", out p, out err);
+                Time.timeScale = 3f;
+                ONIPreviewHelper.Entry.ModTickFrame();
+                chk("SPEEDCTL_ANTISNAP", set12 && Math.Abs(Time.timeScale - 12f) < 0.05f,
+                    "set12=" + set12 + " ts=" + Time.timeScale.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+            finally
+            {
+                ExecOk("HELPERCMD SPEEDCTL set:1", out p, out err);
+                if (scs != null)
+                {
+                    scs.ultraSpeed = origUltra;
+                    scs.SetSpeed(origSlot);
+                    if (origPaused && !scs.IsPaused) scs.Pause(false, false);
+                    else if (!origPaused && scs.IsPaused) scs.Unpause(false);
+                }
+            }
             chk("CLEANUP", ExecOk("CLEANUP 1 1 1 1", out p, out err), err ?? "");
 
             chk("PATCH_KINPUT", ModEntry.KInputPatched, "KInputManager.Update patch inactive");

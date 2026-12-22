@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ONI-Trainer")]
 [assembly: AssemblyDescription("Oxygen Not Included External Trainer (Standalone Portable)")]
 [assembly: AssemblyProduct("ONI-Trainer")]
-[assembly: AssemblyVersion("2.7.1.0")]
-[assembly: AssemblyFileVersion("2.7.1.0")]
+[assembly: AssemblyVersion("2.7.2.0")]
+[assembly: AssemblyFileVersion("2.7.2.0")]
 
 namespace ONITrainer
 {
