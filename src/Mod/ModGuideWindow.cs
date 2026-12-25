@@ -84,8 +84,8 @@ namespace ONITrainerMod
                         "• 5-Tab Main Window & Log Bar: Mirrors the EXE layout (Common / Dupes / World / Tools / Utility) with a collapsible bottom activity log (export & clear supported)."));
                     DrawGuideLine(ModL10n.T("• 拖动、卷起 [−] 与缩放 [◢]：所有悬浮窗支持标题栏拖动、右上角 [−] 卷起成标题条（下方自动点击穿透），主窗/科技树/种子筛选/地图浮窗支持右下角自由缩放。",
                         "• Drag, Shade [−] & Resize [◢]: Drag any title bar, roll windows up to a thin bar with [−] (click-through below), and resize main, tech tree, seed finder, and map overlays."));
-                    DrawGuideLine(ModL10n.T("• 自定义快捷键与鼠标隔离：默认 F11/Alt+~ 开关主窗，F5 全科技，F6/F7 技能，F8 刷元素，F9 选中科技，F10 单人技能；全部可在右上「设置」自由改键。",
-                        "• Custom Hotkeys & Input Guard: Default F11/Alt+~ toggles main window, F5 tech, F6/F7 skills, F8 spawn, F9 selected tech, F10 Dupe skills — all rebindable in Settings."));
+                    DrawGuideLine(ModL10n.T("• 快捷键与鼠标隔离：Alt+~ 开关主窗、Alt+Z 开关顶部快捷栏，这两项始终可用。默认 F11 也可开关主窗，F5 全科技，F6/F7 技能，F8 刷元素，F9 选中科技，F10 单人技能；可在右上「设置」改成任意键，或清除不用的键位。",
+                        "• Hotkeys & Input Guard: Alt+~ toggles the main window and Alt+Z toggles the top HUD; both always work. Default F11 also toggles the panel, F5 tech, F6/F7 skills, F8 spawn, F9 selected tech, F10 Dupe skills. Rebind any of these in Settings, or clear keys you do not need."));
                     DrawGuideLine(ModL10n.T("• 双运行时与存档保护：兼容原版 Unity Mono 与 OniMoono (.NET 10)，首次修改前自动备份存档（注：启用 Mod 会禁用成就；如需保留成就请使用独立 EXE 版）。",
                         "• Dual-Runtime & Auto-Backup: Works on Unity Mono and OniMoono (.NET 10) with auto colony backup (Note: enabling Mods disables achievements; use standalone EXE to keep achievements)."));
                     ModUiTheme.EndCard();

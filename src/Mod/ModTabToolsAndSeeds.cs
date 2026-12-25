@@ -86,15 +86,22 @@ namespace ONITrainerMod
         Vector2 _settingsScroll;
         bool _uiScaleDirty;
 
-        static readonly KeyCode[] s_bindableKeys = new KeyCode[]
+        static KeyCode GetHotkeyByIndex(int idx)
         {
-            KeyCode.F1, KeyCode.F2, KeyCode.F3, KeyCode.F4, KeyCode.F5, KeyCode.F6,
-            KeyCode.F7, KeyCode.F8, KeyCode.F9, KeyCode.F10, KeyCode.F11, KeyCode.F12,
-            KeyCode.Insert, KeyCode.Home, KeyCode.PageUp, KeyCode.PageDown, KeyCode.End,
-            KeyCode.Pause, KeyCode.ScrollLock
-        };
+            switch (idx)
+            {
+                case 0: return ModStorage.HkToggleMain;
+                case 1: return ModStorage.HkResearchAll;
+                case 2: return ModStorage.HkSkillAdd;
+                case 3: return ModStorage.HkSkillMax;
+                case 4: return ModStorage.HkSpawnCursor;
+                case 5: return ModStorage.HkResearchPath;
+                case 6: return ModStorage.HkDupeSkill;
+                default: return KeyCode.None;
+            }
+        }
 
-        void AssignHotkey(int idx, KeyCode key)
+        static void SetHotkeyByIndex(int idx, KeyCode key)
         {
             switch (idx)
             {
@@ -106,8 +113,23 @@ namespace ONITrainerMod
                 case 5: ModStorage.HkResearchPath = key; break;
                 case 6: ModStorage.HkDupeSkill = key; break;
             }
+        }
+
+        void AssignHotkey(int idx, KeyCode key)
+        {
+            key = NormalizeHotkey(key);
+            if (key != KeyCode.None)
+            {
+                for (int i = 0; i < 7; i++)
+                {
+                    if (i == idx) continue;
+                    if (SameHotkey(GetHotkeyByIndex(i), key))
+                        SetHotkeyByIndex(i, KeyCode.None);
+                }
+            }
+            SetHotkeyByIndex(idx, key);
             ModStorage.Save();
-            Log(ModL10n.T("[完成] 快捷键已更新：", "[Done] Hotkey updated: ") + key.ToString(), true);
+            Log(ModL10n.T("[完成] 快捷键已更新：", "[Done] Hotkey updated: ") + ModStorage.FormatHotkey(key), true);
         }
 
         // ==================== TAB 4: 工具与存档 (EXE MainForm Tab 4 Parity) ====================
@@ -1102,7 +1124,9 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
+            bool capBefore = ModStorage.ShowCapsule;
             ModStorage.ShowCapsule = ModUiTheme.DrawCheck(ModStorage.ShowCapsule, ModL10n.T("顶部快捷浮窗常驻", "Show top mini HUD"));
+            if (ModStorage.ShowCapsule != capBefore) ModStorage.Save();
             GUILayout.FlexibleSpace();
             if (GUILayout.Button(ModL10n.T("复位全部窗口位置", "Reset All Positions"), ModUiTheme.ButtonStyle))
             {
@@ -1136,13 +1160,16 @@ namespace ONITrainerMod
             ModUiTheme.EndCard();
 
             // 03 自定义全局快捷键
-            ModUiTheme.BeginCard(ModL10n.T("03  全局快捷键自定义（点击按键后按 F1–F12 重绑，Esc 取消）", "03  Hotkeys (Click to rebind F1–F12, Esc cancels)"));
+            ModUiTheme.BeginCard(ModL10n.T("03  全局快捷键自定义（点击后按任意键重绑，Delete 清除，Esc 取消）", "03  Hotkeys (Click, press any key, Delete clears, Esc cancels)"));
             GUILayout.BeginHorizontal();
-            ModStorage.HotkeysEnabled = ModUiTheme.DrawCheck(ModStorage.HotkeysEnabled, ModL10n.T("启用全局快捷键（另内置 Alt+~ / Alt+Z）", "Enable hotkeys (Alt+~ / Alt+Z always active)"));
+            bool hkBefore = ModStorage.HotkeysEnabled;
+            ModStorage.HotkeysEnabled = ModUiTheme.DrawCheck(ModStorage.HotkeysEnabled, ModL10n.T("启用自定义快捷键（Alt+~ / Alt+Z 始终可用）", "Enable custom hotkeys (Alt+~ / Alt+Z always work)"));
+            if (ModStorage.HotkeysEnabled != hkBefore) ModStorage.Save();
             GUILayout.FlexibleSpace();
             if (GUILayout.Button(ModL10n.T("恢复默认键位", "Reset Defaults"), ModUiTheme.ChipOffStyle))
             { ModStorage.ResetDefaultHotkeys(); ModStorage.Save(); _capturingHotkeyIdx = -1; }
             GUILayout.EndHorizontal();
+            GUILayout.Label(ModL10n.T("内置 Alt+~ 开关主面板、Alt+Z 开关顶部快捷栏、Alt+1/2/3 切速度，不受上方开关影响。", "Built-in Alt+~ toggles the main panel, Alt+Z toggles the top HUD, Alt+1/2/3 set speed. These stay active even if custom hotkeys are off."), ModUiTheme.SubLabelStyle);
             GUILayout.Space(4f);
             DrawHotkeyRow(0, ModL10n.T("主面板显隐：", "Toggle Main Panel:"), ModStorage.HkToggleMain);
             DrawHotkeyRow(1, ModL10n.T("全部科技解锁：", "Unlock All Research:"), ModStorage.HkResearchAll);
@@ -1173,9 +1200,14 @@ namespace ONITrainerMod
             GUILayout.BeginHorizontal();
             GUILayout.Label(label, ModUiTheme.LabelStyle, GUILayout.Width(210f));
             bool cap = (_capturingHotkeyIdx == idx);
-            string txt = cap ? ModL10n.T("请按键 (Esc 取消)...", "Press key (Esc)...") : cur.ToString();
-            if (GUILayout.Button(txt, cap ? ModUiTheme.AccButtonStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(160f)))
+            string txt = cap ? ModL10n.T("请按键...", "Press key...") : ModStorage.FormatHotkey(cur);
+            if (GUILayout.Button(txt, cap ? ModUiTheme.AccButtonStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(120f)))
                 _capturingHotkeyIdx = cap ? -1 : idx;
+            if (GUILayout.Button(ModL10n.T("清除", "Clear"), ModUiTheme.ChipOffStyle, GUILayout.Width(52f)))
+            {
+                AssignHotkey(idx, KeyCode.None);
+                if (_capturingHotkeyIdx == idx) _capturingHotkeyIdx = -1;
+            }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
         }

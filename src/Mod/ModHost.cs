@@ -85,6 +85,7 @@ namespace ONITrainerMod
         bool _guiRenderedOnce;
         float _clearLogConfirmUntil;
         int _capturingHotkeyIdx = -1;
+        int _hotkeyConsumedFrame = -1;
         readonly System.Random _modRng = new System.Random();
 
         // 3-layer click-through & keyboard isolation state
@@ -778,71 +779,299 @@ namespace ONITrainerMod
                 ApplyResearchStepResult(null, plan, e);
         }
 
-        void HandleGlobalHotkeys()
+        bool HotkeyAlreadyHandled()
         {
+            return _hotkeyConsumedFrame == Time.frameCount;
+        }
+
+        void MarkHotkeyHandled()
+        {
+            _hotkeyConsumedFrame = Time.frameCount;
+        }
+
+        static bool SafeGetKey(KeyCode key)
+        {
+            try { return Input.GetKey(key); }
+            catch { return false; }
+        }
+
+        static bool SafeGetKeyDown(KeyCode key)
+        {
+            try { return Input.GetKeyDown(key); }
+            catch { return false; }
+        }
+
+        static bool AltHeld()
+        {
+            return SafeGetKey(KeyCode.LeftAlt) || SafeGetKey(KeyCode.RightAlt) || SafeGetKey(KeyCode.AltGr);
+        }
+
+        static bool CtrlHeld()
+        {
+            return SafeGetKey(KeyCode.LeftControl) || SafeGetKey(KeyCode.RightControl);
+        }
+
+        static bool ShiftHeld()
+        {
+            return SafeGetKey(KeyCode.LeftShift) || SafeGetKey(KeyCode.RightShift);
+        }
+
+        static bool IsTildeKey(KeyCode key)
+        {
+            return key == KeyCode.BackQuote || key == KeyCode.Tilde;
+        }
+
+        static KeyCode NormalizeHotkey(KeyCode key)
+        {
+            return key == KeyCode.Tilde ? KeyCode.BackQuote : key;
+        }
+
+        static bool SameHotkey(KeyCode a, KeyCode b)
+        {
+            if (a == KeyCode.None || b == KeyCode.None) return false;
+            if (a == b) return true;
+            return IsTildeKey(a) && IsTildeKey(b);
+        }
+
+        static bool IsBindableHotkey(KeyCode key)
+        {
+            if (key == KeyCode.None || key == KeyCode.Escape) return false;
+            if (key == KeyCode.Delete || key == KeyCode.Backspace) return false;
+            if (key == KeyCode.Space || key == KeyCode.Tab) return false;
+            if (key == KeyCode.LeftAlt || key == KeyCode.RightAlt || key == KeyCode.AltGr) return false;
+            if (key == KeyCode.LeftControl || key == KeyCode.RightControl) return false;
+            if (key == KeyCode.LeftShift || key == KeyCode.RightShift) return false;
+            if (key == KeyCode.LeftWindows || key == KeyCode.RightWindows) return false;
+            if (key == KeyCode.LeftCommand || key == KeyCode.RightCommand || key == KeyCode.Menu) return false;
+            string name = key.ToString();
+            if (name.StartsWith("Mouse", StringComparison.Ordinal) || name.StartsWith("Joystick", StringComparison.Ordinal))
+                return false;
+            return true;
+        }
+
+        static bool TildeKeyDown()
+        {
+            return SafeGetKeyDown(KeyCode.BackQuote) || SafeGetKeyDown(KeyCode.Tilde);
+        }
+
+        static bool BoundHotkeyDown(KeyCode bound)
+        {
+            if (bound == KeyCode.None) return false;
+            if (IsTildeKey(bound)) return TildeKeyDown();
+            return SafeGetKeyDown(bound);
+        }
+
+        static bool EventTildeDown(Event ev)
+        {
+            if (ev == null) return false;
+            if (IsTildeKey(ev.keyCode)) return true;
+            char c = ev.character;
+            return c == '`' || c == '~';
+        }
+
+        static bool EventKeyOrChar(Event ev, KeyCode key, char lower, char upper)
+        {
+            if (ev == null) return false;
+            if (ev.keyCode == key) return true;
+            return ev.character == lower || ev.character == upper;
+        }
+
+        static KeyCode EventBindableKey(Event ev)
+        {
+            if (ev == null) return KeyCode.None;
+            if (IsBindableHotkey(ev.keyCode)) return NormalizeHotkey(ev.keyCode);
+            char c = ev.character;
+            if (c >= 'a' && c <= 'z') return (KeyCode)((int)KeyCode.A + (c - 'a'));
+            if (c >= 'A' && c <= 'Z') return (KeyCode)((int)KeyCode.A + (c - 'A'));
+            if (c >= '0' && c <= '9') return (KeyCode)((int)KeyCode.Alpha0 + (c - '0'));
+            if (c == '`' || c == '~') return KeyCode.BackQuote;
+            return KeyCode.None;
+        }
+
+        void ToggleMainPanelFromHotkey()
+        {
+            _showMain = !_showMain;
+            if (_showMain) _pendingFrontWinId = WIN_MAIN;
+            else { try { GUIUtility.keyboardControl = 0; } catch { } }
+            Log(_showMain
+                ? ModL10n.T("[热键] 已展开主面板", "[Hotkey] Main panel opened")
+                : ModL10n.T("[热键] 已收起主面板", "[Hotkey] Main panel hidden"), false);
+            Debug.Log("[ONITrainerMod] HOTKEY main=" + (_showMain ? "1" : "0"));
+        }
+
+        void ToggleCapsuleFromHotkey()
+        {
+            ModStorage.ShowCapsule = !ModStorage.ShowCapsule;
+            ModStorage.Save();
+            Log(ModStorage.ShowCapsule
+                ? ModL10n.T("[热键] 已展开顶部快捷栏", "[Hotkey] Top HUD shown")
+                : ModL10n.T("[热键] 已收起顶部快捷栏", "[Hotkey] Top HUD hidden"), false);
+            Debug.Log("[ONITrainerMod] HOTKEY capsule=" + (ModStorage.ShowCapsule ? "1" : "0"));
+        }
+
+        bool TryHandleBuiltinAltHotkeys(bool alt, bool tildeDown, bool zDown, bool n1, bool n2, bool n3)
+        {
+            if (!alt) return false;
+            if (tildeDown)
+            {
+                ToggleMainPanelFromHotkey();
+                return true;
+            }
+            if (zDown)
+            {
+                ToggleCapsuleFromHotkey();
+                return true;
+            }
+            if (!_inSave) return false;
+            if (n1) { SetGameSpeed(1f); return true; }
+            if (n2) { SetGameSpeed(3f); return true; }
+            if (n3) { SetGameSpeed(12f); return true; }
+            return false;
+        }
+
+        bool TryCaptureHotkey(KeyCode key, bool cancel, bool clear)
+        {
+            if (_capturingHotkeyIdx < 0) return false;
+            if (cancel)
+            {
+                _capturingHotkeyIdx = -1;
+                MarkHotkeyHandled();
+                return true;
+            }
+            if (clear)
+            {
+                AssignHotkey(_capturingHotkeyIdx, KeyCode.None);
+                _capturingHotkeyIdx = -1;
+                MarkHotkeyHandled();
+                return true;
+            }
+            if (!IsBindableHotkey(key)) return false;
+            AssignHotkey(_capturingHotkeyIdx, NormalizeHotkey(key));
+            _capturingHotkeyIdx = -1;
+            MarkHotkeyHandled();
+            return true;
+        }
+
+        void HandleGuiHotkeys(Event ev)
+        {
+            if (ev == null) return;
+            EventType t = ev.rawType;
+            if (t != EventType.KeyDown) t = ev.type;
+            if (t != EventType.KeyDown) return;
+            if (HotkeyAlreadyHandled()) return;
+
             if (_capturingHotkeyIdx >= 0)
             {
-                if (Input.GetKeyDown(KeyCode.Escape))
+                bool cancel = ev.keyCode == KeyCode.Escape;
+                bool clear = ev.keyCode == KeyCode.Delete || ev.keyCode == KeyCode.Backspace;
+                KeyCode cap = EventBindableKey(ev);
+                if (TryCaptureHotkey(cap, cancel, clear))
+                    ev.Use();
+                return;
+            }
+
+            bool alt = ev.alt || AltHeld();
+            if (TryHandleBuiltinAltHotkeys(
+                alt,
+                EventTildeDown(ev),
+                EventKeyOrChar(ev, KeyCode.Z, 'z', 'Z'),
+                EventKeyOrChar(ev, KeyCode.Alpha1, '1', '1') || ev.keyCode == KeyCode.Keypad1,
+                EventKeyOrChar(ev, KeyCode.Alpha2, '2', '2') || ev.keyCode == KeyCode.Keypad2,
+                EventKeyOrChar(ev, KeyCode.Alpha3, '3', '3') || ev.keyCode == KeyCode.Keypad3))
+            {
+                MarkHotkeyHandled();
+                ev.Use();
+                return;
+            }
+
+            if (_typingInMod) return;
+            if (ModStorage.HotkeysEnabled && ModStorage.HkToggleMain != KeyCode.None)
+            {
+                bool toggle = ev.keyCode == ModStorage.HkToggleMain ||
+                    (IsTildeKey(ModStorage.HkToggleMain) && EventTildeDown(ev));
+                if (toggle)
                 {
-                    _capturingHotkeyIdx = -1;
+                    ToggleMainPanelFromHotkey();
+                    MarkHotkeyHandled();
+                    ev.Use();
+                }
+            }
+        }
+
+        void HandleGlobalHotkeys()
+        {
+            if (HotkeyAlreadyHandled()) return;
+
+            if (_capturingHotkeyIdx >= 0)
+            {
+                if (SafeGetKeyDown(KeyCode.Escape))
+                {
+                    TryCaptureHotkey(KeyCode.None, true, false);
                     return;
                 }
-                for (int i = 0; i < s_bindableKeys.Length; i++)
+                if (SafeGetKeyDown(KeyCode.Delete) || SafeGetKeyDown(KeyCode.Backspace))
                 {
-                    if (Input.GetKeyDown(s_bindableKeys[i]))
+                    TryCaptureHotkey(KeyCode.None, false, true);
+                    return;
+                }
+                Array keys = Enum.GetValues(typeof(KeyCode));
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    KeyCode k = (KeyCode)keys.GetValue(i);
+                    if (!IsBindableHotkey(k)) continue;
+                    if (SafeGetKeyDown(k))
                     {
-                        AssignHotkey(_capturingHotkeyIdx, s_bindableKeys[i]);
-                        _capturingHotkeyIdx = -1;
+                        TryCaptureHotkey(k, false, false);
                         return;
                     }
                 }
                 return;
             }
 
-            if (_typingInMod) return;
+            bool alt = AltHeld();
+            bool shift = ShiftHeld();
+            bool ctrl = CtrlHeld();
 
-            bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            // Built-in Alt shortcuts stay active even when custom hotkeys are disabled,
+            // so the panel can always be recalled after hiding the HUD.
+            if (TryHandleBuiltinAltHotkeys(
+                alt,
+                TildeKeyDown(),
+                SafeGetKeyDown(KeyCode.Z),
+                SafeGetKeyDown(KeyCode.Alpha1) || SafeGetKeyDown(KeyCode.Keypad1),
+                SafeGetKeyDown(KeyCode.Alpha2) || SafeGetKeyDown(KeyCode.Keypad2),
+                SafeGetKeyDown(KeyCode.Alpha3) || SafeGetKeyDown(KeyCode.Keypad3)))
+            {
+                MarkHotkeyHandled();
+                return;
+            }
+
+            if (_typingInMod) return;
 
             // When the mouse is over a Mod window (_weBlockedGame == true), KInputManager.devToolFocus suppresses game hotkeys.
             // Intercept Space / Tab here even when custom Mod hotkeys are disabled so pause & speed cycling still work seamlessly.
             if (_inSave && _weBlockedGame && !alt && !ctrl && !shift)
             {
-                if (Input.GetKeyDown(KeyCode.Space)) { ToggleGamePauseMod(); return; }
-                if (Input.GetKeyDown(KeyCode.Tab)) { CycleGameSpeedMod(); return; }
+                if (SafeGetKeyDown(KeyCode.Space)) { ToggleGamePauseMod(); MarkHotkeyHandled(); return; }
+                if (SafeGetKeyDown(KeyCode.Tab)) { CycleGameSpeedMod(); MarkHotkeyHandled(); return; }
             }
 
             if (!ModStorage.HotkeysEnabled) return;
 
-            if ((alt && Input.GetKeyDown(KeyCode.BackQuote)) || (ModStorage.HkToggleMain != KeyCode.None && Input.GetKeyDown(ModStorage.HkToggleMain)))
+            if (BoundHotkeyDown(ModStorage.HkToggleMain))
             {
-                _showMain = !_showMain;
-                if (_showMain) _pendingFrontWinId = WIN_MAIN;
-                else { try { GUIUtility.keyboardControl = 0; } catch { } }
-                Log(_showMain
-                    ? ModL10n.T("[热键] 已展开主面板", "[Hotkey] Main panel opened")
-                    : ModL10n.T("[热键] 已收起主面板", "[Hotkey] Main panel hidden"), false);
-                return;
-            }
-            if (alt && Input.GetKeyDown(KeyCode.Z))
-            {
-                ModStorage.ShowCapsule = !ModStorage.ShowCapsule;
-                ModStorage.Save();
+                ToggleMainPanelFromHotkey();
+                MarkHotkeyHandled();
                 return;
             }
             if (!_inSave) return;
 
-            if (alt && Input.GetKeyDown(KeyCode.Alpha1)) { SetGameSpeed(1f); return; }
-            if (alt && Input.GetKeyDown(KeyCode.Alpha2)) { SetGameSpeed(3f); return; }
-            if (alt && Input.GetKeyDown(KeyCode.Alpha3)) { SetGameSpeed(12f); return; }
-
-            if (ModStorage.HkResearchAll != KeyCode.None && Input.GetKeyDown(ModStorage.HkResearchAll)) DoResearchAll();
-            else if (ModStorage.HkSkillAdd != KeyCode.None && Input.GetKeyDown(ModStorage.HkSkillAdd)) DoSkillAddAll();
-            else if (ModStorage.HkSkillMax != KeyCode.None && Input.GetKeyDown(ModStorage.HkSkillMax)) DoSkillMaxAll();
-            else if (ModStorage.HkSpawnCursor != KeyCode.None && Input.GetKeyDown(ModStorage.HkSpawnCursor)) DoSpawnSelectedElementAtCursor();
-            else if (ModStorage.HkResearchPath != KeyCode.None && Input.GetKeyDown(ModStorage.HkResearchPath)) DoResearchCurrentPath();
-            else if (ModStorage.HkDupeSkill != KeyCode.None && Input.GetKeyDown(ModStorage.HkDupeSkill)) OpenFloatingWindow(WIN_DUPESKILL);
+            if (BoundHotkeyDown(ModStorage.HkResearchAll)) { DoResearchAll(); MarkHotkeyHandled(); }
+            else if (BoundHotkeyDown(ModStorage.HkSkillAdd)) { DoSkillAddAll(); MarkHotkeyHandled(); }
+            else if (BoundHotkeyDown(ModStorage.HkSkillMax)) { DoSkillMaxAll(); MarkHotkeyHandled(); }
+            else if (BoundHotkeyDown(ModStorage.HkSpawnCursor)) { DoSpawnSelectedElementAtCursor(); MarkHotkeyHandled(); }
+            else if (BoundHotkeyDown(ModStorage.HkResearchPath)) { DoResearchCurrentPath(); MarkHotkeyHandled(); }
+            else if (BoundHotkeyDown(ModStorage.HkDupeSkill)) { OpenFloatingWindow(WIN_DUPESKILL); MarkHotkeyHandled(); }
         }
 
         static Rect EffectiveWindowRect(Rect r, bool shaded)
@@ -1160,6 +1389,8 @@ namespace ONITrainerMod
             _guiRenderedOnce = true;
             ModUiTheme.EnsureInitialized();
             SyncRectsFromStorageOnScreenChange();
+
+            HandleGuiHotkeys(Event.current);
 
             // Prevent IMGUI from letting Space/Tab activate focused buttons or jump focus while in-game.
             Event topEv = Event.current;
@@ -1908,6 +2139,10 @@ namespace ONITrainerMod
                 ModStorage.Save();
             }
             chk("SETTINGS_SAVE", File.Exists(Path.Combine(ModStorage.DataRoot, "settings.ini")), "settings.ini missing");
+            chk("HOTKEY_BIND_LETTER", IsBindableHotkey(KeyCode.A) && IsBindableHotkey(KeyCode.F5) && IsBindableHotkey(KeyCode.BackQuote), "bindable set incomplete");
+            chk("HOTKEY_BLOCK_RESERVED", !IsBindableHotkey(KeyCode.Space) && !IsBindableHotkey(KeyCode.Tab) && !IsBindableHotkey(KeyCode.Escape) && !IsBindableHotkey(KeyCode.LeftAlt), "reserved keys leaked");
+            chk("HOTKEY_TILDE_ALIAS", SameHotkey(KeyCode.BackQuote, KeyCode.Tilde) && NormalizeHotkey(KeyCode.Tilde) == KeyCode.BackQuote, "tilde alias failed");
+            chk("HOTKEY_FORMAT_NONE", !string.IsNullOrEmpty(ModStorage.FormatHotkey(KeyCode.None)), "unbound label missing");
 
             try { File.Delete(gasPath); } catch { }
             try { File.Delete(mapPath); } catch { }

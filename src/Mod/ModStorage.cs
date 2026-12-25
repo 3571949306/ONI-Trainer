@@ -1304,12 +1304,31 @@ namespace ONITrainerMod
             catch { return ""; }
         }
 
+        public static string FormatHotkey(KeyCode key)
+        {
+            if (key == KeyCode.None) return ModL10n.T("未绑定", "Unbound");
+            if (key == KeyCode.BackQuote || key == KeyCode.Tilde) return "~";
+            if (key >= KeyCode.Alpha0 && key <= KeyCode.Alpha9)
+                return ((char)('0' + (int)(key - KeyCode.Alpha0))).ToString();
+            if (key >= KeyCode.Keypad0 && key <= KeyCode.Keypad9)
+                return "Num" + ((int)(key - KeyCode.Keypad0)).ToString(CultureInfo.InvariantCulture);
+            if (key >= KeyCode.A && key <= KeyCode.Z)
+                return key.ToString();
+            return key.ToString();
+        }
+
         static KeyCode ParseKeyCode(string s, KeyCode fallback)
         {
             if (string.IsNullOrEmpty(s)) return fallback;
+            string t = s.Trim();
+            if (string.Equals(t, "None", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "Off", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "Unbound", StringComparison.OrdinalIgnoreCase) ||
+                t == "0")
+                return KeyCode.None;
             try
             {
-                KeyCode k = (KeyCode)Enum.Parse(typeof(KeyCode), s.Trim(), true);
+                KeyCode k = (KeyCode)Enum.Parse(typeof(KeyCode), t, true);
                 return k;
             }
             catch { return fallback; }
