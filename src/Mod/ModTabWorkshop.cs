@@ -73,6 +73,7 @@ namespace ONITrainerMod
 
         int _ttViewMode; // 0=interactive tech tree graph, 1=route & preset manager
         ModTechGraphData _techGraph;
+        float _nextTechGraphRetryAt;
         readonly List<ModTechLayoutNode> _ttLayouts = new List<ModTechLayoutNode>();
         readonly Dictionary<string, ModTechLayoutNode> _ttLayoutById = new Dictionary<string, ModTechLayoutNode>(StringComparer.OrdinalIgnoreCase);
         readonly List<ModTechEdgeRoute> _ttEdges = new List<ModTechEdgeRoute>();
@@ -104,9 +105,9 @@ namespace ONITrainerMod
             GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
             GUILayout.Label(ModL10n.T("实用辅助", "Utility Suite"), ModUiTheme.BrandTitleStyle, GUILayout.Width(130f));
-            GUILayout.Label(ModL10n.T("全套 10 项工具 · 独立悬浮窗 · 双运行时兼容", "All 10 tools · Independent floating windows · Dual-runtime safe"),
+            GUILayout.Label(ModL10n.T("全套 11 项工具 · 独立悬浮窗 · 双运行时兼容", "All 11 tools · Independent floating windows · Dual-runtime safe"),
                 ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-            ModUiTheme.DrawBadge(ModL10n.T("可用 10 / 10", "Ready 10 / 10"), 1, GUILayout.Width(116f));
+            ModUiTheme.DrawBadge(ModL10n.T("可用 11 / 11", "Ready 11 / 11"), 1, GUILayout.Width(116f));
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
@@ -116,8 +117,18 @@ namespace ONITrainerMod
                 ? ModL10n.F("● 已连接存档 · 运行环境：{0} · {1}", "● Save Active · Runtime: {0} · {1}", rtTxt, _achText)
                 : ModL10n.F("● 等待进入存档 · 运行环境：{0}（主菜单仍可用研究预案与种子筛选）", "● Main Menu · Runtime: {0} (Research presets & Seed Explorer active)", rtTxt);
             GUILayout.Label(stLine, _inSave ? ModUiTheme.LabelStyle : ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-            if (GUILayout.Button(ModL10n.T("关闭全部浮层", "Close Overlays"), ModUiTheme.ChipOffStyle, GUILayout.Width(104f)))
-                CloseAllOverlays();
+            bool prevEn = GUI.enabled;
+            GUI.enabled = _inSave;
+            if (GUILayout.Button(ModL10n.T("一键清理消息", "Clear Notices"), ModUiTheme.ChipOffStyle, GUILayout.Width(108f)))
+                ClearDismissibleNotifications();
+            Rect clearBtnR = GUILayoutUtility.GetLastRect();
+            if (Event.current != null && Event.current.type == EventType.Repaint && clearBtnR.Contains(Event.current.mousePosition))
+            {
+                _mainWindowHoverTip = ModL10n.T(
+                    "清理游戏左侧消息列表中带 × 的可关闭消息（不影响无 × 的实时警告）",
+                    "Clears dismissible left-side game notifications (× items only; keeps live alerts)");
+            }
+            GUI.enabled = prevEn;
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
@@ -168,7 +179,7 @@ namespace ONITrainerMod
                 ModStorage.EffSupplyEnabled,
                 delegate(bool v) { ModStorage.EffSupplyEnabled = v; ModStorage.Save(); SyncLogisticsToGame(true); },
                 ModL10n.T("高效补给", "Efficient Supply"),
-                ModL10n.T("4 档一键后勤、扩容负重清扫器强化、缺料雷达与可选魔改瞬补", "4-mode smart supply, arm/carry boost, radar & optional magic refill"),
+                ModL10n.T("4 档一键模式、设备储量/负重/清扫器强化、缺料雷达与可选传送补料", "4-mode smart supply, arm/carry boost, radar & optional magic refill"),
                 ModStorage.EffSupplyEnabled ? efModeName : ModL10n.T("可用", "Ready"),
                 efTone,
                 delegate { OpenFloatingWindow(WIN_EFFSUPPLY); }, _inSave);
@@ -200,7 +211,7 @@ namespace ONITrainerMod
             ModUiTheme.EndCard();
 
             // 4. 只读覆盖层
-            ModUiTheme.BeginCard(ModL10n.T("只读覆盖层", "Live Read-Only Overlays"));
+            ModUiTheme.BeginCard(ModL10n.T("实时辅助浮窗", "Live Read-Only Overlays"));
             DrawFeatureRow(
                 ModStorage.ShowInfoCard,
                 delegate(bool v) { ModStorage.ShowInfoCard = v; ModStorage.Save(); },
@@ -238,15 +249,35 @@ namespace ONITrainerMod
                 delegate { OpenFloatingWindow(WIN_AUTO); }, _inSave);
             ModUiTheme.EndCard();
 
+            // 5. 模组管理与更新
+            ModUiTheme.BeginCard(ModL10n.T("模组管理与更新", "Mod Manager & Updater"));
+            int mmOut = 0, mmEn = 0;
+            for (int mi = 0; mi < _modMgrRows.Count; mi++)
+            {
+                if (_modMgrRows[mi].Enabled) mmEn++;
+                if (_modMgrRows[mi].UpdState == "outdated") mmOut++;
+            }
+            string mmBadge = _modMgrRows.Count == 0
+                ? ModL10n.T("可用", "Ready")
+                : (mmOut > 0 ? ModL10n.F("可更新 {0} 个", "{0} update(s)", mmOut) : ModL10n.F("已启 {0}/{1}", "{0}/{1} on", mmEn, _modMgrRows.Count));
+            DrawFeatureRow(
+                _showModMgr,
+                delegate(bool v) { if (v) OpenFloatingWindow(WIN_MODMGR); else _showModMgr = false; },
+                ModL10n.T("模组管理器", "Mod Manager"),
+                ModL10n.T("统一管理已安装模组、启停排序、预设方案与 Steam 创意工坊更新", "Enable/disable, reorder, presets & Steam Workshop updates"),
+                mmBadge, mmOut > 0 ? 2 : (_showModMgr ? 1 : 0),
+                delegate { OpenFloatingWindow(WIN_MODMGR); }, true);
+            ModUiTheme.EndCard();
+
             GUILayout.EndScrollView();
         }
 
         static string ModEffPresetLabel(string presetKey)
         {
             string p = (presetKey ?? "fast").Trim().ToLowerInvariant();
-            if (p == "eco") return ModL10n.T("省腿防断料", "Eco");
+            if (p == "eco") return ModL10n.T("原版省跑腿", "Eco");
             if (p == "super") return ModL10n.T("超级后勤", "Super");
-            if (p == "magic") return ModL10n.T("魔改瞬补", "Magic");
+            if (p == "magic") return ModL10n.T("自动传送补料", "Magic");
             if (p == "custom") return ModL10n.T("自定义", "Custom");
             return ModL10n.T("高效物流", "Fast");
         }
@@ -337,6 +368,7 @@ namespace ONITrainerMod
             if (GUILayout.Button(ModL10n.T("打开互动科技树…", "Interactive Tech Tree…"), ModUiTheme.AccButtonStyle))
             {
                 _showTechTree = true;
+                _nextTechGraphRetryAt = 0f;
                 if (_inSave && _techGraph == null) RefreshTechGraph();
             }
             if (GUILayout.Button(ModL10n.T("立即后台研发", "Apply & Run"), ModUiTheme.ButtonStyle, GUILayout.Width(112f)))
@@ -1040,7 +1072,7 @@ namespace ONITrainerMod
             if (_inSave && string.IsNullOrEmpty(_saveKey)) RefreshSaveIdentity();
             bool isSaveMode = IsModSaveModeActive();
             ModResearchPlan active = GetCurrentModUiPlan();
-            if (_inSave && _techGraph == null) RefreshTechGraph();
+            if (_inSave && _techGraph == null && Time.unscaledTime >= _nextTechGraphRetryAt) RefreshTechGraph();
             if (_inSave && !_ttSpritesLoaded) EnsureModTechSprites();
 
             // Compact top bar (view switch + mode toggle + presets/save name + zoom controls)
@@ -1091,7 +1123,11 @@ namespace ONITrainerMod
                     ? ModL10n.T("DLC：按存档自动", "DLC: auto by save")
                     : (_techGraph.DlcMode == "base" ? ModL10n.T("DLC：本体", "DLC: Base") : ModL10n.T("DLC：眼冒金星", "DLC: Spaced Out"));
                 GUILayout.Label(dlcTxt, ModUiTheme.SubLabelStyle, GUILayout.Width(116f));
-                if (GUILayout.Button(ModL10n.T("刷新", "Sync"), ModUiTheme.ButtonStyle, GUILayout.Width(56f)) && _inSave) RefreshTechGraph();
+                if (GUILayout.Button(ModL10n.T("刷新", "Sync"), ModUiTheme.ButtonStyle, GUILayout.Width(56f)) && _inSave)
+                {
+                    _nextTechGraphRetryAt = 0f;
+                    RefreshTechGraph();
+                }
                 if (GUILayout.Button("−", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Max(0.36f, _ttZoom / 1.18f);
                 if (GUILayout.Button("+", ModUiTheme.ChipOffStyle, GUILayout.Width(26f))) _ttZoom = Math.Min(1.65f, _ttZoom * 1.18f);
                 if (GUILayout.Button(ModL10n.T("适应", "Fit"), ModUiTheme.ChipOffStyle, GUILayout.Width(48f)))
@@ -1603,6 +1639,8 @@ namespace ONITrainerMod
             if (ExecOk("HELPERCMD TECHGRAPH", out p, out e) && !string.IsNullOrEmpty(p))
             {
                 _techGraph = ModTechGraphData.Parse(p);
+                _nextTechGraphRetryAt = 0f;
+                _researchErrText = "";
                 ModResearchPlan active = GetCurrentModUiPlan();
                 if (active != null && active.TechIds.Count > 1)
                 {
@@ -1614,6 +1652,13 @@ namespace ONITrainerMod
                 EnsureModTechSprites();
                 _ttPan = new Vector2(14f, 14f);
                 _ttZoom = 0.68f;
+            }
+            else
+            {
+                _nextTechGraphRetryAt = Time.unscaledTime + 3.0f;
+                _researchErrText = string.IsNullOrEmpty(e)
+                    ? ModL10n.T("科技树数据为空，请重试刷新。", "Tech tree data was empty, please click Sync again.")
+                    : ModL10n.HumanizeErr(e);
             }
         }
     }

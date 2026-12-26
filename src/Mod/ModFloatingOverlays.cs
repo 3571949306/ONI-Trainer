@@ -64,7 +64,7 @@ namespace ONITrainerMod
             bool closed;
             ModUiTheme.DrawFloatingHeader(
                 ModL10n.T("鼠标悬停增强信息卡", "Enhanced Hover Info Card"),
-                ModL10n.T("只读浮层 · 4Hz 实时采样", "Read-only · 4Hz live"),
+                ModL10n.T("实时信息浮窗 · 4Hz 采样", "Read-only · 4Hz live"),
                 false, ref _infoShaded, out closed);
             if (closed) { ModStorage.ShowInfoCard = false; ModStorage.Save(); return; }
             if (_infoShaded) return;

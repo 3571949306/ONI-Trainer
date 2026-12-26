@@ -16,6 +16,7 @@ namespace ONITrainer.Features
         readonly Action<FeatureId> _openFeature;
         readonly Func<int> _getGamePid;
         readonly Func<bool> _isInSave;
+        readonly Action _clearNotices;
         readonly Dictionary<FeatureId, UiSwitch> _toggles = new Dictionary<FeatureId, UiSwitch>();
         readonly ResearchQueueService _researchService;
         readonly GeyserTooltipService _geyserService;
@@ -49,13 +50,14 @@ namespace ONITrainer.Features
         public ImmigrantsService Immigrants { get { return _immigrants; } }
         public LogisticsService Logistics { get { return _logistics; } }
 
-        public FeaturePage(Func<Bridge> getBridge, Action<string> log, Action openFavorites, Action<FeatureId> openFeature, Func<int> getGamePid = null, Func<bool> isInSave = null)
+        public FeaturePage(Func<Bridge> getBridge, Action<string> log, Action openFavorites, Action<FeatureId> openFeature, Func<int> getGamePid = null, Func<bool> isInSave = null, Action clearNotices = null)
         {
             _getBridge = getBridge;
             _log = log;
             _openFeature = openFeature;
             _getGamePid = getGamePid;
             _isInSave = isInSave;
+            _clearNotices = clearNotices;
             _researchService = new ResearchQueueService(getBridge, log);
             _geyserService = new GeyserTooltipService(getBridge, log);
             _immigrants = new ImmigrantsService(getBridge, log);
@@ -72,6 +74,7 @@ namespace ONITrainer.Features
         public void BuildInto(Panel canvas)
         {
             _canvas = canvas;
+            _canvas.AutoScroll = true;
 
             // ---------- 页头 ----------
             Label title = new Label
@@ -118,12 +121,19 @@ namespace ONITrainer.Features
                 BorderStyle = BorderStyle.None,
                 Font = new Font("Microsoft YaHei UI", 8.75F),
                 Location = new Point(16, 26),
-                Size = new Size(640, 28),
+                Size = new Size(514, 28),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(8, 0, 8, 0),
                 AutoEllipsis = true
             };
             gCaps.Controls.Add(_lblCaps);
+
+            UiButton btnClearNotices = Btn("一键清理消息", 538, 24, 118, 30, false);
+            btnClearNotices.Click += (s, e) => { if (_clearNotices != null) _clearNotices(); };
+            _tip.SetToolTip(btnClearNotices, TrainerL10n.T(
+                "清理游戏左侧消息列表中带 × 的可关闭消息（不影响无 × 的实时警告）",
+                "Clears dismissible left-side game notifications (× items only; keeps live alerts)"));
+            gCaps.Controls.Add(btnClearNotices);
 
             UiButton btnRefresh = Btn("重新探测", 664, 24, 120, 30, false);
             btnRefresh.Click += (s, e) => RefreshCaps();
@@ -149,12 +159,17 @@ namespace ONITrainer.Features
             canvas.Controls.Add(gDupe);
 
             // ---------- 只读覆盖层 ----------
-            UiCard gOverlay = Card("只读覆盖层", 16, 500, 800, 164);
+            UiCard gOverlay = Card("实时辅助浮窗", 16, 500, 800, 164);
             AddRow(gOverlay, 26, FeatureId.BetterInfoCards);
             AddRow(gOverlay, 58, FeatureId.GasOverlay);
             AddRow(gOverlay, 90, FeatureId.MapOverlay);
             AddRow(gOverlay, 122, FeatureId.AutomationOverlay);
             canvas.Controls.Add(gOverlay);
+
+            // ---------- 模组管理与更新 ----------
+            UiCard gModMgr = Card("模组管理与更新", 16, 676, 800, 68);
+            AddRow(gModMgr, 26, FeatureId.ModManager);
+            canvas.Controls.Add(gModMgr);
 
             RefreshReadyBadge();
             RefreshResearchBadge();
@@ -396,7 +411,7 @@ namespace ONITrainer.Features
                 _badgeEffSupply.ForeColor = C(onEff ? ACC : SUB);
                 _badgeEffSupply.BackColor = C(onEff ? 0x173B33 : INPUT);
                 _badgeEffSupply.BorderColor = C(onEff ? 0x2A6B59 : BORDER);
-                _tip.SetToolTip(_badgeEffSupply, "点击「打开…」一键切换省腿/高效物流/超级后勤/魔改瞬补，并查看全图缺料雷达");
+                _tip.SetToolTip(_badgeEffSupply, "点击「打开…」一键切换原版省跑腿/高效物流/超级后勤/自动传送补料，并查看全图缺料雷达");
             }
         }
 
@@ -456,6 +471,11 @@ namespace ONITrainer.Features
             SetFeatureSwitch(id, true, true);
             StartOverlayFeature(id);
             RefreshOverlayBadges();
+        }
+
+        public void OpenGeyserTooltipFromMain()
+        {
+            OpenFeature(FeatureId.GeyserTooltip);
         }
 
         void OpenFeature(FeatureId id)
@@ -719,7 +739,7 @@ namespace ONITrainer.Features
                 badge.ForeColor = C(on ? ACC : SUB);
                 badge.BackColor = C(on ? 0x173B33 : INPUT);
                 badge.BorderColor = C(on ? 0x2A6B59 : BORDER);
-                _tip.SetToolTip(badge, "开启左侧开关或点右侧「打开…」即可启停此只读覆盖层");
+                _tip.SetToolTip(badge, "开启左侧开关或点右侧「打开…」即可启停此实时辅助浮窗");
             }
         }
 
@@ -749,7 +769,7 @@ namespace ONITrainer.Features
             RefreshLogisticsBadges();
             RefreshOverlayBadges();
             if (geyserOn && _log != null) _log("[工坊] 喷泉提示已关闭（" + reason + "，缓存失效）");
-            if (closedOverlays > 0 && _log != null) _log("[工坊] 已关闭 " + closedOverlays + " 个只读覆盖层（" + reason + "）");
+            if (closedOverlays > 0 && _log != null) _log("[工坊] 已关闭 " + closedOverlays + " 个实时辅助浮窗（" + reason + "）");
         }
 
         void SetFeatureSwitch(FeatureId id, bool on, bool persist)

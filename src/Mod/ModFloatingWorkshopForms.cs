@@ -57,8 +57,8 @@ namespace ONITrainerMod
         {
             bool closed;
             ModUiTheme.DrawFloatingHeader(
-                ModL10n.T("高效补给 · 智能后勤与可选魔改", "Efficient Supply · Smart Logistics & Magic"),
-                ModL10n.T("4 档一键模式 · 缺料雷达 · 实料瞬补/免料直充", "4 One-Click Modes · Shortage Radar · Magic Refill"),
+                ModL10n.T("高效补给 · 搬运与自动清扫器优化", "Efficient Supply · Smart Logistics & Magic"),
+                ModL10n.T("4 档一键模式 · 缺料雷达 · 库存传送/直接生成补满", "4 One-Click Modes · Shortage Radar · Magic Refill"),
                 ModStorage.EffMagicMode > 0, ref _effSupplyShaded, out closed);
             if (closed) { _showEffSupply = false; return; }
             if (_effSupplyShaded) return;
@@ -93,10 +93,10 @@ namespace ONITrainerMod
 
             // 4 One-Click Mode Cards
             GUILayout.BeginHorizontal();
-            DrawEffPresetCard("eco", ModL10n.T("省腿防断料\n原版数值 · 防零碎搬运", "Eco\nVanilla stats · less trips"), false);
-            DrawEffPresetCard("fast", ModL10n.T("高效物流（推荐）\n料仓×2 · 负重+800 · 臂+2", "Fast (Rec)\nCap×2 · Carry+800 · Arm+2"), false);
-            DrawEffPresetCard("super", ModL10n.T("超级后勤\n料仓×4 · 负重+2000 · 臂+4", "Super\nCap×4 · Carry+2000 · Arm+4"), false);
-            DrawEffPresetCard("magic", ModL10n.T("魔改瞬补\n全图实料瞬移补满", "Magic Refill\nInstant real-stock teleport"), true);
+            DrawEffPresetCard("eco", ModL10n.T("原版省跑腿\n原版数值 · 减少零碎搬运", "Eco\nVanilla stats · less trips"), false);
+            DrawEffPresetCard("fast", ModL10n.T("高效物流（推荐）\n储量×2 · 负重+800 · 清扫器+2", "Fast (Rec)\nCap×2 · Carry+800 · Arm+2"), false);
+            DrawEffPresetCard("super", ModL10n.T("超级后勤\n储量×4 · 负重+2000 · 清扫器+4", "Super\nCap×4 · Carry+2000 · Arm+4"), false);
+            DrawEffPresetCard("magic", ModL10n.T("自动传送补料\n全图库存自动传送补满", "Magic Refill\nInstant real-stock teleport"), true);
             GUILayout.EndHorizontal();
             GUILayout.Space(4f);
 
@@ -109,10 +109,10 @@ namespace ONITrainerMod
 
             // 2-line dynamic plain summary
             string magSum = ModStorage.EffMagicMode == 2
-                ? ModL10n.T("魔改：实料瞬补+缺货直充", "Magic: Teleport + Spawn")
-                : (ModStorage.EffMagicMode == 1 ? ModL10n.T("魔改：仅同星实料瞬补", "Magic: Teleport real stock") : ModL10n.T("魔改：关闭", "Magic: Off"));
+                ? ModL10n.T("传送补料：库存传送+缺货生成", "Magic: Teleport + Spawn")
+                : (ModStorage.EffMagicMode == 1 ? ModL10n.T("传送补料：仅同星库存传送", "Magic: Teleport real stock") : ModL10n.T("传送补料：关闭", "Magic: Off"));
             GUILayout.BeginVertical(ModUiTheme.LogBoxStyle);
-            GUILayout.Label(ModL10n.F("料仓 ×{0} · 余量<{1}% 触发补货 · 复制人负重 +{2} kg\n清扫器 +{3} 格 / 抓重 {4}× / 臂速 {5:0.#}× · {6}",
+            GUILayout.Label(ModL10n.F("设备储量 ×{0} · 余量<{1}% 触发补货 · 复制人负重 +{2} kg\n自动清扫器 +{3} 格 / 抓取 {4}× / 速度 {5:0.#}× · {6}",
                 "Cap ×{0} · Refill <{1}% · Carry +{2} kg\nSweeper +{3} / {4}× weight / {5:0.#}× speed · {6}",
                 ModStorage.EffCapMult, ModStorage.EffRefillPct, ModStorage.EffCarryBonusKg,
                 ModStorage.EffArmRangeBonus, ModStorage.EffArmWeightMult, ModStorage.EffArmSpeedPct / 100f, magSum), ModUiTheme.SubLabelStyle);
@@ -122,7 +122,7 @@ namespace ONITrainerMod
 
             // Cap Mult
             GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("机器料仓扩容", "Machine Cap"), ModUiTheme.BoldLabelStyle, GUILayout.Width(88f));
+            GUILayout.Label(ModL10n.T("设备储量扩容", "Machine Cap"), ModUiTheme.BoldLabelStyle, GUILayout.Width(88f));
             for (int m = 1; m <= 5; m++)
             {
                 if (ModUiTheme.ToggleButton(m + "×", ModStorage.EffCapMult == m, GUILayout.Width(38f)))
@@ -165,7 +165,7 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("抓重/臂速", "Wt / Spd"), ModUiTheme.SubLabelStyle, GUILayout.Width(68f));
+            GUILayout.Label(ModL10n.T("抓取/速度", "Wt / Spd"), ModUiTheme.SubLabelStyle, GUILayout.Width(68f));
             int[] wOpts = new int[] { 1, 2, 3, 4, 5 };
             for (int i = 0; i < wOpts.Length; i++)
                 if (ModUiTheme.ToggleButton(wOpts[i] + "×", ModStorage.EffArmWeightMult == wOpts[i], GUILayout.Width(38f)))
@@ -201,12 +201,12 @@ namespace ONITrainerMod
             // Magic refill dropdown buttons
             GUILayout.Space(2f);
             GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("✨ 魔改补货", "✨ Magic"), ModUiTheme.BoldLabelStyle, GUILayout.Width(76f));
+            GUILayout.Label(ModL10n.T("✨ 传送补料", "✨ Magic"), ModUiTheme.BoldLabelStyle, GUILayout.Width(76f));
             if (GUILayout.Button(ModL10n.T("关闭", "Off"), ModStorage.EffMagicMode == 0 ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle))
             { ModStorage.EffMagicMode = 0; changed = true; }
-            if (GUILayout.Button(ModL10n.T("实料瞬移补满", "Teleport Stock"), ModStorage.EffMagicMode == 1 ? ModUiTheme.MagicButtonStyle : ModUiTheme.ChipOffStyle))
+            if (GUILayout.Button(ModL10n.T("库存传送补满", "Teleport Stock"), ModStorage.EffMagicMode == 1 ? ModUiTheme.MagicButtonStyle : ModUiTheme.ChipOffStyle))
             { ModStorage.EffMagicMode = 1; changed = true; }
-            if (GUILayout.Button(ModL10n.T("瞬移+免料直充", "Teleport+Spawn"), ModStorage.EffMagicMode == 2 ? ModUiTheme.MagicButtonStyle : ModUiTheme.ChipOffStyle))
+            if (GUILayout.Button(ModL10n.T("传送+直接生成", "Teleport+Spawn"), ModStorage.EffMagicMode == 2 ? ModUiTheme.MagicButtonStyle : ModUiTheme.ChipOffStyle))
             { ModStorage.EffMagicMode = 2; changed = true; }
             GUILayout.EndHorizontal();
 
@@ -259,7 +259,7 @@ namespace ONITrainerMod
             ModUiTheme.DrawBadge(ModL10n.F("插队 {0}", "Urgent {0}", _effBoostedChores), _effBoostedChores > 0 ? 2 : 0);
             ModUiTheme.DrawBadge(ModL10n.F("机械臂 {0}", "Arms {0}", _effBoostedArms), _effBoostedArms > 0 ? 1 : 0);
             ModUiTheme.DrawBadge(ModL10n.F("负重 {0}人", "Carry {0}", _effCarryDupes), _effCarryDupes > 0 ? 1 : 0);
-            ModUiTheme.DrawBadge(ModL10n.F("魔改 {0}", "Magic {0}", _effMagicRefills), _effMagicRefills > 0 ? 4 : 0);
+            ModUiTheme.DrawBadge(ModL10n.F("补料 {0}", "Magic {0}", _effMagicRefills), _effMagicRefills > 0 ? 4 : 0);
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
@@ -291,7 +291,7 @@ namespace ONITrainerMod
                         string fp, fe; ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD FOCUSXY {0} {1}", rx, ry), out fp, out fe);
                     }
                     bool confirmRefill = _effRefillConfirmMdId == mdId && Time.unscaledTime < _effRefillConfirmUntil;
-                    if (mdId != 0 && GUILayout.Button(confirmRefill ? ModL10n.T("确认直充?", "Confirm spawn?") : ModL10n.T("补满", "Fill"),
+                    if (mdId != 0 && GUILayout.Button(confirmRefill ? ModL10n.T("确认生成?", "Confirm spawn?") : ModL10n.T("补满", "Fill"),
                         ModUiTheme.MagicButtonStyle, GUILayout.Width(confirmRefill ? 74f : 48f)))
                     {
                         if (confirmRefill)
@@ -305,7 +305,7 @@ namespace ONITrainerMod
                             // Mode 2 lets the helper spawn on any REFILLONE; require an explicit second click first.
                             _effRefillConfirmMdId = mdId;
                             _effRefillConfirmUntil = Time.unscaledTime + 6f;
-                            Log(ModL10n.T("[确认] 当前为「瞬移+免料直充」模式：再点一次「确认直充?」才会凭空生成材料；不想造物请先切回「实料瞬移补满」。",
+                            Log(ModL10n.T("[确认] 当前为「传送+直接生成」模式：再点一次「确认生成?」才会凭空生成材料；不想生成请先切回「库存传送补满」。",
                                 "[Confirm] Spawn mode is ON: click 'Confirm spawn?' again to create material from nothing; switch to 'Teleport Stock' to avoid spawning."), false);
                         }
                         else
@@ -353,7 +353,7 @@ namespace ONITrainerMod
             {
                 _effRefillConfirmMdId = 0;
                 _effRefillConfirmUntil = 0f;
-                Log((allowSpawn ? ModL10n.T("[完成] 已免料直充 ", "[Done] Spawned refill ") : ModL10n.T("[完成] 已补满 ", "[Done] Refilled ")) + (displayName ?? ""), true);
+                Log((allowSpawn ? ModL10n.T("[完成] 已直接生成补满 ", "[Done] Spawned refill ") : ModL10n.T("[完成] 已补满 ", "[Done] Refilled ")) + (displayName ?? ""), true);
                 RefreshEffRadar();
                 return;
             }
@@ -361,7 +361,7 @@ namespace ONITrainerMod
             {
                 _effRefillConfirmMdId = mdId;
                 _effRefillConfirmUntil = Time.unscaledTime + 6f;
-                Log(ModL10n.T("[确认] 当前星球没有足够的空闲实料库存。再点一次「确认直充?」将凭空生成并补满该设备；否则保持原样。",
+                Log(ModL10n.T("[确认] 当前星球没有足够的空闲库存。再点一次「确认生成?」将凭空生成并补满该设备；否则保持原样。",
                     "[Confirm] No free stock on this planet. Click 'Confirm spawn?' again to create the material from nothing and refill; otherwise nothing changes."), false);
                 RefreshEffRadar();
                 return;

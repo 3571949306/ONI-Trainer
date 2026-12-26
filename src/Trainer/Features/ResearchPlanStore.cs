@@ -1645,53 +1645,53 @@ namespace ONITrainer.Features
             AddNode(g, "FarmingTech", "_Food", 0, col0 + colDx * 0, 96f, cw, ch, "", "basic:15",
                 "AlgaeHabitat~藻类箱~|PlanterBox~种植箱~|RationBox~口粮箱~|Compost~堆肥堆~");
             AddNode(g, "FineDining", "_Food", 1, col0 + colDx * 1, 96f, cw, ch, "FarmingTech", "basic:20",
-                "MicrobeMusher~电动烤炉~|EggCracker~敲蛋桌~|DiningTable~小餐桌~|FarmTile~土培砖~");
+                "MicrobeMusher~食物压制器~|EggCracker~敲蛋桌~|DiningTable~小餐桌~|FarmTile~土培砖~");
             AddNode(g, "Agriculture", "_Food", 2, col0 + colDx * 2, 20f, cw, ch, "FineDining", "basic:30,advanced:20",
                 "FarmStation~农业站~|FertilizerMaker~肥料合成器~|Refrigerator~冰箱~|HydroponicFarm~液培砖~");
             AddNode(g, "Ranching", "_Food", 2, col0 + colDx * 2, 168f, cw, ch, "FineDining", "basic:30,advanced:20",
                 "RanchStation~梳理站~|ShearingStation~修剪站~|CreatureFeeder~小动物喂食器~|FishFeeder~喂鱼器~");
             AddNode(g, "FoodRepurposing", "_Food", 3, col0 + colDx * 3, 20f, cw, ch, "Agriculture", "basic:35,advanced:30",
-                "Juicer~榨汁机~|SpiceGrinder~香料研磨器~|MilkPress~压榨机~");
+                "Juicer~榨汁机~|SpiceGrinder~香料研磨器~|MilkPress~植物粉碎机~");
             AddNode(g, "AnimalControl", "_Food", 3, col0 + colDx * 3, 168f, cw, ch, "Ranching", "basic:35,advanced:30",
-                "CreatureGroundTrap~动物诱捕器~|EggIncubator~孵化器~|CreatureAirTrap~飞行诱捕器~");
+                "CreatureGroundTrap~小动物陷阱~|EggIncubator~孵化器~|CreatureAirTrap~飞行小动物陷阱~");
             AddNode(g, "FinerDining", "_Food", 4, col0 + colDx * 4, 20f, cw, ch, "FoodRepurposing", "basic:40,advanced:50,orbital:20",
-                "GourmetCookingStation~燃气灶~|FoodDehydrator~食品脱水机~|Deepfryer~油炸锅~");
+                "GourmetCookingStation~燃气灶~|FoodDehydrator~脱水机~|Deepfryer~油炸锅~");
             AddNode(g, "AnimalComfort", "_Food", 4, col0 + colDx * 4, 168f, cw, ch, "AnimalControl", "basic:40,advanced:50,orbital:20",
-                "CritterCondo~小动物公寓~|UnderwaterCritterCondo~水生公寓~");
+                "CritterCondo~小动物公寓~|UnderwaterCritterCondo~水生小动物公寓~");
             if (exp1)
                 AddNode(g, "Bioengineering", "_Food", 5, col0 + colDx * 5, 20f, cw, ch, "FinerDining", "basic:40,advanced:50,orbital:20",
-                    "GeneticAnalysisStation~植物分析站~EXPANSION1_ID");
+                    "GeneticAnalysisStation~植物分析仪~EXPANSION1_ID");
             AddNode(g, "DairyOperation", "_Food", 5, col0 + colDx * 5, 168f, cw, ch, "AnimalComfort", "basic:50,advanced:70,orbital:40,nuclear:30",
                 "MilkSeparator~咸乳分离机~|MilkingStation~挤奶站~");
 
             // Band 1: Power
             AddCat(g, "_Power", 0f, 344f, 1860f, 470f);
             AddNode(g, "PowerRegulation", "_Power", 0, col0 + colDx * 0, 512f, cw, ch, "", "basic:15",
-                "BatteryMedium~大电池~|WireBridge~电线桥~");
+                "BatteryMedium~巨型蓄电池~|WireBridge~电线桥~");
             AddNode(g, "Combustion", "_Power", 1, col0 + colDx * 1, 512f, cw, ch, "PowerRegulation", "basic:20",
-                "Generator~煤炭发电机~|WoodGasGenerator~木材发电机~");
+                "Generator~煤炭发电机~|WoodGasGenerator~木材燃烧器~");
             AddNode(g, "ImprovedCombustion", "_Power", 2, col0 + colDx * 2, 360f, cw, ch, "Combustion", "basic:30,advanced:20",
-                "MethaneGenerator~天然气发电机~|OilRefinery~石油精炼器~");
+                "MethaneGenerator~天然气发电机~|OilRefinery~原油精炼器~");
             AddNode(g, "Acoustics", "_Power", 2, col0 + colDx * 2, 512f, cw, ch, "Combustion", "basic:30,advanced:20",
-                "BatterySmart~智能电池~|PowerControlStation~发电控制站~|Phonobox~唱机~");
+                "BatterySmart~智能蓄电池~|PowerControlStation~电控站~|Phonobox~点唱机器人~");
             AddNode(g, "AdvancedPowerRegulation", "_Power", 2, col0 + colDx * 2, 664f, cw, ch, "Combustion", "basic:30,advanced:20",
-                "HighWattageWire~高负荷电线~|HydrogenGenerator~氢气发电机~|PowerTransformerSmall~小变压器~");
+                "HighWattageWire~高负荷电线~|HydrogenGenerator~氢气发电机~|PowerTransformerSmall~变压器~");
             AddNode(g, "Plastics", "_Power", 3, col0 + colDx * 3, 360f, cw, ch, "ImprovedCombustion", "basic:35,advanced:30",
-                "Polymerizer~聚合物压塑机~|OilWellCap~油井~");
+                "Polymerizer~聚合物压塑器~|OilWellCap~油井~");
             AddNode(g, "PrettyGoodConductors", "_Power", 3, col0 + colDx * 3, 664f, cw, ch, "AdvancedPowerRegulation", "basic:35,advanced:30",
-                "WireRefined~导线~|WireRefinedHighWattage~高负荷导线~|PowerTransformer~大变压器~");
+                "WireRefined~导线~|WireRefinedHighWattage~高负荷导线~|PowerTransformer~大型变压器~");
             AddNode(g, "ValveMiniaturization", "_Power", 4, col0 + colDx * 4, 360f, cw, ch, "Plastics", "basic:40,advanced:50,orbital:20",
-                "LiquidMiniPump~微型液体泵~|GasMiniPump~微型气体泵~|MiniRefrigerator~迷你冰箱~");
+                "LiquidMiniPump~小型液泵~|GasMiniPump~小型气泵~|MiniRefrigerator~迷你冰箱~");
             AddNode(g, "SpacePower", "_Power", 4, col0 + colDx * 4, 512f, cw, ch, "Acoustics", "basic:40,advanced:50,orbital:20",
-                "BatteryModule~电池模块~EXPANSION1_ID|SolarPanelModule~太阳能板模块~EXPANSION1_ID");
+                "BatteryModule~蓄电池舱~EXPANSION1_ID|SolarPanelModule~太阳能舱~EXPANSION1_ID");
             AddNode(g, "RenewableEnergy", "_Power", 4, col0 + colDx * 4, 664f, cw, ch, "PrettyGoodConductors", "basic:40,advanced:50,orbital:20",
                 "SteamTurbine2~蒸汽涡轮机~|SolarPanel~太阳能板~|Sauna~桑拿房~");
             if (exp1)
             {
                 AddNode(g, "HydrocarbonPropulsion", "_Power", 5, col0 + colDx * 5, 434f, cw, ch, "ValveMiniaturization", "basic:50,advanced:70,orbital:40,nuclear:30",
-                    "SmallOxidizerTank~小型氧化剂舱~EXPANSION1_ID|KeroseneEngineClusterSmall~小型石油引擎~EXPANSION1_ID");
+                    "SmallOxidizerTank~小型固体氧化剂舱~EXPANSION1_ID|KeroseneEngineClusterSmall~小型石油引擎~EXPANSION1_ID");
                 AddNode(g, "BetterHydroCarbonPropulsion", "_Power", 5, col0 + colDx * 5, 594f, cw, ch, "RenewableEnergy", "basic:50,advanced:70,orbital:40,nuclear:30",
-                    "KeroseneEngineCluster~石油引擎~EXPANSION1_ID|MissionControlCluster~任务控制台~EXPANSION1_ID");
+                    "KeroseneEngineCluster~石油引擎~EXPANSION1_ID|MissionControlCluster~航天指挥站~EXPANSION1_ID");
             }
 
             // Band 2: Solid Material & Refinement
@@ -1699,64 +1699,64 @@ namespace ONITrainer.Features
             AddNode(g, "BasicRefinement", "_SolidMaterial", 0, col0 + colDx * 0, 998f, cw, ch, "", "basic:15",
                 "RockCrusher~碎石机~|Kiln~窑炉~");
             AddNode(g, "SmartStorage", "_SolidMaterial", 1, col0 + colDx * 1, 846f, cw, ch, "BasicRefinement", "basic:30,advanced:20",
-                "SolidTransferArm~自动清扫器~|StorageLockerSmart~智能存储箱~|ObjectDispenser~分配器~");
+                "SolidTransferArm~自动清扫器~|StorageLockerSmart~智能存储箱~|ObjectDispenser~自动卸物箱~");
             AddNode(g, "RefinedObjects", "_SolidMaterial", 1, col0 + colDx * 1, 998f, cw, ch, "BasicRefinement", "basic:30,advanced:20",
-                "FirePole~滑杆~|ThermalBlock~导热板~");
+                "FirePole~消防滑杆~|ThermalBlock~变温板~");
             AddNode(g, "ArtificialFriends", "_SolidMaterial", 1, col0 + colDx * 1, 1150f, cw, ch, "BasicRefinement", "basic:30,advanced:20",
-                "SweepBotStation~扫扫基站~|ScoutModule~侦察模块~EXPANSION1_ID");
+                "SweepBotStation~扫扫基站~|ScoutModule~侦察舱~EXPANSION1_ID");
             AddNode(g, "SolidTransport", "_SolidMaterial", 2, col0 + colDx * 2, 846f, cw, ch, "SmartStorage", "basic:35,advanced:30",
-                "SolidConduitInbox~装载器~|SolidConduit~运输轨道~|SolidConduitOutbox~卸载器~");
+                "SolidConduitInbox~运输装载器~|SolidConduit~运输轨道~|SolidConduitOutbox~运输存放器~");
             AddNode(g, "Smelting", "_SolidMaterial", 2, col0 + colDx * 2, 998f, cw, ch, "RefinedObjects", "basic:35,advanced:30",
                 "MetalRefinery~金属精炼器~|MetalTile~金属砖~");
             AddNode(g, "RoboticTools", "_SolidMaterial", 2, col0 + colDx * 2, 1150f, cw, ch, "ArtificialFriends", "basic:35,advanced:30",
-                "AutoMiner~自动采矿机~|ModularLaunchpadPortSolidUnloader~货舱开启器~EXPANSION1_ID");
+                "AutoMiner~自动采矿机~|ModularLaunchpadPortSolidUnloader~火箭端口固体卸载器~EXPANSION1_ID");
             AddNode(g, "SolidManagement", "_SolidMaterial", 3, col0 + colDx * 3, 846f, cw, ch, "SolidTransport", "basic:40,advanced:50,orbital:20",
-                "SolidFilter~固体筛选器~|SolidLogicValve~固体计量阀~");
+                "SolidFilter~固体筛选器~|SolidLogicValve~轨道截断器~");
             AddNode(g, "HighTempForging", "_SolidMaterial", 3, col0 + colDx * 3, 998f, cw, ch, "Smelting", "basic:40,advanced:50,orbital:20",
-                "GlassForge~玻璃熔炉~|BunkerTile~地堡砖~|BunkerDoor~地堡门~|GeoTuner~泉眼调谐仪~");
+                "GlassForge~玻璃熔炉~|BunkerTile~地堡砖~|BunkerDoor~地堡门~|GeoTuner~地质调谐仪~");
             AddNode(g, "SolidSpace", "_SolidMaterial", 4, col0 + colDx * 4, 846f, cw, ch, "SolidManagement", "basic:50,advanced:70,orbital:40,nuclear:30",
-                "SolidConduitElementSensor~轨道传感器~|SolidConduitOverflow~轨道截断阀~");
+                "SolidConduitElementSensor~运输轨道元素传感器~|SolidConduitOverflow~轨道截断阀~");
             AddNode(g, "HighPressureForging", "_SolidMaterial", 4, col0 + colDx * 4, 998f, cw, ch, "HighTempForging", "basic:50,advanced:70,orbital:40,nuclear:30",
                 "DiamondPress~钻石压机~EXPANSION1_ID");
             if (exp1)
                 AddNode(g, "HighVelocityTransport", "_SolidMaterial", 5, col0 + colDx * 5, 846f, cw, ch, "SolidSpace", "basic:70,advanced:100,orbital:370,nuclear:250",
-                    "RailGun~星际发射器~EXPANSION1_ID|LandingBeacon~着陆信标~EXPANSION1_ID");
+                    "RailGun~星际发射器~EXPANSION1_ID|LandingBeacon~定位信标~EXPANSION1_ID");
 
             // Band 3: Research & Radiation
             AddCat(g, "_Radiation", 0f, 1316f, 1860f, 326f);
             AddNode(g, "Jobs", "_Radiation", 0, col0 + colDx * 0, 1408f, cw, ch, "", "basic:15",
-                "WaterCooler~饮水机~|CraftingTable~工艺台~");
+                "WaterCooler~饮水机~|CraftingTable~工作台~");
             AddNode(g, "AdvancedResearch", "_Radiation", 1, col0 + colDx * 1, 1408f, cw, ch, "Jobs", "basic:20",
-                "AdvancedResearchCenter~超级计算机~|ResetSkillsStation~技能洗点器~|ClusterTelescope~望远镜~");
+                "AdvancedResearchCenter~超级计算机~|ResetSkillsStation~技能涤除器~|ClusterTelescope~望远镜~");
             if (exp1)
             {
                 AddNode(g, "SpaceProgram", "_Radiation", 2, col0 + colDx * 2, 1330f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
-                    "LaunchPad~火箭平台~EXPANSION1_ID|HabitatModuleSmall~单人指挥舱~EXPANSION1_ID");
+                    "LaunchPad~火箭平台~EXPANSION1_ID|HabitatModuleSmall~单太空员前锥~EXPANSION1_ID");
                 AddNode(g, "NuclearResearch", "_Radiation", 2, col0 + colDx * 2, 1482f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
-                    "NuclearResearchCenter~辐射研究站~EXPANSION1_ID|ManualHighEnergyParticleSpawner~人力辐射发生器~EXPANSION1_ID");
+                    "NuclearResearchCenter~材料研究终端~EXPANSION1_ID|ManualHighEnergyParticleSpawner~人力辐射粒子发生器~EXPANSION1_ID");
                 AddNode(g, "CrashPlan", "_Radiation", 3, col0 + colDx * 3, 1330f, cw, ch, "SpaceProgram", "basic:35,advanced:30",
-                    "PioneerModule~先锋模块~EXPANSION1_ID|OrbitalResearchCenter~轨道研究站~EXPANSION1_ID");
+                    "PioneerModule~先锋舱~EXPANSION1_ID|OrbitalResearchCenter~轨道数据收集实验仪~EXPANSION1_ID");
                 AddNode(g, "AdvancedNuclearResearch", "_Radiation", 3, col0 + colDx * 3, 1482f, cw, ch, "NuclearResearch", "basic:35,advanced:30",
-                    "HighEnergyParticleSpawner~辐射粒子发生器~EXPANSION1_ID|HighEnergyParticleRedirector~转向器~EXPANSION1_ID");
+                    "HighEnergyParticleSpawner~辐射粒子发生器~EXPANSION1_ID|HighEnergyParticleRedirector~辐射粒子变向器~EXPANSION1_ID");
                 AddNode(g, "DurableLifeSupport", "_Radiation", 4, col0 + colDx * 4, 1330f, cw, ch, "CrashPlan", "basic:40,advanced:50,orbital:20",
-                    "HabitatModuleMedium~太空生活舱~EXPANSION1_ID|ArtifactAnalysisStation~文物分析站~EXPANSION1_ID");
+                    "HabitatModuleMedium~太空员舱~EXPANSION1_ID|ArtifactAnalysisStation~工艺品分析站~EXPANSION1_ID");
                 AddNode(g, "NuclearStorage", "_Radiation", 4, col0 + colDx * 4, 1482f, cw, ch, "AdvancedNuclearResearch", "basic:40,advanced:50,orbital:20",
-                    "HEPBattery~辐射粒子蓄电池~EXPANSION1_ID");
+                    "HEPBattery~辐射粒子蓄存器~EXPANSION1_ID");
                 AddNode(g, "NuclearRefinement", "_Radiation", 5, col0 + colDx * 5, 1482f, cw, ch, "NuclearStorage", "basic:50,advanced:70,orbital:40,nuclear:30",
-                    "NuclearReactor~研究性反应堆~EXPANSION1_ID|UraniumCentrifuge~铀离心机~EXPANSION1_ID");
+                    "NuclearReactor~研究性反应堆~EXPANSION1_ID|UraniumCentrifuge~铀素离心机~EXPANSION1_ID");
             }
             else
             {
                 AddNode(g, "DataScienceBaseGame", "_Radiation", 2, col0 + colDx * 2, 1330f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
-                    "DataMiner~数据挖掘机~|ResearchModule~太空研究~");
+                    "DataMiner~数据挖掘仪~|ResearchModule~研究舱~");
                 AddNode(g, "BasicRocketry", "_Radiation", 2, col0 + colDx * 2, 1482f, cw, ch, "AdvancedResearch", "basic:30,advanced:20",
                     "CommandModule~指挥舱~|SteamEngine~蒸汽引擎~");
                 AddNode(g, "EnginesI", "_Radiation", 3, col0 + colDx * 3, 1482f, cw, ch, "BasicRocketry", "basic:35,advanced:30",
-                    "SolidBooster~固体助推器~|MissionControl~任务控制~");
+                    "SolidBooster~固体燃料推进器~|MissionControl~航天指挥站~");
                 AddNode(g, "EnginesII", "_Radiation", 4, col0 + colDx * 4, 1482f, cw, ch, "EnginesI", "basic:40,advanced:50,orbital:20",
-                    "KeroseneEngine~石油引擎~|LiquidFuelTank~液态燃料箱~");
+                    "KeroseneEngine~石油引擎~|LiquidFuelTank~液缸燃料舱~");
                 AddNode(g, "EnginesIII", "_Radiation", 5, col0 + colDx * 5, 1482f, cw, ch, "EnginesII", "basic:70,advanced:100,orbital:370",
-                    "HydrogenEngine~液氢引擎~|OxidizerTankLiquid~液氧箱~");
+                    "HydrogenEngine~液氢引擎~|OxidizerTankLiquid~液体氧化剂舱~");
             }
 
             // Band 4: Gases
@@ -1766,11 +1766,11 @@ namespace ONITrainer.Features
             AddNode(g, "ImprovedGasPiping", "_Gases", 1, col0 + colDx * 1, 1670f, cw, ch, "GasPiping", "basic:20",
                 "InsulatedGasConduit~隔热气体管道~|GasVentHighPressure~高压排气口~");
             AddNode(g, "PressureManagement", "_Gases", 1, col0 + colDx * 1, 1822f, cw, ch, "GasPiping", "basic:20",
-                "GasPermeableMembrane~透气砖~|ManualPressureDoor~手动气闸~|GasValve~气体阀~");
+                "GasPermeableMembrane~透气砖~|ManualPressureDoor~手动气闸~|GasValve~气体调节阀~");
             AddNode(g, "ImprovedOxygen", "_Gases", 2, col0 + colDx * 2, 1670f, cw, ch, "ImprovedGasPiping", "basic:30,advanced:20",
                 "Electrolyzer~电解器~|RustDeoxidizer~铁锈脱氧机~");
             AddNode(g, "DirectedAirStreams", "_Gases", 2, col0 + colDx * 2, 1822f, cw, ch, "PressureManagement", "basic:30,advanced:20",
-                "AirFilter~空气净化器~|CO2Scrubber~碳素脱离器~|PressureDoor~电动气闸~");
+                "AirFilter~空气净化器~|CO2Scrubber~碳素脱离器~|PressureDoor~机械气闸~");
             AddNode(g, "TemperatureModulation", "_Gases", 3, col0 + colDx * 3, 1670f, cw, ch, "ImprovedOxygen", "basic:35,advanced:30",
                 "InsulationTile~隔热砖~|SpaceHeater~空间加热器~");
             AddNode(g, "Suits", "_Gases", 3, col0 + colDx * 3, 1822f, cw, ch, "DirectedAirStreams", "basic:35,advanced:30",
@@ -1787,22 +1787,22 @@ namespace ONITrainer.Features
             AddNode(g, "ImprovedLiquidPiping", "_Liquids", 1, col0 + colDx * 1, 2010f, cw, ch, "LiquidPiping", "basic:20",
                 "InsulatedLiquidConduit~隔热液体管道~|LiquidReservoir~储液库~");
             AddNode(g, "SanitationSciences", "_Liquids", 1, col0 + colDx * 1, 2162f, cw, ch, "LiquidPiping", "basic:20",
-                "FlushToilet~抽水马桶~|WashSink~洗手池~|MeshTile~网格砖~");
+                "FlushToilet~抽水马桶~|WashSink~洗手池~|MeshTile~网孔砖~");
             AddNode(g, "LiquidFiltering", "_Liquids", 2, col0 + colDx * 2, 2010f, cw, ch, "ImprovedLiquidPiping", "basic:30,advanced:20",
-                "OreScrubber~除菌器~|Desalinator~脱盐机~");
+                "OreScrubber~矿石洗涤器~|Desalinator~脱盐器~");
             AddNode(g, "Distillation", "_Liquids", 2, col0 + colDx * 2, 2162f, cw, ch, "SanitationSciences", "basic:30,advanced:20",
                 "AlgaeDistillery~藻类蒸馏器~|WaterPurifier~净水器~|EthanolDistillery~乙醇蒸馏器~");
             AddNode(g, "LiquidTemperature", "_Liquids", 3, col0 + colDx * 3, 2010f, cw, ch, "LiquidFiltering", "basic:35,advanced:30",
-                "LiquidConditioner~液冷机~|LiquidConduitRadiant~导热液体管道~|LiquidHeater~加热器~");
+                "LiquidConditioner~液温调节器~|LiquidConduitRadiant~导热液体管道~|LiquidHeater~液体加热器~");
             AddNode(g, "AdvancedFiltration", "_Liquids", 3, col0 + colDx * 3, 2162f, cw, ch, "Distillation", "basic:35,advanced:30",
                 "GasFilter~气体筛选器~|LiquidFilter~液体筛选器~");
             AddNode(g, "Catalytics", "_Liquids", 4, col0 + colDx * 4, 2010f, cw, ch, "LiquidTemperature", "basic:50,advanced:70,orbital:40",
-                "OxyliteRefinery~氧石精炼厂~|SupermaterialRefinery~超级材料精炼厂~");
+                "OxyliteRefinery~氧石精炼炉~|SupermaterialRefinery~分子熔炉~");
 
             // Band 6: Automation
             AddCat(g, "_Automation", 0f, 2336f, 1860f, 168f);
             AddNode(g, "LogicControl", "_Automation", 0, col0 + colDx * 0, 2354f, cw, ch, "", "basic:15",
-                "LogicWire~信号线~|LogicWireBridge~信号桥~|LogicDuplicantSensor~复制人传感器~");
+                "LogicWire~信号线~|LogicWireBridge~信号线桥~|LogicDuplicantSensor~复制人运动传感器~");
             AddNode(g, "GenericSensors", "_Automation", 1, col0 + colDx * 1, 2354f, cw, ch, "LogicControl", "basic:20",
                 "LogicGateNOT~非门~|LogicPressureSensorGas~气压传感器~");
             AddNode(g, "LogicCircuits", "_Automation", 2, col0 + colDx * 2, 2354f, cw, ch, "GenericSensors", "basic:30,advanced:20",
@@ -1810,24 +1810,24 @@ namespace ONITrainer.Features
             AddNode(g, "ParallelAutomation", "_Automation", 3, col0 + colDx * 3, 2354f, cw, ch, "LogicCircuits", "basic:35,advanced:30",
                 "LogicRibbon~信号线组~|LogicRibbonBridge~信号线组桥~");
             AddNode(g, "DupeTrafficControl", "_Automation", 4, col0 + colDx * 4, 2354f, cw, ch, "ParallelAutomation", "basic:40,advanced:50,orbital:20",
-                "LogicGateXOR~异或门~|Checkpoint~检查站~|ArcadeMachine~游戏机~");
+                "LogicGateXOR~异或门~|Checkpoint~复制人检查站~|ArcadeMachine~游戏机台~");
 
             // Band 7: Decor & Medicine
             AddCat(g, "_Decor", 0f, 2518f, 1860f, 326f);
             AddNode(g, "InteriorDecor", "_Decor", 0, col0 + colDx * 0, 2532f, cw, ch, "", "basic:15",
-                "FlowerVase~花盆~|FloorLamp~落地灯~|CeilingLight~吸顶灯~");
+                "FlowerVase~花盆~|FloorLamp~电灯~|CeilingLight~吸顶灯~");
             AddNode(g, "Artistry", "_Decor", 1, col0 + colDx * 1, 2532f, cw, ch, "InteriorDecor", "basic:20",
-                "FlowerVaseHanging~吊盆~|Sculpture~雕塑~|ItemPedestal~基座~");
+                "FlowerVaseHanging~垂吊花盆~|Sculpture~大型雕塑块~|ItemPedestal~基座~");
             AddNode(g, "Clothing", "_Decor", 2, col0 + colDx * 2, 2532f, cw, ch, "Artistry", "basic:30,advanced:20",
-                "ClothingAlterationStation~纺织机~|CarpetTile~地毯砖~");
+                "ClothingAlterationStation~时装翻新器~|CarpetTile~地毯砖~");
             AddNode(g, "Luxury", "_Decor", 3, col0 + colDx * 3, 2532f, cw, ch, "Clothing", "basic:35,advanced:30",
-                "LuxuryBed~舒适床~|PlasticTile~塑料砖~");
+                "LuxuryBed~舒适的床~|PlasticTile~塑料砖~");
             AddNode(g, "MedicineI", "_Medicine", 0, col0 + colDx * 0, 2684f, cw, ch, "", "basic:15",
-                "Apothecary~配药台~");
+                "Apothecary~配药桌~");
             AddNode(g, "MedicineII", "_Medicine", 1, col0 + colDx * 1, 2684f, cw, ch, "MedicineI", "basic:20",
-                "DoctorStation~病床~|WashStation~洗手消毒站~");
+                "DoctorStation~医务站~|WashStation~洗手消毒站~");
             AddNode(g, "MedicineIII", "_Medicine", 2, col0 + colDx * 2, 2684f, cw, ch, "MedicineII", "basic:30,advanced:20",
-                "AdvancedDoctorStation~医疗舱~");
+                "AdvancedDoctorStation~病诊站~");
             AddNode(g, "MedicineIV", "_Medicine", 3, col0 + colDx * 3, 2684f, cw, ch, "MedicineIII", "basic:40,advanced:50",
                 "HotTub~热水浴缸~");
 

@@ -161,15 +161,27 @@ namespace ONITrainer.Ui
             string s = raw.ToLowerInvariant();
             if (s.Contains("not-in-save"))
                 return TrainerL10n.T("游戏还没进入存档，请回到游戏进入存档后再试。", "Load a colony save in the game first, then try again.");
+            if (s.Contains("no-selected-cell"))
+                return TrainerL10n.T("未选中游戏地图格：请先在游戏地图上左键点击一格（出现白色虚线框），再点生成。",
+                    "No map tile selected. Left-click an open tile in-game (white dashed box) before spawning.");
+            if (s.Contains("blocked-cell"))
+                return TrainerL10n.T("所选格被固体砖阻挡，无法生成。请先左键选中一格空地或可通行格。",
+                    "Selected tile is blocked by a solid tile. Select an open or passable tile first.");
+            if (s.Contains("space-cell"))
+                return TrainerL10n.T("所选格位于太空真空区或无效区域，无法生成。",
+                    "Selected tile is in space or outside the playable world.");
+            if (s.Contains("no-pod"))
+                return TrainerL10n.T("当前星球未找到打印舱或传送点。",
+                    "No Printing Pod or teleporter found on the active planetoid.");
             if (s.Contains("no-selection"))
                 return TrainerL10n.T("游戏里没有选中目标。请先在游戏画面点选目标科技或格子再试。", "Nothing selected. Click a tech node or map cell in the game first.");
             if (s.Contains("main-timeout") || s.Contains("timeout") || s.Contains("timed-out"))
                 return TrainerL10n.T("游戏画面正忙或仍在加载，操作等待超时。请稍后再试。", "The game took too long to respond. Wait for loading/lag to clear and retry.");
             if (s.Contains("no-pipe") || s.Contains("connect") || s.Contains("busy") || s.Contains("write-timeout"))
-                return TrainerL10n.T("与游戏的连接暂时不可用。请等右上状态条变绿后再试；持续失败请重启游戏。", "Connection to the game is temporarily busy or unavailable. Wait for the green Ready badge or restart the game.");
+                return TrainerL10n.T("与游戏的连接暂时不可用。请等右上角连接状态变绿后再试；持续失败请重启游戏。", "Connection to the game is temporarily busy or unavailable. Wait for the green Ready badge or restart the game.");
             if (s.Contains("no-hook") || s.Contains("not-ready") || s.Contains("no-helper")
                 || s.Contains("no-db") || s.Contains("no-class") || s.Contains("missing-field") || s.Contains("no-static"))
-                return TrainerL10n.T("游戏连接尚未就绪，请等待顶部状态条显示「已连接存档 · 功能就绪」后再试。", "Game connection is not ready yet. Wait for the green 'Save connected · Ready' badge.");
+                return TrainerL10n.T("游戏连接尚未就绪，请等待右上角连接状态显示「已连接存档 · 功能就绪」后再试。", "Game connection is not ready yet. Wait for the green 'Save connected · Ready' badge.");
             if (s.Contains("no-tech") || s.Contains("empty") || s.Contains("args") || s.Contains("no-open-api") || s.Contains("open-failed"))
                 return TrainerL10n.T("游戏里没有找到对应目标或界面尚未打开。请确认已进入对应界面后再试。", "Target data was not found or the matching game screen is not open yet.");
             return TrainerL10n.T("无法完成该操作，请确认已进入存档且目标有效后再试。", "Could not complete this action. Make sure a valid save and target are loaded.");

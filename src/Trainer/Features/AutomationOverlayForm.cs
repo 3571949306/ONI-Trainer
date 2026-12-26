@@ -56,7 +56,7 @@ namespace ONITrainer.Features
             _log = log;
             _getGamePid = getGamePid;
 
-            Text = "自动化覆盖层 · 只读信号诊断（工坊功能）";
+            Text = "自动化信号浮窗 · 只读信号诊断（工坊功能）";
             ClientSize = new Size(920, 648);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
@@ -77,7 +77,7 @@ namespace ONITrainer.Features
             if (_bridge != null)
             {
                 _timer = new System.Threading.Timer(Poll, null, 150, 750);
-                if (_log != null) _log("[工坊] 自动化覆盖层已打开（只读逻辑网诊断）");
+                if (_log != null) _log("[工坊] 自动化信号浮窗已打开（只读逻辑网诊断）");
             }
         }
 
@@ -90,7 +90,7 @@ namespace ONITrainer.Features
             Panel dot = new Panel { Location = new Point(12, 10), Size = new Size(8, 8), BackColor = C(ACC), Cursor = Cursors.SizeAll };
             Label hdrTitle = new Label
             {
-                Text = "自动化覆盖层 · 信号诊断",
+                Text = "自动化信号浮窗 · 信号诊断",
                 ForeColor = C(0xDCE4EE),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
@@ -467,7 +467,7 @@ namespace ONITrainer.Features
             {
                 _lastPollErr = msg;
                 _txtNetDetail.Text = "自动化网络读取失败：" + msg;
-                if (_log != null) _log("[工坊] 自动化覆盖层采样失败：" + msg);
+                if (_log != null) _log("[工坊] 自动化信号浮窗采样失败：" + msg);
             }
         }
 

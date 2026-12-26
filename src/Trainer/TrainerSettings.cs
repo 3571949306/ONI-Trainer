@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -51,6 +52,23 @@ namespace ONITrainer
         static int _dupeWorkSpeedBonus;
         static int _dupeSurvivalMask;
         static bool _printPodLockEnabled;
+        static bool _speedMapEnabled;
+        static float _speedMapPause = 0f;
+        static float _speedMap1 = 1f;
+        static float _speedMap2 = 2f;
+        static float _speedMap3 = 3f;
+        static bool _elemBrowserGuideDismissed;
+
+        public const int MaxQuickSlots = 8;
+        public sealed class QuickSlotEntry
+        {
+            public string Kind = "elem";
+            public string Key = "";
+            public string Label = "";
+            public float MassOrCount = 1f;
+            public float TempC = 20f;
+        }
+        static readonly System.Collections.Generic.List<QuickSlotEntry> _quickSlots = new System.Collections.Generic.List<QuickSlotEntry>();
 
         public static bool AdvancedMode { get { EnsureLoaded(); return _advancedMode; } }
         public static bool EnableHotkeys { get { EnsureLoaded(); return _enableHotkeys; } }
@@ -90,6 +108,84 @@ namespace ONITrainer
         public static int DupeWorkSpeedBonus { get { EnsureLoaded(); return _dupeWorkSpeedBonus; } }
         public static int DupeSurvivalMask { get { EnsureLoaded(); return _dupeSurvivalMask; } }
         public static bool PrintPodLockEnabled { get { EnsureLoaded(); return _printPodLockEnabled; } }
+        public static bool SpeedMapEnabled { get { EnsureLoaded(); return _speedMapEnabled; } }
+        public static float SpeedMapPause { get { EnsureLoaded(); return _speedMapPause; } }
+        public static float SpeedMap1 { get { EnsureLoaded(); return _speedMap1; } }
+        public static float SpeedMap2 { get { EnsureLoaded(); return _speedMap2; } }
+        public static float SpeedMap3 { get { EnsureLoaded(); return _speedMap3; } }
+        public static bool ElemBrowserGuideDismissed { get { EnsureLoaded(); return _elemBrowserGuideDismissed; } }
+
+        public static System.Collections.Generic.List<QuickSlotEntry> GetQuickSlotsCopy()
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_quickSlots.Count == 0) ResetQuickSlotsLocked();
+                System.Collections.Generic.List<QuickSlotEntry> copy = new System.Collections.Generic.List<QuickSlotEntry>();
+                int lim = Math.Min(_quickSlots.Count, MaxQuickSlots);
+                for (int i = 0; i < lim; i++)
+                {
+                    QuickSlotEntry q = _quickSlots[i];
+                    copy.Add(new QuickSlotEntry { Kind = q.Kind, Key = q.Key, Label = q.Label, MassOrCount = q.MassOrCount, TempC = q.TempC });
+                }
+                return copy;
+            }
+        }
+
+        public static void SetElemBrowserGuideDismissed(bool dismissed)
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                _elemBrowserGuideDismissed = dismissed;
+                SaveInternal();
+            }
+        }
+
+        public static void SetQuickSlots(System.Collections.Generic.List<QuickSlotEntry> slots)
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                _quickSlots.Clear();
+                if (slots != null)
+                {
+                    int lim = Math.Min(slots.Count, MaxQuickSlots);
+                    for (int i = 0; i < lim; i++)
+                    {
+                        QuickSlotEntry q = slots[i];
+                        if (q == null || string.IsNullOrEmpty(q.Key)) continue;
+                        _quickSlots.Add(new QuickSlotEntry { Kind = q.Kind == "spawn" ? "spawn" : "elem", Key = q.Key, Label = q.Label, MassOrCount = q.MassOrCount > 0f ? q.MassOrCount : 1f, TempC = q.TempC });
+                    }
+                }
+                SaveInternal();
+            }
+            RaiseEvent(SettingsChanged);
+        }
+
+        public static void ResetDefaultQuickSlots()
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                ResetQuickSlotsLocked();
+                SaveInternal();
+            }
+            RaiseEvent(SettingsChanged);
+        }
+
+        static void ResetQuickSlotsLocked()
+        {
+            _quickSlots.Clear();
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "Oxygen", Label = "氧气", MassOrCount = 2f, TempC = 20f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "Water", Label = "水", MassOrCount = 1000f, TempC = 20f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "CrudeOil", Label = "石油", MassOrCount = 800f, TempC = 20f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "SuperCoolant", Label = "超冷剂", MassOrCount = 500f, TempC = -150f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "LiquidHydrogen", Label = "液氢", MassOrCount = 100f, TempC = -255f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "Dirt", Label = "泥土", MassOrCount = 1000f, TempC = 20f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "Katairite", Label = "深渊晶石", MassOrCount = 500f, TempC = 20f });
+            _quickSlots.Add(new QuickSlotEntry { Kind = "elem", Key = "Granite", Label = "花岗岩", MassOrCount = 1000f, TempC = 20f });
+        }
 
         public static int EffectiveWorkerCount
         {
@@ -240,6 +336,54 @@ namespace ONITrainer
                             _dupeSurvivalMask = iv & SurvivalAllMask;
                         else if (string.Equals(k, "PrintPodLockEnabled", StringComparison.OrdinalIgnoreCase))
                             _printPodLockEnabled = ParseBool(v, false);
+                        else if (string.Equals(k, "SpeedMapEnabled", StringComparison.OrdinalIgnoreCase))
+                            _speedMapEnabled = ParseBool(v, false);
+                        else if (string.Equals(k, "SpeedMapPause", StringComparison.OrdinalIgnoreCase))
+                        {
+                            float fv;
+                            if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out fv))
+                                _speedMapPause = ClampSlotSpeed(fv);
+                        }
+                        else if (string.Equals(k, "SpeedMap1", StringComparison.OrdinalIgnoreCase))
+                        {
+                            float fv;
+                            if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out fv))
+                                _speedMap1 = ClampSlotSpeed(fv);
+                        }
+                        else if (string.Equals(k, "SpeedMap2", StringComparison.OrdinalIgnoreCase))
+                        {
+                            float fv;
+                            if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out fv))
+                                _speedMap2 = ClampSlotSpeed(fv);
+                        }
+                        else if (string.Equals(k, "SpeedMap3", StringComparison.OrdinalIgnoreCase))
+                        {
+                            float fv;
+                            if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out fv))
+                                _speedMap3 = ClampSlotSpeed(fv);
+                        }
+                        else if (string.Equals(k, "ElemBrowserGuideDismissed", StringComparison.OrdinalIgnoreCase))
+                            _elemBrowserGuideDismissed = ParseBool(v, false);
+                        else if (string.Equals(k, "QuickSlotsB64", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                string qraw = Encoding.UTF8.GetString(Convert.FromBase64String((v ?? "").Trim()));
+                                System.Collections.Generic.List<QuickSlotEntry> parsed = new System.Collections.Generic.List<QuickSlotEntry>();
+                                foreach (string ln in qraw.Replace("\r\n", "\n").Split('\n'))
+                                {
+                                    if (parsed.Count >= MaxQuickSlots || string.IsNullOrEmpty(ln)) continue;
+                                    string[] f = ln.Split('\t');
+                                    if (f.Length < 5) continue;
+                                    float mc = 1f, tc = 20f;
+                                    float.TryParse(f[3], NumberStyles.Float, CultureInfo.InvariantCulture, out mc);
+                                    float.TryParse(f[4], NumberStyles.Float, CultureInfo.InvariantCulture, out tc);
+                                    parsed.Add(new QuickSlotEntry { Kind = f[0] == "spawn" ? "spawn" : "elem", Key = f[1], Label = f[2], MassOrCount = mc > 0f ? mc : 1f, TempC = tc });
+                                }
+                                if (parsed.Count > 0) { _quickSlots.Clear(); _quickSlots.AddRange(parsed); }
+                            }
+                            catch { }
+                        }
                     }
                 }
                 catch { }
@@ -285,6 +429,13 @@ namespace ONITrainer
             _dupeWorkSpeedBonus = 0;
             _dupeSurvivalMask = 0;
             _printPodLockEnabled = false;
+            _speedMapEnabled = false;
+            _speedMapPause = 0f;
+            _speedMap1 = 1f;
+            _speedMap2 = 2f;
+            _speedMap3 = 3f;
+            _elemBrowserGuideDismissed = false;
+            ResetQuickSlotsLocked();
         }
 
         static bool ParseBool(string v, bool defVal)
@@ -596,6 +747,38 @@ namespace ONITrainer
             }
         }
 
+        public static void SetSpeedMapping(bool enabled, float pauseSpd, float s1, float s2, float s3)
+        {
+            pauseSpd = ClampSlotSpeed(pauseSpd);
+            s1 = ClampSlotSpeed(s1);
+            s2 = ClampSlotSpeed(s2);
+            s3 = ClampSlotSpeed(s3);
+            lock (_lock)
+            {
+                EnsureLoaded();
+                if (_speedMapEnabled == enabled &&
+                    Math.Abs(_speedMapPause - pauseSpd) < 0.01f &&
+                    Math.Abs(_speedMap1 - s1) < 0.01f &&
+                    Math.Abs(_speedMap2 - s2) < 0.01f &&
+                    Math.Abs(_speedMap3 - s3) < 0.01f)
+                    return;
+                _speedMapEnabled = enabled;
+                _speedMapPause = pauseSpd;
+                _speedMap1 = s1;
+                _speedMap2 = s2;
+                _speedMap3 = s3;
+                SaveInternal();
+            }
+        }
+
+        static float ClampSlotSpeed(float v)
+        {
+            if (v <= 0.05f) return 0f;
+            if (v < 1f) return 1f;
+            if (v > 12f) return 12f;
+            return (float)Math.Round(v);
+        }
+
         static void RaiseEvent(Action cb)
         {
             if (cb != null)
@@ -652,6 +835,25 @@ namespace ONITrainer
                 sb.AppendLine("DupeWorkSpeedBonus=" + _dupeWorkSpeedBonus);
                 sb.AppendLine("DupeSurvivalMask=" + _dupeSurvivalMask);
                 sb.AppendLine("PrintPodLockEnabled=" + (_printPodLockEnabled ? "1" : "0"));
+                sb.AppendLine("SpeedMapEnabled=" + (_speedMapEnabled ? "1" : "0"));
+                sb.AppendLine("SpeedMapPause=" + _speedMapPause.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMap1=" + _speedMap1.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMap2=" + _speedMap2.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMap3=" + _speedMap3.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("ElemBrowserGuideDismissed=" + (_elemBrowserGuideDismissed ? "1" : "0"));
+                StringBuilder qsb = new StringBuilder();
+                for (int qi = 0; qi < Math.Min(_quickSlots.Count, MaxQuickSlots); qi++)
+                {
+                    QuickSlotEntry q = _quickSlots[qi];
+                    if (q == null || string.IsNullOrEmpty(q.Key)) continue;
+                    if (qsb.Length > 0) qsb.Append('\n');
+                    qsb.Append(q.Kind == "spawn" ? "spawn" : "elem").Append('\t')
+                       .Append(q.Key.Replace('\t', ' ')).Append('\t')
+                       .Append((q.Label ?? "").Replace('\t', ' ')).Append('\t')
+                       .Append(q.MassOrCount.ToString("0.##", CultureInfo.InvariantCulture)).Append('\t')
+                       .Append(q.TempC.ToString("0.#", CultureInfo.InvariantCulture));
+                }
+                sb.AppendLine("QuickSlotsB64=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(qsb.ToString())));
                 byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
                 string tmp = path + ".tmp";
                 string bak = path + ".bak";

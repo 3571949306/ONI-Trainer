@@ -10,10 +10,18 @@ namespace ONITrainerMod
         sealed class ModElementRow
         {
             public int Hash;
+            public string IdName = "";
             public int State; // 1=Gas, 2=Liquid, 3=Solid
             public float MaxMass;
+            public float DefMass;
+            public float DefTempC = 20f;
+            public bool HasLowTemp;
             public float LowTempC;
+            public bool HasHighTemp;
             public float HighTempC;
+            public string MatCat = "";
+            public readonly HashSet<string> Uses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public string UsesDisplay = "";
             public string Name = "";
         }
 
@@ -50,22 +58,31 @@ namespace ONITrainerMod
         }
 
         readonly List<ModElementRow> _elements = new List<ModElementRow>();
-        int _elemCatTab; // 0=all, 1=solid, 2=liquid, 3=gas
+        int _elemPrimaryTab; // 0=solid, 1=liquid, 2=gas, 3=critter
+        string _elemSubUse = "all";
         bool _elemOnlyFav;
+        bool _showElemBrowserGuide;
+        bool _worldTargetIsSpawn;
         string _elemFilter = "";
         int _selElemHash = -1528777920; // Oxygen default
         string _selElemName = "";
         int _selElemState = 1;
         float _selElemLowC = -183f;
         float _selElemHighC = 9999f;
+        bool _selElemHasLow = true;
+        bool _selElemHasHigh;
+        float _selElemMaxMass = 20f;
+        float _selElemDefMass = 2f;
+        float _selElemDefTempC = 20f;
         int _favCycleIdx;
         string _spawnMassInput = "2";
         string _spawnTempInput = "20";
+        string _spawnEntityTempInput = "20";
         string _deltaTempInput = "20";
         bool _solidForceOverwrite;
         int _undoCount;
         string _undoLabel = "";
-        Vector2 _tabWorldScroll, _elemListScroll, _geyserListScroll, _geyserCatScroll;
+        Vector2 _tabWorldScroll, _elemListScroll, _quickBarScroll, _geyserListScroll, _geyserCatScroll;
 
         readonly List<ModGeyserRow> _geysers = new List<ModGeyserRow>();
         readonly List<ModGeyserCatalogItem> _geyserCatalog = new List<ModGeyserCatalogItem>();
@@ -76,6 +93,33 @@ namespace ONITrainerMod
         float _gRollRate = 0.5f, _gRollIL = 0.5f, _gRollIP = 0.5f, _gRollYL = 0.5f, _gRollYP = 0.5f;
         bool _gKeepStudied = true;
 
+        sealed class ModSpawnRow
+        {
+            public string Kind = "";   // egg / baby / adult / item
+            public string Id = "";
+            public string Name = "";
+            public string Link = "";
+            public string Species = "";
+            public float DefaultTempC = 20f;
+            public float ComfortMinC = float.NaN;
+            public float ComfortMaxC = float.NaN;
+        }
+
+        readonly List<ModSpawnRow> _spawnRows = new List<ModSpawnRow>();
+        int _spawnKindTab; // 0=all, 1=egg, 2=baby, 3=adult, 4=item
+        string _spawnFilter = "";
+        string _selSpawnId = "";
+        string _spawnCountInput = "1";
+        int _spawnTargetMode; // 0=camera, 1=pod, 2=cursor, 3=manual
+        bool _spawnTame;
+        string _spawnXInput = "0";
+        string _spawnYInput = "0";
+        int _spawnLastX = -1;
+        int _spawnLastY = -1;
+        Vector2 _spawnListScroll;
+        int _spawnUndoCount;
+        int _spawnUndoLast;
+
         // ==================== TAB 3: 物质与世界 (EXE MainForm Tab 3 Parity) ====================
 
         void DrawTabWorldAndGeysers()
@@ -85,46 +129,98 @@ namespace ONITrainerMod
             EnsureElementsLoaded();
             if (string.IsNullOrEmpty(_selElemName)) _selElemName = ModL10n.T("氧气", "Oxygen");
 
-            // Card 1: 目标格元素写入
-            ModUiTheme.BeginCard(ModL10n.T("目标格元素写入（支持气体 / 液体 / 任意自然固体块）", "Tile Element Brush (Gas / Liquid / Natural Solid Tile)"));
+            // Card 1: 统一目标格写入（元素 / 小动物与蛋 / 数据磁盘）
+            ModUiTheme.BeginCard(ModL10n.T("目标格写入（元素 / 小动物与蛋 / 数据磁盘）", "Tile Spawner (Elements / Critters & Eggs / Data Banks)"));
+            if (_inSave && _spawnRows.Count == 0 && _worldTargetIsSpawn) RefreshSpawnCatalog();
+            ModSpawnRow activeSpawn = _worldTargetIsSpawn ? FindSpawnRow(_selSpawnId) : null;
+
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("选择元素…", "Pick Element…"), ModUiTheme.ButtonStyle, GUILayout.Width(108f), GUILayout.Height(26f)))
+            if (GUILayout.Button(ModL10n.T("选择物质 / 生物…", "Browse Matter / Critters…"), ModUiTheme.ButtonStyle, GUILayout.Width(156f), GUILayout.Height(26f)))
                 OpenFloatingWindow(WIN_ELEMPICKER);
-            string curStateLbl = ElemStateLabel(_selElemState);
-            ModUiTheme.DrawBadge(_selElemName + " [" + curStateLbl + "]", 1, GUILayout.Width(168f), GUILayout.Height(24f));
-            GUILayout.Label(ModL10n.F("相变边界：{0:0.#}℃ ~ {1:0.#}℃", "Phase range: {0:0.#}°C ~ {1:0.#}°C", _selElemLowC, _selElemHighC),
-                ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
+
+            if (_worldTargetIsSpawn && activeSpawn != null)
+            {
+                ModUiTheme.DrawBadge("[" + SpawnKindLabel(activeSpawn.Kind) + "] " + activeSpawn.Name, 1, GUILayout.Width(186f), GUILayout.Height(24f));
+                string spMeta = ModL10n.F("默认温度：{0:0.#}℃", "Default: {0:0.#}°C", activeSpawn.DefaultTempC);
+                if (!float.IsNaN(activeSpawn.ComfortMinC) && !float.IsNaN(activeSpawn.ComfortMaxC))
+                    spMeta += ModL10n.F(" · 舒适：{0:0.#}~{1:0.#}℃", " · Comfort: {0:0.#}~{1:0.#}°C", activeSpawn.ComfortMinC, activeSpawn.ComfortMaxC);
+                GUILayout.Label(spMeta, ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
+            }
+            else
+            {
+                string curStateLbl = ElemStateLabel(_selElemState);
+                ModUiTheme.DrawBadge(_selElemName + " [" + curStateLbl + "]", 1, GUILayout.Width(172f), GUILayout.Height(24f));
+                string phTxt = FormatPhaseRange(_selElemHasLow, _selElemLowC, _selElemHasHigh, _selElemHighC);
+                GUILayout.Label(ModL10n.F("相变：{0} · 建议上限：{1:0.#} kg", "Phase: {0} · Max: {1:0.#} kg", phTxt, _selElemMaxMass),
+                    ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
+            }
             GUILayout.EndHorizontal();
 
             GUILayout.Space(6f);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("质量", "Mass"), ModUiTheme.BoldLabelStyle, GUILayout.Width(38f));
-            ModUiTheme.DrawNumStepper(ref _spawnMassInput, 0.01f, 100000f, _selElemState == 1 ? 1f : 50f, "0.##", 64f);
-            GUILayout.Label("kg", ModUiTheme.SubLabelStyle, GUILayout.Width(22f));
-            GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(38f));
-            ModUiTheme.DrawNumStepper(ref _spawnTempInput, -273f, 9726f, 5f, "0.#", 56f);
-            GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(22f));
-            if (GUILayout.Button(ModL10n.F(_selElemState == 3 ? "生成固体块 [{0}]" : "写入目标格 [{0}]",
-                _selElemState == 3 ? "Spawn Solid [{0}]" : "Spawn Tile [{0}]", ModStorage.HkSpawnCursor),
-                ModUiTheme.AccButtonStyle, GUILayout.Height(28f), GUILayout.Width(154f)))
-                DoSpawnSelectedElementAtCursor();
-            _solidForceOverwrite = ModUiTheme.DrawCheck(_solidForceOverwrite,
-                ModL10n.T("覆盖固体砖(保建筑/中子质)", "Overwrite solids"), GUILayout.ExpandWidth(true));
-            GUILayout.EndHorizontal();
+            if (_worldTargetIsSpawn && activeSpawn != null)
+            {
+                bool spIsItem = (activeSpawn.Kind == "item");
+                bool spIsCreature = (activeSpawn.Kind == "baby" || activeSpawn.Kind == "adult");
+                float maxCnt = spIsItem ? 500f : 20f;
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(ModL10n.T("数量", "Count"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+                ModUiTheme.DrawNumStepper(ref _spawnCountInput, 1f, maxCnt, spIsItem ? 10f : 1f, "0", 52f);
+                GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+                ModUiTheme.DrawNumStepper(ref _spawnEntityTempInput, -271f, 9726f, 5f, "0.#", 52f);
+                GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+                if (spIsCreature)
+                    _spawnTame = ModUiTheme.DrawCheck(_spawnTame, ModL10n.T("驯化", "Tamed"), GUILayout.Width(54f));
+                if (GUILayout.Button(ModL10n.T("生成到目标格", "Spawn Target"), ModUiTheme.AccButtonStyle, GUILayout.Height(28f), GUILayout.Width(124f)))
+                    DoSpawnCreature();
+                if (GUILayout.Button(ModL10n.T("撤销生成", "Undo"), ModUiTheme.ButtonStyle, GUILayout.Height(28f), GUILayout.Width(74f)))
+                    DoSpawnCreatureUndo();
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+
+                GUILayout.Space(3f);
+                GUILayout.BeginHorizontal();
+                string[] tModes = new string[]
+                {
+                    ModL10n.T("选中格（虚线框）", "Selected Tile"),
+                    ModL10n.T("镜头中心", "Camera"),
+                    ModL10n.T("打印舱旁", "Printing Pod"),
+                    ModL10n.T("指定坐标", "Coords")
+                };
+                _spawnTargetMode = ModUiTheme.DrawPillTabs(_spawnTargetMode, tModes, 22f);
+                if (_spawnTargetMode == 3)
+                {
+                    GUILayout.Label("X", ModUiTheme.SubLabelStyle, GUILayout.Width(14f));
+                    ModUiTheme.DrawNumStepper(ref _spawnXInput, 0f, 4096f, 1f, "0", 48f);
+                    GUILayout.Label("Y", ModUiTheme.SubLabelStyle, GUILayout.Width(14f));
+                    ModUiTheme.DrawNumStepper(ref _spawnYInput, 0f, 4096f, 1f, "0", 48f);
+                }
+                if (_spawnLastX >= 0 && _spawnLastY >= 0 && GUILayout.Button(ModL10n.F("定位({0},{1})", "Go({0},{1})", _spawnLastX, _spawnLastY), ModUiTheme.ChipOffStyle, GUILayout.Width(88f)))
+                {
+                    string fp, fe;
+                    ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD FOCUSXY {0} {1}", _spawnLastX, _spawnLastY), out fp, out fe);
+                }
+                GUILayout.EndHorizontal();
+            }
+            else
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(ModL10n.T("质量", "Mass"), ModUiTheme.BoldLabelStyle, GUILayout.Width(38f));
+                ModUiTheme.DrawNumStepper(ref _spawnMassInput, 0.01f, 100000f, _selElemState == 1 ? 1f : 50f, "0.##", 64f);
+                GUILayout.Label("kg", ModUiTheme.SubLabelStyle, GUILayout.Width(22f));
+                GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(38f));
+                ModUiTheme.DrawNumStepper(ref _spawnTempInput, -273f, 9726f, 5f, "0.#", 56f);
+                GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(22f));
+                if (GUILayout.Button(ModL10n.F(_selElemState == 3 ? "生成固体块 [{0}]" : "写入目标格 [{0}]",
+                    _selElemState == 3 ? "Spawn Solid [{0}]" : "Spawn Tile [{0}]", ModStorage.HkSpawnCursor),
+                    ModUiTheme.AccButtonStyle, GUILayout.Height(28f), GUILayout.Width(154f)))
+                    DoSpawnSelectedElementAtCursor();
+                _solidForceOverwrite = ModUiTheme.DrawCheck(_solidForceOverwrite,
+                    ModL10n.T("覆盖固体砖(保建筑/中子质)", "Overwrite solids"), GUILayout.ExpandWidth(true));
+                GUILayout.EndHorizontal();
+            }
 
             GUILayout.Space(6f);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(ModL10n.T("快捷", "Quick"), ModUiTheme.SubLabelStyle, GUILayout.Width(38f));
-            if (GUILayout.Button(ModL10n.T("氧气", "O2"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("氧气", "Oxygen", 2f, 20f);
-            if (GUILayout.Button(ModL10n.T("水", "Water"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("水", "Water", 1000f, 20f);
-            if (GUILayout.Button(ModL10n.T("石油", "Oil"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("石油", "CrudeOil", 800f, 20f);
-            if (GUILayout.Button(ModL10n.T("超冷剂", "SuperC"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("超冷", "SuperCoolant", 500f, -150f);
-            if (GUILayout.Button(ModL10n.T("液氢", "Liq H2"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("液态氢", "LiquidHydrogen", 100f, -255f);
-            if (GUILayout.Button(ModL10n.T("泥土", "Dirt"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("泥土", "Dirt", 1000f, 20f);
-            if (GUILayout.Button(ModL10n.T("深渊晶石", "Abyss"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("深渊晶石", "Katairite", 500f, 20f);
-            if (GUILayout.Button(ModL10n.T("花岗岩", "Granite"), ModUiTheme.ChipOffStyle)) ApplyElemPresetMod("花岗岩", "Granite", 1000f, 20f);
-            if (GUILayout.Button(ModL10n.T("★ 收藏循环", "★ Cycle Fav"), ModUiTheme.ChipOnStyle)) CycleFavoriteElementMod();
-            GUILayout.EndHorizontal();
+            DrawQuickBarRow();
             ModUiTheme.EndCard();
 
             GUILayout.Space(4f);
@@ -176,76 +272,792 @@ namespace ONITrainerMod
             GUILayout.EndScrollView();
         }
 
-        // ==================== POP-OUT: WIN_ELEMPICKER (ElementPickerForm Parity) ====================
+        void DrawQuickBarRow()
+        {
+            if (ModStorage.QuickSlots.Count == 0) ModStorage.ResetDefaultQuickSlots();
+            int count = Math.Min(ModStorage.QuickSlots.Count, ModStorage.MaxQuickSlots);
+            float avail = Math.Max(420f, _mainRect.width - 56f);
+            float lblW = 34f;
+            float cfgW = 84f;
+            float favW = 92f;
+            float slotsAreaW = Math.Max(200f, avail - lblW - cfgW - favW - 18f);
+            float slotW = count > 0 ? (float)Math.Floor(slotsAreaW / count) - 4f : 60f;
+            if (slotW < 42f) slotW = 42f;
+            if (slotW > 110f) slotW = 110f;
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("快捷", "Quick"), ModUiTheme.SubLabelStyle, GUILayout.Width(lblW));
+            for (int i = 0; i < count; i++)
+            {
+                ModStorage.ModQuickSlot qs = ModStorage.QuickSlots[i];
+                if (qs == null) continue;
+                string txt = string.IsNullOrEmpty(qs.Label) ? qs.Key : qs.Label;
+                if (GUILayout.Button(txt, ModUiTheme.QuickSlotStyle, GUILayout.Width(slotW), GUILayout.Height(24f)))
+                    ApplyQuickSlot(qs);
+            }
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("自定义快捷", "Customize"), ModUiTheme.QuickSlotStyle, GUILayout.Width(cfgW), GUILayout.Height(24f)))
+                OpenFloatingWindow(WIN_QUICKBAR);
+            if (GUILayout.Button(ModL10n.T("★ 收藏循环", "★ Cycle Fav"), ModUiTheme.ChipOnStyle, GUILayout.Width(favW), GUILayout.Height(24f)))
+                CycleFavoriteElementMod();
+            GUILayout.EndHorizontal();
+        }
+
+        void ApplyQuickSlot(ModStorage.ModQuickSlot qs)
+        {
+            if (qs == null) return;
+            if (qs.Kind == "spawn")
+            {
+                if (_spawnRows.Count == 0 && _inSave) RefreshSpawnCatalog();
+                ModSpawnRow row = FindSpawnRow(qs.Key);
+                if (row != null)
+                {
+                    SelectSpawnRow(row);
+                    _spawnCountInput = Math.Max(1f, qs.MassOrCount).ToString("0", CultureInfo.InvariantCulture);
+                    _spawnEntityTempInput = qs.TempC.ToString("0.#", CultureInfo.InvariantCulture);
+                    Log(ModL10n.F("[提示] 已切换快捷生物：{0} (×{1}, {2:0.#}℃)", "[Preset] Critter: {0} (×{1}, {2:0.#}°C)",
+                        row.Name, _spawnCountInput, qs.TempC), false);
+                }
+                else
+                {
+                    Log(ModL10n.F("[提示] 未找到快捷对象：{0}", "[Info] Quick entry not found: {0}", qs.Label), false);
+                }
+                return;
+            }
+            EnsureElementsLoaded();
+            ModElementRow match = null;
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                ModElementRow el = _elements[i];
+                if ((!string.IsNullOrEmpty(el.IdName) && string.Equals(el.IdName, qs.Key, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(el.Name, qs.Key, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(el.Name, qs.Label, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = el;
+                    break;
+                }
+            }
+            if (match != null)
+            {
+                _worldTargetIsSpawn = false;
+                SelectElementRow(match);
+                _spawnMassInput = qs.MassOrCount.ToString("0.##", CultureInfo.InvariantCulture);
+                _spawnTempInput = qs.TempC.ToString("0.#", CultureInfo.InvariantCulture);
+                Log(ModL10n.F("[提示] 已切换快捷元素：{0} ({1} kg, {2:0.#}℃)", "[Preset] Element: {0} ({1} kg, {2:0.#}°C)",
+                    match.Name, _spawnMassInput, qs.TempC), false);
+            }
+            else
+            {
+                ApplyElemPresetMod(qs.Label, qs.Key, qs.MassOrCount, qs.TempC);
+            }
+        }
+
+        // ==================== POP-OUT: WIN_ELEMPICKER (Unified 2-Column Matter & Critter Browser) ====================
 
         void DrawElemPickerWindow(int id)
         {
             bool closed;
             ModUiTheme.DrawFloatingHeader(
-                ModL10n.T("选择元素", "Select Element"),
-                ModL10n.F("共 {0} 种", "{0} loaded", _elements.Count),
+                ModL10n.T("物质与生物浏览器", "Matter & Critter Browser"),
+                ModL10n.F("元素 {0} · 生物/物品 {1}", "Elements {0} · Critters/Items {1}", _elements.Count, _spawnRows.Count),
                 false, ref _elemPickerShaded, out closed);
             if (closed) { _showElemPicker = false; return; }
             if (_elemPickerShaded) return;
 
             EnsureElementsLoaded();
+            if (_inSave && _spawnRows.Count == 0) RefreshSpawnCatalog();
 
-            string[] cats = new string[]
+            // First-open tutorial notice
+            if (!ModStorage.ElemBrowserGuideDismissed || _showElemBrowserGuide)
             {
-                ModL10n.T("全部", "All"),
-                ModL10n.T("固体", "Solid"),
-                ModL10n.T("液体", "Liquid"),
-                ModL10n.T("气体", "Gas")
-            };
-            _elemCatTab = ModUiTheme.DrawPillTabs(_elemCatTab, cats, 26f);
+                ModUiTheme.BeginCard(ModL10n.T("【提示】使用提示 · 物质与生物浏览器", "[Tips] Matter & Critter Browser"));
+                GUILayout.Label(ModL10n.T(
+                    "• 左侧选择大类：固体 / 液体 / 气体 / 生物；右侧列表已按名称、相变温度、建议最大质量、用途标签严格对齐。\n" +
+                    "• 用途标签可多选重叠（例如某固体同时可做燃料与建筑材料），均基于游戏内真实属性与配方自动识别。\n" +
+                    "• 「建议最大质量」来自游戏原生元素上限，可作为单格刷入时的参考；点击「套用推荐值」可一键填入推荐质量与温度。\n" +
+                    "• 数据磁盘已归入「固体」分类（单堆最多 500）；生物页包含蛋 / 幼崽 / 成体，均支持自定义生成温度（默认写入左键选中的白色虚线框格）。",
+                    "• Choose a primary category on the left (Solid / Liquid / Gas / Critter); rows are strictly aligned by name, phase temp, max mass, and tags.\n" +
+                    "• Sub-category tags are non-exclusive and derived from real game categories, tags, and cooking recipes.\n" +
+                    "• Suggested max mass comes from the game's native element limit; click 'Use Defaults' to fill recommended mass & temperature.\n" +
+                    "• Data Banks are listed under Solid (stack up to 500); Critters tab contains Eggs, Babies, and Adults with custom spawn temperature (defaults to dashed-box tile)."),
+                    ModUiTheme.SubLabelStyle);
+                GUILayout.BeginHorizontal();
+                GUILayout.FlexibleSpace();
+                if (!ModStorage.ElemBrowserGuideDismissed)
+                {
+                    if (GUILayout.Button(ModL10n.T("知道了，不再自动提示", "Got It (Don't Show Again)"), ModUiTheme.AccButtonStyle, GUILayout.Width(172f)))
+                    {
+                        ModStorage.ElemBrowserGuideDismissed = true;
+                        ModStorage.Save();
+                        _showElemBrowserGuide = false;
+                    }
+                }
+                else
+                {
+                    if (GUILayout.Button(ModL10n.T("收起提示", "Hide Tips"), ModUiTheme.ButtonStyle, GUILayout.Width(86f)))
+                        _showElemBrowserGuide = false;
+                }
+                GUILayout.EndHorizontal();
+                ModUiTheme.EndCard();
+            }
+
+            // Count per primary category (Data Bank items belong under Solid)
+            int nSolid = 0, nLiq = 0, nGas = 0, nSolidItems = 0, nCritters = 0;
+            for (int i = 0; i < _elements.Count; i++)
+            {
+                int st = _elements[i].State;
+                if (st == 3) nSolid++;
+                else if (st == 2) nLiq++;
+                else if (st == 1) nGas++;
+            }
+            for (int i = 0; i < _spawnRows.Count; i++)
+            {
+                if (_spawnRows[i].Kind == "item") nSolidItems++;
+                else nCritters++;
+            }
+
+            // Main 2-column area
+            GUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
+
+            // Left rail (118px)
+            GUILayout.BeginVertical(ModUiTheme.CardStyle, GUILayout.Width(118f), GUILayout.ExpandHeight(true));
+            DrawElemNavBtn(0, ModL10n.F("固体  ({0})", "Solid  ({0})", nSolid + nSolidItems));
+            DrawElemNavBtn(1, ModL10n.F("液体  ({0})", "Liquid  ({0})", nLiq));
+            DrawElemNavBtn(2, ModL10n.F("气体  ({0})", "Gas  ({0})", nGas));
+            DrawElemNavBtn(3, ModL10n.F("生物  ({0})", "Critter  ({0})", nCritters));
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("? 使用提示", "? Tips"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f)))
+                _showElemBrowserGuide = !_showElemBrowserGuide;
+            if (GUILayout.Button(ModL10n.T("刷新目录", "Refresh"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f)))
+            {
+                _elements.Clear();
+                EnsureElementsLoaded();
+                RefreshSpawnCatalog();
+            }
+            GUILayout.EndVertical();
+
+            GUILayout.Space(6f);
+
+            // Right content area
+            GUILayout.BeginVertical(GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
+            if (_elemPrimaryTab == 3)
+                DrawBrowserCritterPanel();
+            else
+                DrawBrowserElementPanel();
+            GUILayout.EndVertical();
+
+            GUILayout.EndHorizontal();
+
+            // Resize grip on bottom-right
+            ModUiTheme.DrawResizeGrip(ref _elemPickerRect, WIN_ELEMPICKER, 700f, 460f, 1400f, 960f);
+        }
+
+        void DrawElemNavBtn(int tab, string text)
+        {
+            bool active = (_elemPrimaryTab == tab);
+            if (GUILayout.Button(text, active ? ModUiTheme.NavRailOnStyle : ModUiTheme.NavRailOffStyle, GUILayout.Height(36f), GUILayout.ExpandWidth(true)))
+            {
+                if (_elemPrimaryTab != tab)
+                {
+                    _elemPrimaryTab = tab;
+                    _elemSubUse = "all";
+                    _elemListScroll = Vector2.zero;
+                }
+            }
             GUILayout.Space(4f);
+        }
+
+        void DrawBrowserElementPanel()
+        {
+            int targetState = _elemPrimaryTab == 0 ? 3 : (_elemPrimaryTab == 1 ? 2 : 1);
+            string[] useKeys;
+            string[] useLabels;
+            if (targetState == 3)
+            {
+                useKeys = new string[] { "all", "building", "metal", "fuel", "food", "farm", "filter_sub", "ice_special" };
+                useLabels = new string[] {
+                    ModL10n.T("全部", "All"), ModL10n.T("建造", "Build"), ModL10n.T("金属/矿石", "Metal/Ore"),
+                    ModL10n.T("燃料/能源", "Fuel"), ModL10n.T("食物/烹饪", "Food"), ModL10n.T("农业/牧场", "Farm"),
+                    ModL10n.T("过滤/升华", "Filter/Sub"), ModL10n.T("冰/稀有/其他", "Ice/Rare")
+                };
+            }
+            else if (targetState == 2)
+            {
+                useKeys = new string[] { "all", "water", "fuel_oil", "coolant", "food_farm", "molten" };
+                useLabels = new string[] {
+                    ModL10n.T("全部", "All"), ModL10n.T("水基", "Water"), ModL10n.T("燃料/油", "Fuel/Oil"),
+                    ModL10n.T("冷却液", "Coolant"), ModL10n.T("食物/农业", "Food/Farm"), ModL10n.T("熔融", "Molten")
+                };
+            }
+            else
+            {
+                useKeys = new string[] { "all", "breathable", "fuel_power", "ind_farm", "hot_vapor" };
+                useLabels = new string[] {
+                    ModL10n.T("全部", "All"), ModL10n.T("可呼吸", "Breathable"), ModL10n.T("燃料/发电", "Fuel/Power"),
+                    ModL10n.T("农业/工业", "Ind/Farm"), ModL10n.T("高温/金属蒸汽", "Hot/Metal")
+                };
+            }
+
+            // Sub-category filter chips
             GUILayout.BeginHorizontal();
-            _elemFilter = ModUiTheme.LabeledInput(ModL10n.T("搜索", "Search"), _elemFilter, 44f, 180f);
-            _elemOnlyFav = ModUiTheme.DrawCheck(_elemOnlyFav, ModL10n.T("只看收藏", "Favorites only"));
+            for (int k = 0; k < useKeys.Length; k++)
+            {
+                bool on = string.Equals(_elemSubUse, useKeys[k], StringComparison.OrdinalIgnoreCase);
+                if (GUILayout.Button(useLabels[k], on ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Height(22f)))
+                {
+                    _elemSubUse = useKeys[k];
+                    _elemListScroll = Vector2.zero;
+                }
+            }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
-            GUILayout.Space(4f);
 
-            int shown = 0;
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            _elemFilter = ModUiTheme.LabeledInput(ModL10n.T("搜索", "Search"), _elemFilter, 40f, 180f);
+            _elemOnlyFav = ModUiTheme.DrawCheck(_elemOnlyFav, ModL10n.T("只看收藏", "Fav only"));
+            GUILayout.FlexibleSpace();
+            int matchedCount = 0;
             string kw = (_elemFilter ?? "").Trim();
-            _elemListScroll = GUILayout.BeginScrollView(_elemListScroll, GUILayout.ExpandHeight(true));
+            List<ModElementRow> filtered = new List<ModElementRow>();
             for (int i = 0; i < _elements.Count; i++)
             {
                 ModElementRow el = _elements[i];
-                if (_elemCatTab == 1 && el.State != 3) continue;
-                if (_elemCatTab == 2 && el.State != 2) continue;
-                if (_elemCatTab == 3 && el.State != 1) continue;
-                bool isFav = ModStorage.FavoriteElements.Contains(el.Name) || ModStorage.FavoriteElements.Contains(el.Hash.ToString(CultureInfo.InvariantCulture));
+                if (el.State != targetState) continue;
+                if (_elemSubUse != "all" && !el.Uses.Contains(_elemSubUse)) continue;
+                bool isFav = ModStorage.FavoriteElements.Contains(el.Name)
+                    || (!string.IsNullOrEmpty(el.IdName) && ModStorage.FavoriteElements.Contains(el.IdName))
+                    || ModStorage.FavoriteElements.Contains(el.Hash.ToString(CultureInfo.InvariantCulture));
                 if (_elemOnlyFav && !isFav) continue;
-                if (kw.Length > 0 && el.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                shown++;
-
-                GUILayout.BeginHorizontal();
-                string lbl = string.Format(CultureInfo.InvariantCulture, "{0}[{1}] {2}  ·  {3:0.#}~{4:0.#}℃  ·  {5:0.#}kg",
-                    _selElemHash == el.Hash ? "● " : "", ElemStateLabel(el.State), el.Name, el.LowTempC, el.HighTempC, el.MaxMass);
-                if (GUILayout.Button(lbl, _selElemHash == el.Hash ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.ExpandWidth(true)))
+                if (kw.Length > 0 && el.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                    && el.IdName.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                filtered.Add(el);
+                matchedCount++;
+            }
+            List<ModSpawnRow> solidItems = new List<ModSpawnRow>();
+            if (targetState == 3 && !_elemOnlyFav && (_elemSubUse == "all" || _elemSubUse == "ice_special"))
+            {
+                for (int i = 0; i < _spawnRows.Count; i++)
                 {
-                    SelectElementRow(el);
+                    ModSpawnRow sr = _spawnRows[i];
+                    if (sr.Kind != "item") continue;
+                    if (kw.Length > 0 && sr.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                        && sr.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                        && "数据磁盘".IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                        && "databank".IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    solidItems.Add(sr);
+                    matchedCount++;
                 }
-                if (GUILayout.Button(isFav ? "★" : "☆", isFav ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(28f)))
+            }
+            ModUiTheme.DrawBadge(ModL10n.F("匹配 {0} 项", "{0} matched", matchedCount), 0, GUILayout.Width(96f));
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+
+            // Fixed-column table header (relative offsets so ScrollView rows align pixel-for-pixel)
+            const float offStar = 2f;
+            const float offName = 28f, colNameW = 160f;
+            const float offPhase = 194f, colPhaseW = 156f;
+            const float offMass = 354f, colMassW = 90f;
+            const float offUse = 454f;
+
+            Rect hdrRect = GUILayoutUtility.GetRect(0f, 22f, GUILayout.ExpandWidth(true));
+            ModUiTheme.DrawSolidRect(hdrRect, ModUiTheme.Hex(0x162426));
+            float hdrUseW = Math.Max(80f, hdrRect.width - offUse - 6f);
+
+            GUI.Label(new Rect(hdrRect.x + offName, hdrRect.y, colNameW, hdrRect.height), ModL10n.T("名称", "Name"), ModUiTheme.TableHeadStyle);
+            GUI.Label(new Rect(hdrRect.x + offPhase, hdrRect.y, colPhaseW, hdrRect.height), ModL10n.T("相变温度 (下~上限)", "Phase Temp (Lo~Hi)"), ModUiTheme.TableHeadStyle);
+            GUI.Label(new Rect(hdrRect.x + offMass, hdrRect.y, colMassW, hdrRect.height), ModL10n.T("建议最大质量", "Max Mass"), ModUiTheme.TableHeadRightStyle);
+            GUI.Label(new Rect(hdrRect.x + offUse, hdrRect.y, hdrUseW, hdrRect.height), ModL10n.T("用途标签", "Uses"), ModUiTheme.TableHeadStyle);
+
+            // Aligned rows
+            _elemListScroll = GUILayout.BeginScrollView(_elemListScroll, GUILayout.ExpandHeight(true));
+            ModElementRow selRow = null;
+            for (int i = 0; i < filtered.Count; i++)
+            {
+                ModElementRow el = filtered[i];
+                bool isSel = (!_worldTargetIsSpawn && _selElemHash == el.Hash);
+                if (isSel) selRow = el;
+                bool isFav = ModStorage.FavoriteElements.Contains(el.Name)
+                    || (!string.IsNullOrEmpty(el.IdName) && ModStorage.FavoriteElements.Contains(el.IdName))
+                    || ModStorage.FavoriteElements.Contains(el.Hash.ToString(CultureInfo.InvariantCulture));
+
+                Rect r = GUILayoutUtility.GetRect(0f, 25f, GUILayout.ExpandWidth(true));
+                if (isSel) ModUiTheme.DrawSolidRect(r, ModUiTheme.AccBg);
+                else if ((i & 1) == 1) ModUiTheme.DrawSolidRect(r, ModUiTheme.Hex(0x161A22));
+                if (isSel) ModUiTheme.DrawSolidRect(new Rect(r.x, r.y, 3f, r.height), ModUiTheme.Acc);
+
+                // Row click (excluding star button)
+                Rect starR = new Rect(r.x + offStar, r.y + 1f, 24f, r.height - 2f);
+                if (GUI.Button(starR, isFav ? "★" : "☆", isFav ? ModUiTheme.ChipOnStyle : ModUiTheme.TableCellSubStyle))
                 {
-                    if (isFav) ModStorage.FavoriteElements.Remove(el.Name);
-                    else ModStorage.FavoriteElements.Add(el.Name);
+                    string key = !string.IsNullOrEmpty(el.IdName) ? el.IdName : el.Name;
+                    if (isFav)
+                    {
+                        ModStorage.FavoriteElements.Remove(el.Name);
+                        if (!string.IsNullOrEmpty(el.IdName)) ModStorage.FavoriteElements.Remove(el.IdName);
+                    }
+                    else ModStorage.FavoriteElements.Add(key);
                     ModStorage.Save();
+                }
+
+                Rect clickR = new Rect(r.x + offName, r.y, r.width - offName, r.height);
+                if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && clickR.Contains(Event.current.mousePosition))
+                {
+                    _worldTargetIsSpawn = false;
+                    SelectElementRow(el);
+                    Event.current.Use();
+                }
+
+                float innerW = Math.Max(60f, r.width - offUse - 6f);
+                GUI.Label(new Rect(r.x + offName, r.y, colNameW, r.height), el.Name, isSel ? ModUiTheme.TableCellBoldStyle : ModUiTheme.TableCellStyle);
+                GUI.Label(new Rect(r.x + offPhase, r.y, colPhaseW, r.height), FormatPhaseRange(el.HasLowTemp, el.LowTempC, el.HasHighTemp, el.HighTempC), ModUiTheme.TableCellSubStyle);
+                GUI.Label(new Rect(r.x + offMass, r.y, colMassW, r.height), el.MaxMass.ToString("0.#", CultureInfo.InvariantCulture) + " kg", ModUiTheme.TableCellRightStyle);
+                GUI.Label(new Rect(r.x + offUse, r.y, innerW, r.height), FormatElementUses(el), ModUiTheme.TableCellSubStyle);
+            }
+            for (int i = 0; i < solidItems.Count; i++)
+            {
+                ModSpawnRow sr = solidItems[i];
+                bool isSel = (_worldTargetIsSpawn && string.Equals(_selSpawnId, sr.Id, StringComparison.OrdinalIgnoreCase));
+                int rowIdx = filtered.Count + i;
+                Rect r = GUILayoutUtility.GetRect(0f, 25f, GUILayout.ExpandWidth(true));
+                if (isSel) ModUiTheme.DrawSolidRect(r, ModUiTheme.AccBg);
+                else if ((rowIdx & 1) == 1) ModUiTheme.DrawSolidRect(r, ModUiTheme.Hex(0x161A22));
+                if (isSel) ModUiTheme.DrawSolidRect(new Rect(r.x, r.y, 3f, r.height), ModUiTheme.Acc);
+                if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && r.Contains(Event.current.mousePosition))
+                {
+                    SelectSpawnRow(sr);
+                    Event.current.Use();
+                }
+                float innerW = Math.Max(60f, r.width - offUse - 6f);
+                GUI.Label(new Rect(r.x + offName, r.y, colNameW, r.height), sr.Name, isSel ? ModUiTheme.TableCellBoldStyle : ModUiTheme.TableCellStyle);
+                GUI.Label(new Rect(r.x + offPhase, r.y, colPhaseW, r.height), "— ~ —", ModUiTheme.TableCellSubStyle);
+                GUI.Label(new Rect(r.x + offMass, r.y, colMassW, r.height), ModL10n.T("500 单位", "500 units"), ModUiTheme.TableCellRightStyle);
+                GUI.Label(new Rect(r.x + offUse, r.y, innerW, r.height), ModL10n.T("研究 · 特殊固体", "Research · Special"), ModUiTheme.TableCellSubStyle);
+            }
+            GUILayout.EndScrollView();
+
+            ModSpawnRow selSolidItem = (targetState == 3 && _worldTargetIsSpawn) ? FindSpawnRow(_selSpawnId) : null;
+            if (selSolidItem != null && selSolidItem.Kind == "item")
+            {
+                GUILayout.Space(4f);
+                ModUiTheme.BeginCard(null);
+                GUILayout.Label(SpawnRowDetail(selSolidItem) + "  ·  " + ModL10n.F("默认温度：{0:0.#}℃", "Default: {0:0.#}°C", selSolidItem.DefaultTempC), ModUiTheme.SubLabelStyle);
+                string[] itemTargets = new string[]
+                {
+                    ModL10n.T("选中格（虚线框）", "Selected Tile"),
+                    ModL10n.T("镜头中心", "Camera"),
+                    ModL10n.T("打印舱旁", "Printing Pod"),
+                    ModL10n.T("指定坐标", "Coords")
+                };
+                _spawnTargetMode = ModUiTheme.DrawPillTabs(_spawnTargetMode, itemTargets, 22f);
+                GUILayout.Space(3f);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(ModL10n.T("数量", "Count"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+                ModUiTheme.DrawNumStepper(ref _spawnCountInput, 1f, 500f, 10f, "0", 54f);
+                if (GUILayout.Button("+10", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) _spawnCountInput = "10";
+                if (GUILayout.Button("+50", ModUiTheme.ChipOffStyle, GUILayout.Width(38f))) _spawnCountInput = "50";
+                if (GUILayout.Button("+100", ModUiTheme.ChipOffStyle, GUILayout.Width(44f))) _spawnCountInput = "100";
+                GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+                ModUiTheme.DrawNumStepper(ref _spawnEntityTempInput, -271f, 9726f, 5f, "0.#", 54f);
+                GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+                if (_spawnTargetMode == 3)
+                {
+                    GUILayout.Label("X", ModUiTheme.SubLabelStyle, GUILayout.Width(12f));
+                    ModUiTheme.DrawNumStepper(ref _spawnXInput, 0f, 4096f, 1f, "0", 46f);
+                    GUILayout.Label("Y", ModUiTheme.SubLabelStyle, GUILayout.Width(12f));
+                    ModUiTheme.DrawNumStepper(ref _spawnYInput, 0f, 4096f, 1f, "0", 46f);
+                }
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                GUILayout.Space(4f);
+                GUILayout.BeginHorizontal();
+                if (GUILayout.Button(ModL10n.T("立即生成", "Spawn Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
+                {
+                    _worldTargetIsSpawn = true;
+                    DoSpawnCreature();
+                }
+                if (GUILayout.Button(ModL10n.T("+ 加入快捷栏", "+ Quick Bar"), ModUiTheme.ButtonStyle, GUILayout.Width(102f)))
+                    AddCurrentSpawnToQuickBar(selSolidItem);
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button(ModL10n.T("选定并返回", "Confirm"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
+                {
+                    _worldTargetIsSpawn = true;
+                    _showElemPicker = false;
+                }
+                GUILayout.EndHorizontal();
+                ModUiTheme.EndCard();
+                return;
+            }
+
+            if (selRow == null)
+            {
+                for (int i = 0; i < _elements.Count; i++)
+                    if (_elements[i].Hash == _selElemHash) { selRow = _elements[i]; break; }
+            }
+
+            // Footer detail & actions
+            GUILayout.Space(4f);
+            ModUiTheme.BeginCard(null);
+            if (selRow != null)
+            {
+                GUILayout.Label(ModL10n.F("{0}  [{1}]  ·  相变：{2}  ·  建议最大质量：{3:0.#} kg  ·  推荐：{4:0.#} kg / {5:0.#}℃",
+                    "{0}  [{1}]  ·  Phase: {2}  ·  Max: {3:0.#} kg  ·  Default: {4:0.#} kg / {5:0.#}°C",
+                    selRow.Name, ElemStateLabel(selRow.State),
+                    FormatPhaseRange(selRow.HasLowTemp, selRow.LowTempC, selRow.HasHighTemp, selRow.HighTempC),
+                    selRow.MaxMass, selRow.DefMass, selRow.DefTempC),
+                    ModUiTheme.SubLabelStyle);
+            }
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("质量", "Mass"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+            ModUiTheme.DrawNumStepper(ref _spawnMassInput, 0.01f, 100000f, _selElemState == 1 ? 1f : 50f, "0.##", 64f);
+            GUILayout.Label("kg", ModUiTheme.SubLabelStyle, GUILayout.Width(20f));
+            GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+            ModUiTheme.DrawNumStepper(ref _spawnTempInput, -273f, 9726f, 5f, "0.#", 56f);
+            GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+            if (selRow != null && GUILayout.Button(ModL10n.T("套用推荐值", "Use Default"), ModUiTheme.ChipOffStyle, GUILayout.Width(86f)))
+            {
+                _spawnMassInput = selRow.DefMass.ToString("0.##", CultureInfo.InvariantCulture);
+                _spawnTempInput = selRow.DefTempC.ToString("0.#", CultureInfo.InvariantCulture);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("立即写入目标格", "Spawn Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(120f)))
+            {
+                _worldTargetIsSpawn = false;
+                DoSpawnSelectedElementAtCursor();
+            }
+            if (selRow != null && GUILayout.Button(ModL10n.T("+ 加入快捷栏", "+ Quick Bar"), ModUiTheme.ButtonStyle, GUILayout.Width(102f)))
+                AddCurrentElementToQuickBar(selRow);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("选定并返回", "Confirm"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
+            {
+                _worldTargetIsSpawn = false;
+                _showElemPicker = false;
+            }
+            GUILayout.EndHorizontal();
+            ModUiTheme.EndCard();
+        }
+
+        void DrawBrowserCritterPanel()
+        {
+            string[] kinds = new string[]
+            {
+                ModL10n.T("全部", "All"),
+                ModL10n.T("蛋", "Eggs"),
+                ModL10n.T("幼崽", "Babies"),
+                ModL10n.T("成体", "Adults")
+            };
+            if (_spawnKindTab < 0 || _spawnKindTab >= kinds.Length) _spawnKindTab = 0;
+            _spawnKindTab = ModUiTheme.DrawPillTabs(_spawnKindTab, kinds, 24f);
+            GUILayout.Space(4f);
+
+            string kw = (_spawnFilter ?? "").Trim();
+            string kindKey = SpawnKindKey(_spawnKindTab);
+            List<ModSpawnRow> filtered = new List<ModSpawnRow>();
+            for (int i = 0; i < _spawnRows.Count; i++)
+            {
+                ModSpawnRow r = _spawnRows[i];
+                if (r.Kind == "item") continue; // Data Banks live under Solid
+                if (kindKey != null && r.Kind != kindKey) continue;
+                if (kw.Length > 0
+                    && r.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                    && r.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                    && r.Species.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                filtered.Add(r);
+            }
+
+            GUILayout.BeginHorizontal();
+            _spawnFilter = ModUiTheme.LabeledInput(ModL10n.T("搜索", "Search"), _spawnFilter, 40f, 200f);
+            GUILayout.FlexibleSpace();
+            ModUiTheme.DrawBadge(ModL10n.F("匹配 {0} 项", "{0} matched", filtered.Count), 0, GUILayout.Width(96f));
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+
+            // Fixed-column table header (relative offsets so ScrollView rows align pixel-for-pixel)
+            const float offKind = 6f, colKindW = 54f;
+            const float offName = 66f, colNameW = 176f;
+            const float offTemp = 248f, colTempW = 152f;
+            const float offInfo = 408f;
+
+            Rect hdrRect = GUILayoutUtility.GetRect(0f, 22f, GUILayout.ExpandWidth(true));
+            ModUiTheme.DrawSolidRect(hdrRect, ModUiTheme.Hex(0x162426));
+            float hdrInfoW = Math.Max(80f, hdrRect.width - offInfo - 6f);
+
+            GUI.Label(new Rect(hdrRect.x + offKind, hdrRect.y, colKindW, hdrRect.height), ModL10n.T("类别", "Kind"), ModUiTheme.TableHeadStyle);
+            GUI.Label(new Rect(hdrRect.x + offName, hdrRect.y, colNameW, hdrRect.height), ModL10n.T("名称", "Name"), ModUiTheme.TableHeadStyle);
+            GUI.Label(new Rect(hdrRect.x + offTemp, hdrRect.y, colTempW, hdrRect.height), ModL10n.T("默认 / 舒适温度", "Default / Comfort"), ModUiTheme.TableHeadStyle);
+            GUI.Label(new Rect(hdrRect.x + offInfo, hdrRect.y, hdrInfoW, hdrRect.height), ModL10n.T("关联 / 说明", "Link / Info"), ModUiTheme.TableHeadStyle);
+
+            _spawnListScroll = GUILayout.BeginScrollView(_spawnListScroll, GUILayout.ExpandHeight(true));
+            for (int i = 0; i < filtered.Count; i++)
+            {
+                ModSpawnRow r = filtered[i];
+                bool isSel = (_worldTargetIsSpawn && string.Equals(_selSpawnId, r.Id, StringComparison.OrdinalIgnoreCase));
+                Rect rowR = GUILayoutUtility.GetRect(0f, 25f, GUILayout.ExpandWidth(true));
+                if (isSel) ModUiTheme.DrawSolidRect(rowR, ModUiTheme.AccBg);
+                else if ((i & 1) == 1) ModUiTheme.DrawSolidRect(rowR, ModUiTheme.Hex(0x161A22));
+                if (isSel) ModUiTheme.DrawSolidRect(new Rect(rowR.x, rowR.y, 3f, rowR.height), ModUiTheme.Acc);
+
+                if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && rowR.Contains(Event.current.mousePosition))
+                {
+                    SelectSpawnRow(r);
+                    Event.current.Use();
+                }
+
+                string tempTxt = r.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture) + "℃";
+                if (!float.IsNaN(r.ComfortMinC) && !float.IsNaN(r.ComfortMaxC))
+                    tempTxt += " (" + r.ComfortMinC.ToString("0.#", CultureInfo.InvariantCulture) + "~" + r.ComfortMaxC.ToString("0.#", CultureInfo.InvariantCulture) + ")";
+                string linkTxt = string.IsNullOrEmpty(r.Link) ? r.Species : r.Link;
+                ModSpawnRow linked = FindSpawnRow(r.Link);
+                if (linked != null) linkTxt = linked.Name;
+
+                float innerW = Math.Max(60f, rowR.width - offInfo - 6f);
+                GUI.Label(new Rect(rowR.x + offKind, rowR.y, colKindW, rowR.height), SpawnKindLabel(r.Kind), ModUiTheme.TableCellSubStyle);
+                GUI.Label(new Rect(rowR.x + offName, rowR.y, colNameW, rowR.height), r.Name, isSel ? ModUiTheme.TableCellBoldStyle : ModUiTheme.TableCellStyle);
+                GUI.Label(new Rect(rowR.x + offTemp, rowR.y, colTempW, rowR.height), tempTxt, ModUiTheme.TableCellSubStyle);
+                GUI.Label(new Rect(rowR.x + offInfo, rowR.y, innerW, rowR.height), linkTxt, ModUiTheme.TableCellSubStyle);
+            }
+            GUILayout.EndScrollView();
+
+            ModSpawnRow cur = FindSpawnRow(_selSpawnId);
+            bool isItem = (cur != null && cur.Kind == "item");
+            bool isCreature = (cur != null && (cur.Kind == "baby" || cur.Kind == "adult"));
+            float maxCnt = isItem ? 500f : 20f;
+
+            GUILayout.Space(4f);
+            ModUiTheme.BeginCard(null);
+            GUILayout.Label(cur == null ? ModL10n.T("先在列表里选一个对象。", "Pick an entry first.") : SpawnRowDetail(cur), ModUiTheme.SubLabelStyle);
+            string[] targetModes = new string[]
+            {
+                ModL10n.T("选中格（虚线框）", "Selected Tile"),
+                ModL10n.T("镜头中心", "Camera"),
+                ModL10n.T("打印舱旁", "Printing Pod"),
+                ModL10n.T("指定坐标", "Coords")
+            };
+            _spawnTargetMode = ModUiTheme.DrawPillTabs(_spawnTargetMode, targetModes, 22f);
+            GUILayout.Space(3f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("数量", "Count"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+            ModUiTheme.DrawNumStepper(ref _spawnCountInput, 1f, maxCnt, isItem ? 10f : 1f, "0", 54f);
+            GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+            ModUiTheme.DrawNumStepper(ref _spawnEntityTempInput, -271f, 9726f, 5f, "0.#", 54f);
+            GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+            if (isCreature)
+                _spawnTame = ModUiTheme.DrawCheck(_spawnTame, ModL10n.T("驯化", "Tamed"), GUILayout.Width(56f));
+            if (_spawnTargetMode == 3)
+            {
+                GUILayout.Label("X", ModUiTheme.SubLabelStyle, GUILayout.Width(12f));
+                ModUiTheme.DrawNumStepper(ref _spawnXInput, 0f, 4096f, 1f, "0", 48f);
+                GUILayout.Label("Y", ModUiTheme.SubLabelStyle, GUILayout.Width(12f));
+                ModUiTheme.DrawNumStepper(ref _spawnYInput, 0f, 4096f, 1f, "0", 48f);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("立即生成", "Spawn Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
+            {
+                _worldTargetIsSpawn = true;
+                DoSpawnCreature();
+            }
+            if (cur != null && GUILayout.Button(ModL10n.T("+ 加入快捷栏", "+ Quick Bar"), ModUiTheme.ButtonStyle, GUILayout.Width(102f)))
+                AddCurrentSpawnToQuickBar(cur);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("选定并返回", "Confirm"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f)))
+            {
+                _worldTargetIsSpawn = true;
+                _showElemPicker = false;
+            }
+            GUILayout.EndHorizontal();
+            ModUiTheme.EndCard();
+        }
+
+        // ==================== POP-OUT: WIN_QUICKBAR (Customize Quick Slots, max 8) ====================
+
+        void DrawQuickBarWindow(int id)
+        {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("自定义快捷元素栏", "Customize Quick Bar"),
+                ModL10n.F("当前 {0} / {1} 项", "{0} / {1} slots", ModStorage.QuickSlots.Count, ModStorage.MaxQuickSlots),
+                false, ref _quickBarShaded, out closed);
+            if (closed) { _showQuickBar = false; return; }
+            if (_quickBarShaded) return;
+
+            GUILayout.Label(ModL10n.F("最多显示 {0} 项，避免主界面快捷按钮显示不全。可拖动调整顺序或直接修改质量/数量与温度。",
+                "Up to {0} slots are shown to keep the quick bar readable without clipping. Reorder or edit values below.",
+                ModStorage.MaxQuickSlots), ModUiTheme.SubLabelStyle);
+            GUILayout.Space(4f);
+
+            _quickBarScroll = GUILayout.BeginScrollView(_quickBarScroll, GUILayout.ExpandHeight(true));
+            for (int i = 0; i < ModStorage.QuickSlots.Count; i++)
+            {
+                ModStorage.ModQuickSlot qs = ModStorage.QuickSlots[i];
+                GUILayout.BeginHorizontal(ModUiTheme.CardStyle);
+                GUILayout.Label((i + 1).ToString(CultureInfo.InvariantCulture) + ".", ModUiTheme.BoldLabelStyle, GUILayout.Width(20f));
+                GUILayout.Label((qs.Kind == "spawn" ? "[" + ModL10n.T("生物", "Crit") + "] " : "") + qs.Label, ModUiTheme.LabelStyle, GUILayout.Width(130f));
+
+                string mcStr = qs.MassOrCount.ToString("0.##", CultureInfo.InvariantCulture);
+                string tStr = qs.TempC.ToString("0.#", CultureInfo.InvariantCulture);
+                GUILayout.Label(qs.Kind == "spawn" ? ModL10n.T("数", "×") : "kg", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+                string newMc = GUILayout.TextField(mcStr, ModUiTheme.TextFieldStyle, GUILayout.Width(58f));
+                if (newMc != mcStr)
+                {
+                    float v;
+                    if (float.TryParse(newMc, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0f)
+                    { qs.MassOrCount = v; ModStorage.Save(); }
+                }
+                GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+                string newT = GUILayout.TextField(tStr, ModUiTheme.TextFieldStyle, GUILayout.Width(54f));
+                if (newT != tStr)
+                {
+                    float tv;
+                    if (float.TryParse(newT, NumberStyles.Float, CultureInfo.InvariantCulture, out tv))
+                    { qs.TempC = tv; ModStorage.Save(); }
+                }
+                GUILayout.FlexibleSpace();
+                GUI.enabled = i > 0;
+                if (GUILayout.Button("↑", ModUiTheme.ChipOffStyle, GUILayout.Width(26f)))
+                {
+                    ModStorage.QuickSlots[i] = ModStorage.QuickSlots[i - 1];
+                    ModStorage.QuickSlots[i - 1] = qs;
+                    ModStorage.Save();
+                }
+                GUI.enabled = i < ModStorage.QuickSlots.Count - 1;
+                if (GUILayout.Button("↓", ModUiTheme.ChipOffStyle, GUILayout.Width(26f)))
+                {
+                    ModStorage.QuickSlots[i] = ModStorage.QuickSlots[i + 1];
+                    ModStorage.QuickSlots[i + 1] = qs;
+                    ModStorage.Save();
+                }
+                GUI.enabled = true;
+                if (GUILayout.Button("×", ModUiTheme.ChipOffStyle, GUILayout.Width(26f)))
+                {
+                    ModStorage.QuickSlots.RemoveAt(i);
+                    ModStorage.Save();
+                    GUILayout.EndHorizontal();
+                    break;
                 }
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndScrollView();
 
             GUILayout.Space(4f);
+            bool full = ModStorage.QuickSlots.Count >= ModStorage.MaxQuickSlots;
             GUILayout.BeginHorizontal();
-            ModUiTheme.DrawBadge(ModL10n.F("匹配 {0} 项", "{0} matched", shown), 0, GUILayout.Width(100f));
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button(ModL10n.T("确定选择", "Confirm"), ModUiTheme.AccButtonStyle, GUILayout.Width(100f)))
-                _showElemPicker = false;
-            if (GUILayout.Button(ModL10n.T("关闭", "Close"), ModUiTheme.ButtonStyle, GUILayout.Width(72f)))
-                _showElemPicker = false;
+            GUI.enabled = !full;
+            if (GUILayout.Button(full
+                ? ModL10n.T("已满 (8/8)，请先移除一项", "Full (8/8), remove one first")
+                : ModL10n.T("+ 添加当前所选目标", "+ Add Current Target"), ModUiTheme.AccButtonStyle))
+            {
+                if (_worldTargetIsSpawn)
+                {
+                    ModSpawnRow sr = FindSpawnRow(_selSpawnId);
+                    if (sr != null) AddCurrentSpawnToQuickBar(sr);
+                }
+                else
+                {
+                    ModElementRow er = null;
+                    for (int i = 0; i < _elements.Count; i++)
+                        if (_elements[i].Hash == _selElemHash) { er = _elements[i]; break; }
+                    if (er != null) AddCurrentElementToQuickBar(er);
+                }
+            }
+            GUI.enabled = true;
+            if (GUILayout.Button(ModL10n.T("恢复默认 8 项", "Reset Defaults"), ModUiTheme.ButtonStyle))
+            {
+                ModStorage.ResetDefaultQuickSlots();
+                ModStorage.Save();
+            }
+            if (GUILayout.Button(ModL10n.T("关闭", "Close"), ModUiTheme.ButtonStyle, GUILayout.Width(68f)))
+                _showQuickBar = false;
             GUILayout.EndHorizontal();
+        }
+
+        void AddCurrentElementToQuickBar(ModElementRow el)
+        {
+            if (el == null) return;
+            if (ModStorage.QuickSlots.Count >= ModStorage.MaxQuickSlots)
+            {
+                Log(ModL10n.F("[提示] 快捷栏最多 {0} 项，请先点击「自定义快捷」移除一项。", "[Info] Quick bar max is {0} slots. Remove one in Customize first.", ModStorage.MaxQuickSlots), true);
+                return;
+            }
+            float m = el.DefMass, t = el.DefTempC;
+            float.TryParse(_spawnMassInput, NumberStyles.Float, CultureInfo.InvariantCulture, out m);
+            float.TryParse(_spawnTempInput, NumberStyles.Float, CultureInfo.InvariantCulture, out t);
+            if (m <= 0f) m = 1f;
+            ModStorage.QuickSlots.Add(new ModStorage.ModQuickSlot
+            {
+                Kind = "elem",
+                Key = !string.IsNullOrEmpty(el.IdName) ? el.IdName : el.Name,
+                Label = el.Name,
+                MassOrCount = m,
+                TempC = t
+            });
+            ModStorage.Save();
+            Log(ModL10n.F("[完成] 已加入快捷栏：{0}（{1}/{2}）", "[Done] Added to quick bar: {0} ({1}/{2})", el.Name, ModStorage.QuickSlots.Count, ModStorage.MaxQuickSlots), true);
+        }
+
+        void AddCurrentSpawnToQuickBar(ModSpawnRow sr)
+        {
+            if (sr == null) return;
+            if (ModStorage.QuickSlots.Count >= ModStorage.MaxQuickSlots)
+            {
+                Log(ModL10n.F("[提示] 快捷栏最多 {0} 项，请先点击「自定义快捷」移除一项。", "[Info] Quick bar max is {0} slots. Remove one in Customize first.", ModStorage.MaxQuickSlots), true);
+                return;
+            }
+            float cnt = 1f, t = sr.DefaultTempC;
+            float.TryParse(_spawnCountInput, NumberStyles.Float, CultureInfo.InvariantCulture, out cnt);
+            float.TryParse(_spawnEntityTempInput, NumberStyles.Float, CultureInfo.InvariantCulture, out t);
+            if (cnt < 1f) cnt = 1f;
+            ModStorage.QuickSlots.Add(new ModStorage.ModQuickSlot
+            {
+                Kind = "spawn",
+                Key = sr.Id,
+                Label = sr.Name,
+                MassOrCount = cnt,
+                TempC = t
+            });
+            ModStorage.Save();
+            Log(ModL10n.F("[完成] 已加入快捷栏：{0}（{1}/{2}）", "[Done] Added to quick bar: {0} ({1}/{2})", sr.Name, ModStorage.QuickSlots.Count, ModStorage.MaxQuickSlots), true);
+        }
+
+        static string FormatPhaseRange(bool hasLow, float loC, bool hasHigh, float hiC)
+        {
+            string lo = hasLow ? (loC.ToString("0.#", CultureInfo.InvariantCulture) + "℃") : "—";
+            string hi = hasHigh ? (hiC.ToString("0.#", CultureInfo.InvariantCulture) + "℃") : "—";
+            return lo + " ~ " + hi;
+        }
+
+        static string FormatElementUses(ModElementRow el)
+        {
+            if (el == null || el.Uses.Count == 0) return ModL10n.T("其他", "Other");
+            List<string> labels = new List<string>();
+            foreach (string u in el.Uses)
+            {
+                if (u == "building") labels.Add(ModL10n.T("建造", "Build"));
+                else if (u == "metal") labels.Add(ModL10n.T("金属", "Metal"));
+                else if (u == "fuel") labels.Add(ModL10n.T("燃料", "Fuel"));
+                else if (u == "food") labels.Add(ModL10n.T("烹饪", "Food"));
+                else if (u == "farm") labels.Add(ModL10n.T("农业", "Farm"));
+                else if (u == "filter_sub") labels.Add(ModL10n.T("过滤/升华", "Filter"));
+                else if (u == "ice_special") labels.Add(ModL10n.T("冰/稀有", "Ice/Rare"));
+                else if (u == "water") labels.Add(ModL10n.T("水基", "Water"));
+                else if (u == "fuel_oil") labels.Add(ModL10n.T("燃料/油", "Fuel/Oil"));
+                else if (u == "coolant") labels.Add(ModL10n.T("冷却液", "Coolant"));
+                else if (u == "food_farm") labels.Add(ModL10n.T("食物/农业", "Food/Farm"));
+                else if (u == "molten") labels.Add(ModL10n.T("熔融", "Molten"));
+                else if (u == "breathable") labels.Add(ModL10n.T("可呼吸", "Breathable"));
+                else if (u == "fuel_power") labels.Add(ModL10n.T("燃料/发电", "Power"));
+                else if (u == "ind_farm") labels.Add(ModL10n.T("农业/工业", "Ind/Farm"));
+                else if (u == "hot_vapor") labels.Add(ModL10n.T("高温蒸汽", "Hot"));
+            }
+            if (labels.Count == 0) return ModL10n.T("其他", "Other");
+            return string.Join(" · ", labels.ToArray());
         }
 
         // ==================== POP-OUT: WIN_GEYSEREDIT (GeyserEditorForm Parity) ====================
@@ -499,11 +1311,25 @@ namespace ONITrainerMod
         void SelectElementRow(ModElementRow el)
         {
             if (el == null) return;
+            _worldTargetIsSpawn = false;
             _selElemHash = el.Hash;
             _selElemName = el.Name;
             _selElemState = el.State;
             _selElemLowC = el.LowTempC;
             _selElemHighC = el.HighTempC;
+            _selElemHasLow = el.HasLowTemp;
+            _selElemHasHigh = el.HasHighTemp;
+            _selElemMaxMass = el.MaxMass;
+            _selElemDefMass = el.DefMass > 0f ? el.DefMass : el.MaxMass;
+            _selElemDefTempC = el.DefTempC;
+        }
+
+        void SelectSpawnRow(ModSpawnRow r)
+        {
+            if (r == null) return;
+            _worldTargetIsSpawn = true;
+            _selSpawnId = r.Id;
+            _spawnEntityTempInput = r.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture);
         }
 
         void ApplyElemPresetMod(string zhKey, string enKey, float mass, float tempC)
@@ -548,30 +1374,76 @@ namespace ONITrainerMod
         {
             if (_elements.Count > 0 || !_inSave) return;
             string p, e;
-            if (!ExecOk("ELEMENTS", out p, out e)) return;
-            string[] lines = p.Replace("\r\n", "\n").Split('\n');
-            for (int i = 1; i < lines.Length; i++)
+            if (ExecOk("HELPERCMD ELEMCATALOG", out p, out e) && !string.IsNullOrEmpty(p))
             {
-                string[] c = lines[i].Split('|');
-                if (c.Length < 7) continue;
-                int hash, st;
-                float mm, loK = 273.15f, hiK = 373.15f;
-                if (!int.TryParse(c[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash)) continue;
-                int.TryParse(c[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out st);
-                float.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out mm);
-                float.TryParse(c[4], NumberStyles.Float, CultureInfo.InvariantCulture, out loK);
-                float.TryParse(c[5], NumberStyles.Float, CultureInfo.InvariantCulture, out hiK);
-                int baseSt = st & 3;
-                if (baseSt == 0) continue;
-                _elements.Add(new ModElementRow
+                string[] lines = p.Replace("\r\n", "\n").Split('\n');
+                for (int i = 1; i < lines.Length; i++)
                 {
-                    Hash = hash,
-                    State = baseSt,
-                    MaxMass = mm,
-                    LowTempC = loK - 273.15f,
-                    HighTempC = hiK - 273.15f,
-                    Name = c[6]
-                });
+                    string[] c = lines[i].Split('\t');
+                    if (c.Length < 12) continue;
+                    int hash, st;
+                    float mm = 0f, dm = 0f, loC = 0f, hiC = 0f, defTC = 20f;
+                    if (!int.TryParse(c[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash)) continue;
+                    int.TryParse(c[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out st);
+                    float.TryParse(c[4], NumberStyles.Float, CultureInfo.InvariantCulture, out mm);
+                    float.TryParse(c[5], NumberStyles.Float, CultureInfo.InvariantCulture, out dm);
+                    bool hasLo = c[6].Length > 0 && float.TryParse(c[6], NumberStyles.Float, CultureInfo.InvariantCulture, out loC);
+                    bool hasHi = c[7].Length > 0 && float.TryParse(c[7], NumberStyles.Float, CultureInfo.InvariantCulture, out hiC);
+                    float.TryParse(c[8], NumberStyles.Float, CultureInfo.InvariantCulture, out defTC);
+                    ModElementRow row = new ModElementRow
+                    {
+                        Hash = hash,
+                        IdName = c[2],
+                        State = st & 3,
+                        MaxMass = mm,
+                        DefMass = dm > 0f ? dm : mm,
+                        DefTempC = defTC,
+                        HasLowTemp = hasLo,
+                        LowTempC = loC,
+                        HasHighTemp = hasHi,
+                        HighTempC = hiC,
+                        MatCat = c[9],
+                        Name = c[11]
+                    };
+                    if (c[10].Length > 0)
+                    {
+                        string[] ut = c[10].Split(',');
+                        for (int u = 0; u < ut.Length; u++)
+                            if (ut[u].Length > 0) row.Uses.Add(ut[u]);
+                    }
+                    _elements.Add(row);
+                }
+            }
+            if (_elements.Count == 0 && ExecOk("ELEMENTS", out p, out e))
+            {
+                string[] lines = p.Replace("\r\n", "\n").Split('\n');
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    string[] c = lines[i].Split('|');
+                    if (c.Length < 7) continue;
+                    int hash, st;
+                    float mm, loK = 273.15f, hiK = 373.15f;
+                    if (!int.TryParse(c[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out hash)) continue;
+                    int.TryParse(c[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out st);
+                    float.TryParse(c[3], NumberStyles.Float, CultureInfo.InvariantCulture, out mm);
+                    float.TryParse(c[4], NumberStyles.Float, CultureInfo.InvariantCulture, out loK);
+                    float.TryParse(c[5], NumberStyles.Float, CultureInfo.InvariantCulture, out hiK);
+                    int baseSt = st & 3;
+                    if (baseSt == 0) continue;
+                    _elements.Add(new ModElementRow
+                    {
+                        Hash = hash,
+                        State = baseSt,
+                        MaxMass = baseSt == 1 && mm <= 0.01f ? 20f : mm,
+                        DefMass = baseSt == 1 ? 2f : (mm > 0.01f ? mm : 100f),
+                        DefTempC = 20f,
+                        HasLowTemp = loK > 0.5f && loK < 9990f,
+                        LowTempC = loK - 273.15f,
+                        HasHighTemp = hiK > 0.5f && hiK < 9990f,
+                        HighTempC = hiK - 273.15f,
+                        Name = c[6]
+                    });
+                }
             }
             if (_elements.Count > 0)
             {
@@ -580,10 +1452,7 @@ namespace ONITrainerMod
                     if (_elements[i].Hash == _selElemHash &&
                         (string.IsNullOrEmpty(_selElemName) || _selElemName == "氧气" || _selElemName == "Oxygen"))
                     {
-                        _selElemName = _elements[i].Name;
-                        _selElemState = _elements[i].State;
-                        _selElemLowC = _elements[i].LowTempC;
-                        _selElemHighC = _elements[i].HighTempC;
+                        SelectElementRow(_elements[i]);
                         break;
                     }
                 }
@@ -677,9 +1546,12 @@ namespace ONITrainerMod
             string p, e;
             if (ExecOk("HELPERCMD CELLUNDO", out p, out e))
             {
-                Log(ModL10n.T("[完成] 已撤销上次地形/管道操作", "[Done] Last tile/conduit edit undone"), true);
-                PopFx(ModL10n.T("已撤销操作", "Undone"));
+                string lbl = ParseSpawnKvString(p, "label");
+                if (string.IsNullOrEmpty(lbl)) lbl = ModL10n.T("上次操作", "last action");
+                Log(ModL10n.T("[完成] 已撤销：", "[Done] Undone: ") + lbl, true);
+                PopFx(ModL10n.T("已撤销：", "Undone: ") + lbl);
                 RefreshUndoStatus();
+                RefreshSpawnUndoState();
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
         }
@@ -784,6 +1656,330 @@ namespace ONITrainerMod
                     MaxAvgGps = ParseF(c, 6)
                 });
             }
+        }
+
+        // ==================== POP-OUT: WIN_CREATURESPAWN (CreatureSpawnForm Parity) ====================
+
+        void DrawCreatureSpawnWindow(int id)
+        {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("小动物与蛋生成", "Critter & Egg Spawner"),
+                ModL10n.F("共 {0} 项", "{0} entries", _spawnRows.Count),
+                false, ref _creatureSpawnShaded, out closed);
+            if (closed) { _showCreatureSpawn = false; return; }
+            if (_creatureSpawnShaded) return;
+
+            GUI.enabled = _inSave;
+            if (_inSave && _spawnRows.Count == 0) RefreshSpawnCatalog();
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("刷新目录", "Refresh Catalog"), ModUiTheme.ButtonStyle, GUILayout.Width(104f), GUILayout.Height(26f)))
+                RefreshSpawnCatalog();
+            ModUiTheme.DrawBadge(ModL10n.F("撤销栈 {0} 批 · 最近 {1} 个", "{0} undo batches · latest {1}", _spawnUndoCount, _spawnUndoLast),
+                _spawnUndoCount > 0 ? 1 : 0, GUILayout.Width(196f), GUILayout.Height(24f));
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(4f);
+
+            string[] kinds = new string[]
+            {
+                ModL10n.T("全部", "All"),
+                ModL10n.T("蛋", "Eggs"),
+                ModL10n.T("幼崽", "Babies"),
+                ModL10n.T("成体", "Adults"),
+                ModL10n.T("数据磁盘", "Data Banks")
+            };
+            _spawnKindTab = ModUiTheme.DrawPillTabs(_spawnKindTab, kinds, 26f);
+            GUILayout.Space(4f);
+            _spawnFilter = ModUiTheme.LabeledInput(ModL10n.T("搜索", "Search"), _spawnFilter, 44f, 220f);
+            GUILayout.Space(4f);
+
+            int shown = 0;
+            string kw = (_spawnFilter ?? "").Trim();
+            string kindKey = SpawnKindKey(_spawnKindTab);
+            _spawnListScroll = GUILayout.BeginScrollView(_spawnListScroll, GUILayout.Height(212f));
+            for (int i = 0; i < _spawnRows.Count; i++)
+            {
+                ModSpawnRow r = _spawnRows[i];
+                if (kindKey != null && r.Kind != kindKey) continue;
+                if (kw.Length > 0
+                    && r.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                    && r.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
+                    && r.Species.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                shown++;
+                bool sel = string.Equals(_selSpawnId, r.Id, StringComparison.OrdinalIgnoreCase);
+                string lbl = (sel ? "● " : "") + "[" + SpawnKindLabel(r.Kind) + "] " + r.Name;
+                if (GUILayout.Button(lbl, sel ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.ExpandWidth(true)))
+                    _selSpawnId = r.Id;
+            }
+            GUILayout.EndScrollView();
+
+            ModSpawnRow cur = FindSpawnRow(_selSpawnId);
+            bool isItem = (cur != null && cur.Kind == "item");
+            bool isCreature = (cur != null && (cur.Kind == "baby" || cur.Kind == "adult"));
+            float maxCnt = isItem ? 500f : 20f;
+
+            GUILayout.Label(ModL10n.F("匹配 {0} 项", "{0} matched", shown), ModUiTheme.SubLabelStyle);
+            GUILayout.Label(cur == null ? ModL10n.T("先在列表里选一个对象。", "Pick an entry first.") : SpawnRowDetail(cur),
+                ModUiTheme.SubLabelStyle);
+
+            GUILayout.Space(4f);
+            string[] targetModes = new string[]
+            {
+                ModL10n.T("选中格（虚线框）", "Selected Tile"),
+                ModL10n.T("镜头中心", "Camera"),
+                ModL10n.T("打印舱旁", "Printing Pod"),
+                ModL10n.T("指定坐标", "Coords")
+            };
+            _spawnTargetMode = ModUiTheme.DrawPillTabs(_spawnTargetMode, targetModes, 24f);
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(ModL10n.T("数量", "Count"), ModUiTheme.BoldLabelStyle, GUILayout.Width(38f));
+            ModUiTheme.DrawNumStepper(ref _spawnCountInput, 1f, maxCnt, isItem ? 10f : 1f, "0", 58f);
+            if (isItem)
+            {
+                if (GUILayout.Button("+10", ModUiTheme.ChipOffStyle, GUILayout.Width(42f))) _spawnCountInput = "10";
+                if (GUILayout.Button("+50", ModUiTheme.ChipOffStyle, GUILayout.Width(42f))) _spawnCountInput = "50";
+                if (GUILayout.Button("+100", ModUiTheme.ChipOffStyle, GUILayout.Width(48f))) _spawnCountInput = "100";
+            }
+            if (isCreature)
+                _spawnTame = ModUiTheme.DrawCheck(_spawnTame, ModL10n.T("生成时已驯化", "Tamed"));
+            if (_spawnTargetMode == 3)
+            {
+                GUILayout.Label("X", ModUiTheme.SubLabelStyle, GUILayout.Width(14f));
+                ModUiTheme.DrawNumStepper(ref _spawnXInput, 0f, 4096f, 1f, "0", 58f);
+                GUILayout.Label("Y", ModUiTheme.SubLabelStyle, GUILayout.Width(14f));
+                ModUiTheme.DrawNumStepper(ref _spawnYInput, 0f, 4096f, 1f, "0", 58f);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("生成到目标格", "Spawn at Target"), ModUiTheme.AccButtonStyle, GUILayout.Height(30f), GUILayout.Width(148f)))
+                DoSpawnCreature();
+            if (GUILayout.Button(ModL10n.T("撤销生成", "Undo Spawn"), ModUiTheme.ButtonStyle, GUILayout.Height(30f), GUILayout.Width(100f)))
+                DoSpawnCreatureUndo();
+            if (_spawnLastX >= 0 && _spawnLastY >= 0
+                && GUILayout.Button(ModL10n.F("定位 ({0},{1})", "Locate ({0},{1})", _spawnLastX, _spawnLastY),
+                    ModUiTheme.ButtonStyle, GUILayout.Height(30f), GUILayout.Width(120f)))
+            {
+                string fp, fe;
+                ExecOk(string.Format(CultureInfo.InvariantCulture, "HELPERCMD FOCUSXY {0} {1}", _spawnLastX, _spawnLastY), out fp, out fe);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Label(ModL10n.T("默认生成到游戏内左键选中的格子（白色虚线框内）；不阻挡牧场建筑，仅拒绝固体砖与太空。数据磁盘以单堆生成（最多 500）。",
+                "Defaults to the tile you left-clicked in-game (white dashed box); allows ranch buildings, rejects solids & space. Data Banks stack up to 500."),
+                ModUiTheme.SubLabelStyle);
+            GUI.enabled = true;
+        }
+
+        static string SpawnKindKey(int tab)
+        {
+            if (tab == 1) return "egg";
+            if (tab == 2) return "baby";
+            if (tab == 3) return "adult";
+            if (tab == 4) return "item";
+            return null;
+        }
+
+        static string SpawnKindLabel(string kind)
+        {
+            if (kind == "egg") return ModL10n.T("蛋", "Egg");
+            if (kind == "baby") return ModL10n.T("幼崽", "Baby");
+            if (kind == "adult") return ModL10n.T("成体", "Adult");
+            return ModL10n.T("特殊固体", "Solid Item");
+        }
+
+        ModSpawnRow FindSpawnRow(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            for (int i = 0; i < _spawnRows.Count; i++)
+                if (string.Equals(_spawnRows[i].Id, id, StringComparison.OrdinalIgnoreCase)) return _spawnRows[i];
+            return null;
+        }
+
+        string SpawnRowDetail(ModSpawnRow r)
+        {
+            string linkName = r.Link;
+            ModSpawnRow linked = FindSpawnRow(r.Link);
+            if (linked != null) linkName = linked.Name;
+            if (r.Kind == "egg")
+                return ModL10n.F("蛋 · 孵化后得到：{0}", "Egg · hatches into: {0}", linkName) + "   ·   " + r.Id;
+            if (r.Kind == "baby")
+                return ModL10n.F("幼崽 · 长大后成为：{0}", "Baby · grows into: {0}", linkName) + "   ·   " + r.Id;
+            if (r.Kind == "adult")
+            {
+                return (string.IsNullOrEmpty(r.Link)
+                    ? ModL10n.T("成体 · 该小动物不产蛋", "Adult · this critter lays no eggs")
+                    : ModL10n.F("成体 · 可产蛋：{0}", "Adult · lays: {0}", linkName)) + "   ·   " + r.Id;
+            }
+            return ModL10n.T("物品 · 数据磁盘，可直接用于研究", "Item · data bank, ready for research") + "   ·   " + r.Id;
+        }
+
+        void RefreshSpawnCatalog()
+        {
+            _spawnRows.Clear();
+            string p, e;
+            if (!ExecOk("HELPERCMD SPAWNCATALOG refresh", out p, out e))
+            {
+                Log(ModL10n.T("[失败] 读取小动物目录：", "[Failed] Load critter catalog: ") + ModL10n.HumanizeErr(e), true);
+                return;
+            }
+            string[] lines = p.Replace("\r\n", "\n").Split('\n');
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string[] c = lines[i].Split('\t');
+                if (c.Length < 3) continue;
+                ModSpawnRow r = new ModSpawnRow();
+                r.Kind = c[0].Trim();
+                r.Id = c[1].Trim();
+                r.Name = c[2].Trim();
+                r.Link = c.Length >= 4 ? c[3].Trim() : "";
+                r.Species = c.Length >= 5 ? c[4].Trim() : "";
+                if (c.Length >= 6)
+                {
+                    float dt;
+                    if (float.TryParse(c[5].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dt))
+                        r.DefaultTempC = dt;
+                }
+                if (c.Length >= 8)
+                {
+                    float cLo, cHi;
+                    if (c[6].Trim().Length > 0 && float.TryParse(c[6].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out cLo))
+                        r.ComfortMinC = cLo;
+                    if (c[7].Trim().Length > 0 && float.TryParse(c[7].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out cHi))
+                        r.ComfortMaxC = cHi;
+                }
+                if (r.Id.Length == 0) continue;
+                if (r.Name.Length == 0) r.Name = r.Id;
+                _spawnRows.Add(r);
+            }
+            if (FindSpawnRow(_selSpawnId) == null && _spawnRows.Count > 0) _selSpawnId = _spawnRows[0].Id;
+            RefreshSpawnUndoState();
+        }
+
+        void DoSpawnCreature()
+        {
+            if (!_inSave) return;
+            ModSpawnRow r = FindSpawnRow(_selSpawnId);
+            if (r == null)
+            {
+                Log(ModL10n.T("[提示] 请先选择要生成的对象", "[Info] Select an entry first"), true);
+                return;
+            }
+            EnsureBackupOnce();
+            bool isItem = (r.Kind == "item");
+            int maxCnt = isItem ? 500 : 20;
+            int count;
+            if (!int.TryParse((_spawnCountInput ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out count)) count = 1;
+            if (count < 1) count = 1;
+            if (count > maxCnt) count = maxCnt;
+            string spec = "selected";
+            if (_spawnTargetMode == 1) spec = "camera";
+            else if (_spawnTargetMode == 2) spec = "pod";
+            else if (_spawnTargetMode == 3)
+            {
+                int x, y;
+                if (!int.TryParse((_spawnXInput ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out x)) x = 0;
+                if (!int.TryParse((_spawnYInput ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out y)) y = 0;
+                if (x < 0) x = 0;
+                if (y < 0) y = 0;
+                spec = x.ToString(CultureInfo.InvariantCulture) + "," + y.ToString(CultureInfo.InvariantCulture);
+            }
+            int tameFlag = (_spawnTame && (r.Kind == "baby" || r.Kind == "adult")) ? 1 : 0;
+            float spawnTempC = r.DefaultTempC;
+            if (!float.TryParse((_spawnEntityTempInput ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out spawnTempC))
+                spawnTempC = r.DefaultTempC;
+            float spawnTempK = Math.Max(1.5f, Math.Min(9999f, spawnTempC + 273.15f));
+            string p, e;
+            string cmd = "HELPERCMD SPAWNENTITY " + r.Id + "|" + spec + "|"
+                + count.ToString(CultureInfo.InvariantCulture) + "|"
+                + tameFlag.ToString(CultureInfo.InvariantCulture) + "|"
+                + spawnTempK.ToString("0.##", CultureInfo.InvariantCulture);
+            if (ExecOk(cmd, out p, out e))
+            {
+                int done = ParseSpawnKvInt(p, "spawned");
+                if (done <= 0) done = count;
+                int sx = ParseSpawnKvInt(p, "x");
+                int sy = ParseSpawnKvInt(p, "y");
+                int tamed = ParseSpawnKvInt(p, "tame");
+                string tmpVal = ParseSpawnKvString(p, "temp");
+                if (sx >= 0 && sy >= 0) { _spawnLastX = sx; _spawnLastY = sy; }
+                string pos = (sx >= 0 && sy >= 0) ? (" (" + sx + "," + sy + ")") : "";
+                string tameTxt = tamed > 0 ? ModL10n.T(" · 已驯化", " · tamed") : "";
+                string tempTxt = !string.IsNullOrEmpty(tmpVal) ? (" · " + tmpVal + "℃") : "";
+                Log(ModL10n.F("[完成] 已生成 {0} 个 {1}{2}{3}{4}", "[Done] Spawned {0} × {1}{2}{3}{4}", done, r.Name, pos, tempTxt, tameTxt), true);
+                PopFx(ModL10n.T("已生成 ", "Spawned ") + r.Name);
+                RefreshSpawnUndoState();
+                RefreshUndoStatus();
+            }
+            else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        void DoSpawnCreatureUndo()
+        {
+            if (!_inSave) return;
+            string p, e;
+            if (!ExecOk("HELPERCMD SPAWNUNDO", out p, out e))
+            {
+                Log(ModL10n.T("[提示] 没有可撤销的生成", "[Info] Nothing to undo"), true);
+                RefreshSpawnUndoState();
+                return;
+            }
+            int removed = ParseSpawnKvInt(p, "removed");
+            string lbl = ParseSpawnKvString(p, "label");
+            if (!string.IsNullOrEmpty(lbl))
+                Log(ModL10n.F("[完成] 已撤销：{0}（移除 {1} 个）", "[Done] Undone: {0} (removed {1})", lbl, removed), true);
+            else
+                Log(ModL10n.F("[完成] 撤销生成，移除 {0} 个对象", "[Done] Undo spawn, removed {0} objects", removed), true);
+            RefreshSpawnUndoState();
+            RefreshUndoStatus();
+        }
+
+        void RefreshSpawnUndoState()
+        {
+            string p, e;
+            if (!ExecOk("HELPERCMD SPAWNUNDOSTATE", out p, out e))
+            {
+                _spawnUndoCount = 0;
+                _spawnUndoLast = 0;
+                return;
+            }
+            _spawnUndoCount = ParseSpawnKvInt(p, "count");
+            _spawnUndoLast = ParseSpawnKvInt(p, "last");
+        }
+
+        static string ParseSpawnKvString(string payload, string key)
+        {
+            if (string.IsNullOrEmpty(payload)) return "";
+            string[] parts = payload.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int colon = parts[i].IndexOf(':');
+                if (colon <= 0) continue;
+                if (!string.Equals(parts[i].Substring(0, colon), key, StringComparison.OrdinalIgnoreCase)) continue;
+                return parts[i].Substring(colon + 1).Trim();
+            }
+            return "";
+        }
+
+        static int ParseSpawnKvInt(string payload, string key)
+        {
+            if (string.IsNullOrEmpty(payload)) return 0;
+            string[] parts = payload.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int colon = parts[i].IndexOf(':');
+                if (colon <= 0) continue;
+                if (!string.Equals(parts[i].Substring(0, colon), key, StringComparison.OrdinalIgnoreCase)) continue;
+                int v;
+                if (int.TryParse(parts[i].Substring(colon + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return v;
+            }
+            return 0;
         }
 
         static int ParseI(string[] c, int idx)

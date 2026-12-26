@@ -241,13 +241,13 @@ namespace ONITrainerMod
             GUI.enabled = _inSave;
             if (GUILayout.Button(ModL10n.T("殖民地卡顿诊断与无损清理…", "Lag Diagnostics & Cleanup…"), ModUiTheme.AccButtonStyle, GUILayout.Height(34f)))
                 OpenFloatingWindow(WIN_DIAG);
-            if (GUILayout.Button(ModL10n.T("一键合并散落物", "Merge Debris Now"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
+            if (GUILayout.Button(ModL10n.T("一键合并地面碎片", "Merge Debris Now"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
                 DoMergeDebrisQuick();
             GUI.enabled = true;
             if (GUILayout.Button(ModL10n.T("开局种子筛选与地图预览…", "Seed Explorer & Map Preview…"), ModUiTheme.ButtonStyle, GUILayout.Height(34f)))
                 OpenFloatingWindow(WIN_SEED);
             GUILayout.EndHorizontal();
-            GUILayout.Label(ModL10n.T("统计散落物/生物/管道负载、同格无损合并杂物、飞往最密杂物区及全星群开局规划。",
+            GUILayout.Label(ModL10n.T("统计地面碎片/小动物/管道负载、同格无损合并碎片、飞往最密碎片区及全星群开局规划。",
                 "Inspect debris/critter/pipe load, merge loose stacks losslessly, jump to hotspots, and explore opening seeds."), ModUiTheme.SubLabelStyle);
             ModUiTheme.EndCard();
 
@@ -261,7 +261,7 @@ namespace ONITrainerMod
             bool closed;
             ModUiTheme.DrawFloatingHeader(
                 ModL10n.T("殖民地卡顿源诊断与无损清理", "Colony Lag Diagnostics & Cleanup"),
-                ModL10n.T("6 项健康指标 · 小行星负载分布 · Top 10 散落物", "6 KPI Health Cards · World Load · Top 10 Debris"),
+                ModL10n.T("6 项健康指标 · 小行星负载分布 · Top 10 地面碎片", "6 KPI Health Cards · World Load · Top 10 Debris"),
                 false, ref _diagShaded, out closed);
             if (closed) { _showDiag = false; return; }
             if (_diagShaded) return;
@@ -277,7 +277,7 @@ namespace ONITrainerMod
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(ModL10n.T("立即采样", "Sample Now"), ModUiTheme.ButtonStyle, GUILayout.Width(96f), GUILayout.Height(28f)))
                 RefreshDiagnostics();
-            if (GUILayout.Button(ModL10n.T("同格无损合并散落物", "Merge Ground Debris"), ModUiTheme.AccButtonStyle, GUILayout.Width(164f), GUILayout.Height(28f)))
+            if (GUILayout.Button(ModL10n.T("同格无损合并碎片", "Merge Ground Debris"), ModUiTheme.AccButtonStyle, GUILayout.Width(164f), GUILayout.Height(28f)))
                 DoMergeDebrisQuick();
             if (GUILayout.Button(ModL10n.T("飞往选中星球最密格", "Jump Densest"), ModUiTheme.ButtonStyle, GUILayout.Width(144f), GUILayout.Height(28f)))
             {
@@ -301,9 +301,9 @@ namespace ONITrainerMod
 
             // 6 KPI health cards row
             GUILayout.BeginHorizontal();
-            DrawKpiCard(ModL10n.T("散落杂物堆", "Loose Stacks"), _diagHasData ? _diagLoose.ToString(CultureInfo.InvariantCulture) : "—",
+            DrawKpiCard(ModL10n.T("地面碎片堆", "Loose Stacks"), _diagHasData ? _diagLoose.ToString(CultureInfo.InvariantCulture) : "—",
                 _diagLoose > 1500 ? 3 : (_diagLoose > 600 ? 2 : 1));
-            DrawKpiCard(ModL10n.T("生物（含飞行）", "Critters (Fly)"), _diagHasData ? (_diagCritters + " (" + _diagFlying + ")") : "—",
+            DrawKpiCard(ModL10n.T("小动物（含飞行）", "Critters (Fly)"), _diagHasData ? (_diagCritters + " (" + _diagFlying + ")") : "—",
                 _diagCritters > 120 ? 2 : 0);
             DrawKpiCard(ModL10n.T("喷气服", "Jet Suits"), _diagHasData ? _diagJetpacks.ToString(CultureInfo.InvariantCulture) : "—", 0);
             float mixPct = _diagMixRatio * 100f;
@@ -347,7 +347,7 @@ namespace ONITrainerMod
 
             // Right: Top 10 Loose Ground Debris
             GUILayout.BeginVertical(ModUiTheme.CardStyle, GUILayout.Width(320f), GUILayout.ExpandHeight(true));
-            GUILayout.Label(ModL10n.T("地面散落物排行（Top 10）", "Top 10 Ground Debris"), ModUiTheme.HeaderBarStyle);
+            GUILayout.Label(ModL10n.T("地面碎片排行（Top 10）", "Top 10 Ground Debris"), ModUiTheme.HeaderBarStyle);
             _diagDebrisScroll = GUILayout.BeginScrollView(_diagDebrisScroll, GUILayout.ExpandHeight(true));
             for (int i = 0; i < _diagDebris.Count; i++)
             {
@@ -416,7 +416,7 @@ namespace ONITrainerMod
             string p, e;
             if (ExecOk("HELPERCMD MERGEDEBRIS", out p, out e))
             {
-                Log(ModL10n.T("[完成] 散落物已无损合并", "[Done] Ground debris merged losslessly"), true);
+                Log(ModL10n.T("[完成] 地面碎片已无损合并", "[Done] Ground debris merged losslessly"), true);
                 if (_showDiag) RefreshDiagnostics();
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
@@ -1125,12 +1125,13 @@ namespace ONITrainerMod
 
             GUILayout.BeginHorizontal();
             bool capBefore = ModStorage.ShowCapsule;
-            ModStorage.ShowCapsule = ModUiTheme.DrawCheck(ModStorage.ShowCapsule, ModL10n.T("顶部快捷浮窗常驻", "Show top mini HUD"));
+            ModStorage.ShowCapsule = ModUiTheme.DrawCheck(ModStorage.ShowCapsule, ModL10n.T("顶部快捷浮动窗口", "Top Quick Floating Bar"));
             if (ModStorage.ShowCapsule != capBefore) ModStorage.Save();
             GUILayout.FlexibleSpace();
             if (GUILayout.Button(ModL10n.T("复位全部窗口位置", "Reset All Positions"), ModUiTheme.ButtonStyle))
             {
                 ModStorage.CapsuleX = -1f; ModStorage.CapsuleY = 8f;
+                ModStorage.MiniIconX = -1f; ModStorage.MiniIconY = 10f;
                 ModStorage.MainX = 56f; ModStorage.MainY = 54f; ModStorage.MainW = 860f; ModStorage.MainH = 656f;
                 ModStorage.InfoX = -1f; ModStorage.GeyserX = -1f; ModStorage.GuideX = -1f; ModStorage.GuideY = -1f;
                 ModStorage.EffSupplyX = 96f; ModStorage.EffSupplyY = 56f;
@@ -1144,10 +1145,13 @@ namespace ONITrainerMod
                 ModStorage.SeedX = 76f; ModStorage.SeedY = 46f;
                 ModStorage.ElemPickX = 210f; ModStorage.ElemPickY = 82f;
                 ModStorage.SettingsX = 180f; ModStorage.SettingsY = 74f;
+                ModStorage.SpeedCfgX = 160f; ModStorage.SpeedCfgY = 96f;
                 InitWindowRects(); PersistWindowRects();
                 Log(ModL10n.T("[完成] 所有浮窗位置已复位", "[Done] All window positions reset"), true);
             }
             GUILayout.EndHorizontal();
+            GUILayout.Label(ModL10n.T("关闭「顶部快捷浮动窗口」后，关闭主窗口时屏幕会保留一个可拖动的小悬浮图标，点击即可重新打开主窗口。",
+                "When Top Quick Floating Bar is off, closing the main window leaves a small draggable floating icon to reopen it."), ModUiTheme.SubLabelStyle);
             ModUiTheme.EndCard();
 
             // 02 安全与反馈
@@ -1170,6 +1174,26 @@ namespace ONITrainerMod
             { ModStorage.ResetDefaultHotkeys(); ModStorage.Save(); _capturingHotkeyIdx = -1; }
             GUILayout.EndHorizontal();
             GUILayout.Label(ModL10n.T("内置 Alt+~ 开关主面板、Alt+Z 开关顶部快捷栏、Alt+1/2/3 切速度，不受上方开关影响。", "Built-in Alt+~ toggles the main panel, Alt+Z toggles the top HUD, Alt+1/2/3 set speed. These stay active even if custom hotkeys are off."), ModUiTheme.SubLabelStyle);
+            GUILayout.Space(4f);
+            bool blkBefore = ModStorage.BlockConflictingGameHotkeys;
+            ModStorage.BlockConflictingGameHotkeys = ModUiTheme.DrawCheck(
+                ModStorage.BlockConflictingGameHotkeys,
+                ModL10n.T("屏蔽与默认快捷键冲突的游戏原版快捷键（仅屏蔽冲突的 F5–F11）",
+                    "Block vanilla game hotkeys that conflict with defaults (only conflicting F5–F11)"));
+            if (ModStorage.BlockConflictingGameHotkeys != blkBefore)
+            {
+                ModStorage.Save();
+                Log(ModStorage.BlockConflictingGameHotkeys
+                    ? ModL10n.T("[完成] 已开启屏蔽冲突的游戏原版快捷键：", "[Done] Enabled blocking conflicting vanilla hotkeys: ") + ModStorage.FormatActiveBlockedHotkeys()
+                    : ModL10n.T("[完成] 已关闭屏蔽冲突的游戏原版快捷键", "[Done] Disabled blocking conflicting vanilla hotkeys"), true);
+            }
+            string blkStateTxt = ModStorage.BlockConflictingGameHotkeys
+                ? ModL10n.F("当前已屏蔽的原版冲突键：{0}（不影响 F1–F4、Space、Tab、WASD 及组合键）",
+                    "Currently blocked vanilla keys: {0} (F1–F4, Space, Tab, WASD & combos unaffected)",
+                    ModStorage.FormatActiveBlockedHotkeys())
+                : ModL10n.T("若保留默认 F5–F11 快捷键，建议开启此选项；或在下方自定义 / 清除快捷键。开启后仅屏蔽冲突键，不影响 F1–F4、Space、Tab、WASD。",
+                    "Recommended if keeping default F5–F11 hotkeys, or rebind/clear them below. Only conflicting keys are blocked; F1–F4, Space, Tab, and WASD stay untouched.");
+            GUILayout.Label(blkStateTxt, ModUiTheme.SubLabelStyle);
             GUILayout.Space(4f);
             DrawHotkeyRow(0, ModL10n.T("主面板显隐：", "Toggle Main Panel:"), ModStorage.HkToggleMain);
             DrawHotkeyRow(1, ModL10n.T("全部科技解锁：", "Unlock All Research:"), ModStorage.HkResearchAll);

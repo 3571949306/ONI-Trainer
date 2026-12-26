@@ -170,6 +170,18 @@ namespace ONITrainerMod
             string low = s.ToLowerInvariant();
             if (low.Contains("not-in-save") || low.Contains("not in save"))
                 return T("请先加载一个存档后再试。", "Please load a colony save first.");
+            if (low.Contains("no-selected-cell"))
+                return T("未选中游戏地图格：请先在游戏地图上左键点击一格（出现白色虚线框），再点生成。",
+                    "No map tile selected. Left-click an open tile in-game (white dashed box) before spawning.");
+            if (low.Contains("blocked-cell"))
+                return T("所选格被固体砖阻挡，无法生成。请先左键选中一格空地或可通行格。",
+                    "Selected tile is blocked by a solid tile. Select an open or passable tile first.");
+            if (low.Contains("space-cell"))
+                return T("所选格位于太空真空区或无效区域，无法生成。",
+                    "Selected tile is in space or outside the playable world.");
+            if (low.Contains("no-pod"))
+                return T("当前星球未找到打印舱或传送点。",
+                    "No Printing Pod or teleporter found on the active planetoid.");
             if (low.Contains("no-selection"))
                 return T("请先在游戏中点选一个目标（如科技或地块）。", "Please select a target in-game first.");
             if (low.Contains("protected-cell") || s.Contains("受保护"))

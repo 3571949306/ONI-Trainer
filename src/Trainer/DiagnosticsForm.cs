@@ -70,11 +70,11 @@ namespace ONITrainer
             _btnRefresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnRefresh.Click += (s, e) => StartSampling();
 
-            _btnMerge = B("同格无损合并散落物", 464, 11, 174, 32, true);
+            _btnMerge = B("同格无损合并碎片", 464, 11, 174, 32, true);
             _btnMerge.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnMerge.Click += (s, e) => MergeDebris();
 
-            _btnFocus = B("飞往最密杂物区", 646, 11, 134, 32, false);
+            _btnFocus = B("飞往最密碎片区", 646, 11, 134, 32, false);
             _btnFocus.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnFocus.Enabled = false;
             _btnFocus.Click += (s, e) => FocusSelectedWorld();
@@ -95,7 +95,7 @@ namespace ONITrainer
 
             // KPI Summary strip (6 compact health cards)
             Panel kpiBar = new Panel { Dock = DockStyle.Top, Height = 68, BackColor = C(BG) };
-            string[] titles = { "散落杂物堆", "生物（含飞行）", "喷气服", "气液混合度", "液+气管格数", "已加载小行星" };
+            string[] titles = { "地面碎片堆", "小动物（含飞行）", "喷气服", "气液混合度", "液+气管格数", "已加载小行星" };
             int cardW = 152, gap = 8, kx = 16;
             for (int i = 0; i < 6; i++)
             {
@@ -135,7 +135,7 @@ namespace ONITrainer
             Panel rightPane = new Panel { Dock = DockStyle.Right, Width = 388, BackColor = C(BG) };
             rightPane.Controls.Add(new Label
             {
-                Text = "地面散落物排行（Top 10）",
+                Text = "地面碎片排行（Top 10）",
                 ForeColor = C(ACC),
                 Font = _fontBold,
                 Dock = DockStyle.Top,
@@ -164,7 +164,7 @@ namespace ONITrainer
             Panel leftPane = new Panel { Dock = DockStyle.Fill, BackColor = C(BG) };
             leftPane.Controls.Add(new Label
             {
-                Text = "各小行星负载分布（双击或选中后点击「飞往最密杂物区」）",
+                Text = "各小行星负载分布（双击或选中后点击「飞往最密碎片区」）",
                 ForeColor = C(ACC),
                 Font = _fontBold,
                 Dock = DockStyle.Top,
@@ -272,7 +272,7 @@ namespace ONITrainer
                     SetUi(() =>
                     {
                         Render(snap);
-                        _lblStatus.Text = string.Format("最近采样：{0}  ·  总杂物堆 {1:N0}（地面散落 {2:N0}）",
+                        _lblStatus.Text = string.Format("最近采样：{0}  ·  总碎片堆 {1:N0}（地面碎片 {2:N0}）",
                             DateTime.Now.ToString("HH:mm:ss"), snap.PickupTotal, snap.LoosePickupables);
                         _lblStatus.ForeColor = C(ACC);
                     });
@@ -336,7 +336,7 @@ namespace ONITrainer
                     if (DiagnosticsSnapshot.TryParse(dRes, out snap)) _last = snap;
 
                     if (_log != null)
-                        _log(string.Format("[完成] {0}同格无损合并散落物：消减 {1} 堆（{2} 组），当前剩余地面散落 {3} 堆",
+                        _log(string.Format("[完成] {0}同格无损合并碎片：消减 {1} 堆（{2} 组），当前剩余地面碎片 {3} 堆",
                             scopeText, removed, groups, remaining));
 
                     SetUi(() =>
@@ -354,7 +354,7 @@ namespace ONITrainer
                 }
                 catch (Exception e)
                 {
-                    if (_log != null) _log("[失败] 同格合并散落物：" + e.Message);
+                    if (_log != null) _log("[失败] 同格合并碎片：" + e.Message);
                     SetUi(() =>
                     {
                         _lblStatus.Text = "合并失败：" + e.Message;
@@ -404,7 +404,7 @@ namespace ONITrainer
                 {
                     if (res != null)
                     {
-                        _lblStatus.Text = string.Format("镜头已定位至【{0}】最密杂物格（该格 {1} 堆）", w.WorldName, w.DensestCount);
+                        _lblStatus.Text = string.Format("镜头已定位至【{0}】最密碎片格（该格 {1} 堆）", w.WorldName, w.DensestCount);
                         _lblStatus.ForeColor = C(ACC);
                     }
                     else
@@ -497,7 +497,7 @@ namespace ONITrainer
                 {
                     StringBuilder sb = new StringBuilder();
                     sb.AppendLine("类别,名称,堆数/当前值,附注");
-                    sb.AppendLine("总览,散落杂物堆," + _last.LoosePickupables + ",全部 " + _last.PickupTotal);
+                    sb.AppendLine("总览,地面碎片堆," + _last.LoosePickupables + ",全部 " + _last.PickupTotal);
                     sb.AppendLine("总览,生物总数," + _last.Critters + ",飞行 " + _last.FlyingCritters);
                     sb.AppendLine("总览,喷气服," + _last.Jetpacks + ",");
                     sb.AppendLine("总览,复制人," + _last.Dupes + ",");
@@ -515,7 +515,7 @@ namespace ONITrainer
                     {
                         DiagnosticsDebrisRow d = _last.DebrisTop[i];
                         sb.AppendFormat(CultureInfo.InvariantCulture,
-                            "散落物,{0},{1},{2:0.##} kg\r\n",
+                            "碎片,{0},{1},{2:0.##} kg\r\n",
                             Csv(d.DisplayName), d.PileCount, d.TotalKg);
                     }
                     File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));

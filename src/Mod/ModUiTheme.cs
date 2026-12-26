@@ -155,6 +155,12 @@ namespace ONITrainerMod
         public static GUIStyle MagicButtonStyle;
         public static GUIStyle ChipOffStyle;
         public static GUIStyle ChipOnStyle;
+        public static GUIStyle SpeedChipOffStyle;
+        public static GUIStyle SpeedChipOnStyle;
+        public static GUIStyle SpeedActionOffStyle;
+        public static GUIStyle SpeedActionOnStyle;
+        public static GUIStyle SpeedActionEnOffStyle;
+        public static GUIStyle SpeedActionEnOnStyle;
         public static GUIStyle PillTabOnStyle;
         public static GUIStyle PillTabOffStyle;
         public static GUIStyle TextFieldStyle;
@@ -164,8 +170,22 @@ namespace ONITrainerMod
         public static GUIStyle BadgeWarnStyle;
         public static GUIStyle BadgeErrStyle;
         public static GUIStyle BadgeMagicStyle;
+        public static Texture2D MiniIconTex;
+        public static Texture2D MiniIconHoverTex;
         public static GUIStyle ToastOkStyle;
         public static GUIStyle ToastErrStyle;
+        public static GUIStyle MiniIconWindowStyle;
+        public static GUIStyle MiniIconLabelStyle;
+        public static GUIStyle TooltipStyle;
+        public static GUIStyle NavRailOnStyle;
+        public static GUIStyle NavRailOffStyle;
+        public static GUIStyle TableHeadStyle;
+        public static GUIStyle TableHeadRightStyle;
+        public static GUIStyle TableCellStyle;
+        public static GUIStyle TableCellBoldStyle;
+        public static GUIStyle TableCellRightStyle;
+        public static GUIStyle TableCellSubStyle;
+        public static GUIStyle QuickSlotStyle;
 
         static bool s_stylesBuilt;
         static int s_resizeWinId = -1;
@@ -462,6 +482,34 @@ namespace ONITrainerMod
             ChipOnStyle.fontStyle = FontStyle.Bold;
             ChipOnStyle.padding = new RectOffset(7, 7, 3, 3);
 
+            SpeedChipOffStyle = new GUIStyle(ChipOffStyle);
+            SpeedChipOffStyle.wordWrap = false;
+            SpeedChipOffStyle.padding = new RectOffset(2, 2, 3, 3);
+            SpeedChipOffStyle.margin = new RectOffset(1, 1, 2, 2);
+
+            SpeedChipOnStyle = new GUIStyle(ChipOnStyle);
+            SpeedChipOnStyle.wordWrap = false;
+            SpeedChipOnStyle.padding = new RectOffset(2, 2, 3, 3);
+            SpeedChipOnStyle.margin = new RectOffset(1, 1, 2, 2);
+
+            SpeedActionOffStyle = new GUIStyle(ChipOffStyle);
+            SpeedActionOffStyle.wordWrap = false;
+            SpeedActionOffStyle.padding = new RectOffset(5, 5, 3, 3);
+            SpeedActionOffStyle.margin = new RectOffset(2, 2, 2, 2);
+
+            SpeedActionOnStyle = new GUIStyle(ChipOnStyle);
+            SpeedActionOnStyle.wordWrap = false;
+            SpeedActionOnStyle.padding = new RectOffset(5, 5, 3, 3);
+            SpeedActionOnStyle.margin = new RectOffset(2, 2, 2, 2);
+
+            SpeedActionEnOffStyle = new GUIStyle(SpeedActionOffStyle);
+            SpeedActionEnOffStyle.fontSize = 10;
+            SpeedActionEnOffStyle.padding = new RectOffset(4, 4, 3, 3);
+
+            SpeedActionEnOnStyle = new GUIStyle(SpeedActionOnStyle);
+            SpeedActionEnOnStyle.fontSize = 10;
+            SpeedActionEnOnStyle.padding = new RectOffset(4, 4, 3, 3);
+
             PillTabOnStyle = new GUIStyle(ButtonStyle);
             PillTabOnStyle.fontSize = 12;
             PillTabOnStyle.fontStyle = FontStyle.Bold;
@@ -526,10 +574,76 @@ namespace ONITrainerMod
             BadgeMagicStyle.normal.background = MakeRoundedTex(20, 5f, MagicBg, MagicBorder, 1.0f);
             BadgeMagicStyle.normal.textColor = MagicText;
 
+            MiniIconTex = MakeRoundedTex(48, 13f, new Color(0.085f, 0.105f, 0.135f, 0.94f), Acc, 1.8f);
+            MiniIconHoverTex = MakeRoundedTex(48, 13f, new Color(0.115f, 0.165f, 0.190f, 0.98f), AccHover, 2.2f);
+
+            MiniIconWindowStyle = new GUIStyle();
+            MiniIconWindowStyle.padding = new RectOffset(0, 0, 0, 0);
+            MiniIconWindowStyle.margin = new RectOffset(0, 0, 0, 0);
+            MiniIconWindowStyle.border = new RectOffset(0, 0, 0, 0);
+
+            MiniIconLabelStyle = new GUIStyle(BoldLabelStyle);
+            MiniIconLabelStyle.fontSize = 12;
+            MiniIconLabelStyle.wordWrap = false;
+            MiniIconLabelStyle.alignment = TextAnchor.MiddleCenter;
+            MiniIconLabelStyle.normal.textColor = Acc;
+            MiniIconLabelStyle.padding = new RectOffset(0, 0, 0, 0);
+            MiniIconLabelStyle.margin = new RectOffset(0, 0, 0, 0);
+
+            TooltipStyle = new GUIStyle(CapsuleStyle);
+            TooltipStyle.fontSize = 11;
+            TooltipStyle.wordWrap = false;
+            TooltipStyle.alignment = TextAnchor.MiddleCenter;
+            TooltipStyle.normal.textColor = Txt;
+            TooltipStyle.padding = new RectOffset(8, 8, 4, 4);
+
             ToastOkStyle = new GUIStyle(CapsuleStyle);
             ToastOkStyle.normal.textColor = Acc;
             ToastErrStyle = new GUIStyle(CapsuleStyle);
             ToastErrStyle.normal.textColor = Err;
+
+            NavRailOnStyle = new GUIStyle(PillTabOnStyle);
+            NavRailOnStyle.alignment = TextAnchor.MiddleLeft;
+            NavRailOnStyle.wordWrap = false;
+            NavRailOnStyle.padding = new RectOffset(10, 8, 8, 8);
+
+            NavRailOffStyle = new GUIStyle(PillTabOffStyle);
+            NavRailOffStyle.alignment = TextAnchor.MiddleLeft;
+            NavRailOffStyle.wordWrap = false;
+            NavRailOffStyle.padding = new RectOffset(10, 8, 8, 8);
+
+            TableHeadStyle = new GUIStyle(SubLabelStyle);
+            TableHeadStyle.fontStyle = FontStyle.Bold;
+            TableHeadStyle.wordWrap = false;
+            TableHeadStyle.clipping = TextClipping.Clip;
+            TableHeadStyle.alignment = TextAnchor.MiddleLeft;
+
+            TableHeadRightStyle = new GUIStyle(TableHeadStyle);
+            TableHeadRightStyle.alignment = TextAnchor.MiddleRight;
+
+            TableCellStyle = new GUIStyle(LabelStyle);
+            TableCellStyle.fontSize = 12;
+            TableCellStyle.wordWrap = false;
+            TableCellStyle.clipping = TextClipping.Clip;
+            TableCellStyle.alignment = TextAnchor.MiddleLeft;
+
+            TableCellBoldStyle = new GUIStyle(TableCellStyle);
+            TableCellBoldStyle.fontStyle = FontStyle.Bold;
+
+            TableCellRightStyle = new GUIStyle(TableCellStyle);
+            TableCellRightStyle.fontSize = 11;
+            TableCellRightStyle.alignment = TextAnchor.MiddleRight;
+
+            TableCellSubStyle = new GUIStyle(TableCellStyle);
+            TableCellSubStyle.fontSize = 11;
+            TableCellSubStyle.normal.textColor = Sub;
+
+            QuickSlotStyle = new GUIStyle(ChipOffStyle);
+            QuickSlotStyle.wordWrap = false;
+            QuickSlotStyle.clipping = TextClipping.Clip;
+            QuickSlotStyle.alignment = TextAnchor.MiddleCenter;
+            QuickSlotStyle.padding = new RectOffset(4, 4, 3, 3);
+            QuickSlotStyle.margin = new RectOffset(2, 2, 2, 2);
         }
 
         public static void BeginCard(string title)
@@ -618,8 +732,8 @@ namespace ONITrainerMod
         public static bool DrawCheck(bool value, string label, params GUILayoutOption[] opts)
         {
             GUILayout.BeginHorizontal(opts);
-            Rect boxR = GUILayoutUtility.GetRect(16f, 20f, GUILayout.Width(16f), GUILayout.Height(20f));
-            Rect sq = new Rect(boxR.x, boxR.y + 2f, 16f, 16f);
+            Rect boxR = GUILayoutUtility.GetRect(16f, 22f, GUILayout.Width(16f), GUILayout.Height(22f));
+            Rect sq = new Rect(boxR.x, boxR.y + 3f, 16f, 16f);
             Texture2D tx = value ? s_txCheckOn : s_txCheckOff;
             if (tx != null) GUI.DrawTexture(sq, tx);
             if (value)
@@ -635,7 +749,7 @@ namespace ONITrainerMod
                 GUI.Label(sq, "✓", ck);
                 GUI.contentColor = prev;
             }
-            Rect lblR = GUILayoutUtility.GetRect(new GUIContent(label ?? ""), LabelStyle, GUILayout.ExpandWidth(false), GUILayout.Height(20f));
+            Rect lblR = GUILayoutUtility.GetRect(new GUIContent(label ?? ""), LabelStyle, GUILayout.ExpandWidth(false), GUILayout.Height(22f));
             GUI.Label(lblR, label ?? "", LabelStyle);
             Rect hit = new Rect(sq.x, Math.Min(sq.y, lblR.y), Math.Max(sq.xMax, lblR.xMax) - sq.x, Math.Max(sq.height, lblR.height));
             GUILayout.EndHorizontal();
@@ -831,6 +945,8 @@ namespace ONITrainerMod
             s_ownedTextures.Clear();
             s_whiteTex = null;
             s_circleTex = null;
+            MiniIconTex = null;
+            MiniIconHoverTex = null;
             s_stylesBuilt = false;
         }
     }

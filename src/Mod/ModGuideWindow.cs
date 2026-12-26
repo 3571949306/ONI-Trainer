@@ -77,13 +77,36 @@ namespace ONITrainerMod
             switch (page)
             {
                 case 0:
+                    ModUiTheme.BeginCard(ModL10n.T("【提醒】初次使用提醒 · 快捷键冲突说明", "[Notice] First-Use · Hotkey Conflicts"));
+                    DrawGuideLine(ModL10n.T("本 Mod 默认快捷键 F5–F11 会与游戏原版按键冲突（例如 F8 装饰度概览、F9 温度概览等）。请选择一种处理方式：",
+                        "Default Mod hotkeys (F5–F11) conflict with vanilla game overlays (e.g. F8 Decor, F9 Temperature). Choose how you'd like to handle it:"));
+                    DrawGuideLine(ModL10n.T("• 方案一：保留默认快捷键，并开启「屏蔽与默认快捷键冲突的游戏原版快捷键」（仅屏蔽冲突的 F5–F11，不影响 F1–F4、Space、Tab、WASD）。\n• 方案二：前往「设置」自定义或清除不需要的 Mod 快捷键。",
+                        "• Option A: Keep defaults and enable 'Block conflicting vanilla hotkeys' (only blocks conflicting F5–F11; F1–F4, Space, Tab, and WASD stay untouched).\n• Option B: Open Settings to rebind or clear Mod hotkeys."));
+                    GUILayout.Space(4f);
+                    GUILayout.BeginHorizontal();
+                    string blkBtnTxt = ModStorage.BlockConflictingGameHotkeys
+                        ? ModL10n.T("✓ 已开启屏蔽冲突原版键", "✓ Blocking Conflicting Keys")
+                        : ModL10n.T("一键开启屏蔽冲突原版键", "Enable Conflict Blocking");
+                    if (GUILayout.Button(blkBtnTxt, ModStorage.BlockConflictingGameHotkeys ? ModUiTheme.ChipOnStyle : ModUiTheme.AccButtonStyle))
+                    {
+                        ModStorage.BlockConflictingGameHotkeys = !ModStorage.BlockConflictingGameHotkeys;
+                        ModStorage.Save();
+                    }
+                    if (GUILayout.Button(ModL10n.T("前往设置自定义快捷键", "Open Hotkey Settings"), ModUiTheme.ButtonStyle))
+                    {
+                        OpenFloatingWindow(WIN_SETTINGS);
+                    }
+                    GUILayout.FlexibleSpace();
+                    GUILayout.EndHorizontal();
+                    ModUiTheme.EndCard();
+
                     ModUiTheme.BeginCard(ModL10n.T("1 / 5 · 全新桌面级悬浮窗与快捷条", "1 / 5 · EXE-Style Floating Shell & Quick Bar"));
-                    DrawGuideLine(ModL10n.T("• 顶部小信息条：只显示当前存档状态（周期、人数、压力、士气）并提供「打开主窗口」按钮，暂停与倍速请在主窗口「常用基础」页或用 Space 暂停、Tab 循环切速（与游戏左上角速度条双向同步）。",
-                        "• Compact Status Bar: Shows only the current colony status (cycle, Dupes, stress, morale) with an Open Panel button. Use the General tab for pause/speed, or Space to pause and Tab to cycle speed (synced with the game's top-left speed bar)."));
+                    DrawGuideLine(ModL10n.T("• 顶部快捷浮动窗口与小悬浮图标：顶部小信息条显示当前存档状态（周期、人数、压力、士气）并提供「打开主窗口」按钮；如果在设置中关闭「顶部快捷浮动窗口」，关闭主窗口后屏幕会保留一个可拖动的小悬浮图标，点击即可重新打开主窗口。",
+                        "• Top Quick Floating Bar & Mini Icon: The compact bar shows colony status (cycle, Dupes, stress, morale) and an Open Panel button. If you turn off Top Quick Floating Bar in Settings, closing the main window leaves a small draggable floating icon to reopen it."));
                     DrawGuideLine(ModL10n.T("• 五页签主面板与执行记录：采用与 EXE 版一致的五大分区（常用基础 / 复制人 / 物质与世界 / 工具与存档 / 实用辅助），底部带可折叠实时执行记录（支持导出与清空）。",
                         "• 5-Tab Main Window & Log Bar: Mirrors the EXE layout (Common / Dupes / World / Tools / Utility) with a collapsible bottom activity log (export & clear supported)."));
-                    DrawGuideLine(ModL10n.T("• 拖动、卷起 [−] 与缩放 [◢]：所有悬浮窗支持标题栏拖动、右上角 [−] 卷起成标题条（下方自动点击穿透），主窗/科技树/种子筛选/地图浮窗支持右下角自由缩放。",
-                        "• Drag, Shade [−] & Resize [◢]: Drag any title bar, roll windows up to a thin bar with [−] (click-through below), and resize main, tech tree, seed finder, and map overlays."));
+                    DrawGuideLine(ModL10n.T("• 拖动、卷起 [−] 与缩放 [◢]：独立子浮窗支持标题栏拖动、右上角 [−] 卷起成标题条（下方自动点击穿透），主窗/科技树/种子筛选/地图浮窗支持右下角自由缩放。",
+                        "• Drag, Shade [−] & Resize [◢]: Drag any title bar, roll pop-out windows up to a thin bar with [−] (click-through below), and resize main, tech tree, seed finder, and map overlays."));
                     DrawGuideLine(ModL10n.T("• 快捷键与鼠标隔离：Alt+~ 开关主窗、Alt+Z 开关顶部快捷栏，这两项始终可用。默认 F11 也可开关主窗，F5 全科技，F6/F7 技能，F8 刷元素，F9 选中科技，F10 单人技能；可在右上「设置」改成任意键，或清除不用的键位。",
                         "• Hotkeys & Input Guard: Alt+~ toggles the main window and Alt+Z toggles the top HUD; both always work. Default F11 also toggles the panel, F5 tech, F6/F7 skills, F8 spawn, F9 selected tech, F10 Dupe skills. Rebind any of these in Settings, or clear keys you do not need."));
                     DrawGuideLine(ModL10n.T("• 双运行时与存档保护：兼容原版 Unity Mono 与 OniMoono (.NET 10)，首次修改前自动备份存档（注：启用 Mod 会禁用成就；如需保留成就请使用独立 EXE 版）。",
@@ -112,7 +135,7 @@ namespace ONITrainerMod
                         "• Cursor Element Brush: Browse, search, and favorite all gases, liquids, and solids; spawn custom mass and temperature right under your cursor."));
                     DrawGuideLine(ModL10n.T("• 温度控制与抽真空：一键给鼠标周边格升/降温、大范围抽真空清理杂气，以及安全撤回上次地形写入。",
                         "• Temperature & Vacuum: Warm or cool tiles around the cursor, vacuum nearby gas pockets, or undo recent terrain spawns."));
-                    DrawGuideLine(ModL10n.T("• 管道与轨道一键清空：分别清理气体管道、液体管道或运输轨道内的堵塞杂物，无需手动拆管。",
+                    DrawGuideLine(ModL10n.T("• 管道与轨道一键清空：分别清理气体管道、液体管道或运输轨道内的堵塞残留，无需手动拆管。",
                         "• Conduit & Rail Cleanup: Instantly clear blocked gas pipes, liquid pipes, or conveyor rails without deconstructing anything."));
                     DrawGuideLine(ModL10n.T("• 间歇泉/火山改造：查看全星系所有泉眼与火山位置并一键跳转镜头；自由调整产率强度、单次喷发与活跃周期比例。",
                         "• Geyser & Volcano Tuner: Locate every geyser across all planetoids, jump camera there, and tune output strength and eruption/active cycles."));
@@ -125,7 +148,7 @@ namespace ONITrainerMod
                     ModUiTheme.BeginCard(ModL10n.T("4 / 5 · 10 项实用辅助独立悬浮窗", "4 / 5 · 10 Pop-Out Utility Windows"));
                     DrawGuideLine(ModL10n.T("• 科研与喷泉：研究计划（互动科技树 + 路线管理双视图、预案/存档隔离后台推进）与喷泉倒计时提示窗。",
                         "• Research & Geysers: Visual tech tree + route manager (preset or per-save auto-queue) and live geyser countdown overlay."));
-                    DrawGuideLine(ModL10n.T("• 高效补给 v2 与魔改瞬补：内置「省腿防断料 / 高效物流 / 超级后勤 / 魔改瞬补」四档一键方案、清扫器与搬运负重强化、缺料雷达及可选的传送/瞬补模式。",
+                    DrawGuideLine(ModL10n.T("• 高效补给：内置「原版省跑腿 / 高效物流 / 超级后勤 / 自动传送补料」四档一键方案、自动清扫器与搬运负重强化、缺料雷达及可选的库存传送补满。",
                         "• Efficient Supply v2 & Magic Mode: 4 one-click logistics modes (Eco / Fast / Super / Magic), Auto-Sweeper & carry boosts, shortage radar, and optional teleport/spawn refill."));
                     DrawGuideLine(ModL10n.T("• 禁止人力运送与打印舱：41 种预设建筑白名单/黑名单、开舱自动套用模板（支持属性范围随机）及三步隔离重抽候选小人/补给包。",
                         "• No Manual Delivery & Printing Pod: 41 preset buildings with allowlist/blocklist, auto-apply Dupe templates (with Min-Max rolls), and 3-step staged reroll."));
@@ -137,10 +160,10 @@ namespace ONITrainerMod
                     break;
 
                 default:
-                    ModUiTheme.BeginCard(ModL10n.T("5 / 5 · 存档快照、体检诊断与种子预览", "5 / 5 · Snapshots, Diagnostics & Seed Explorer"));
+                    ModUiTheme.BeginCard(ModL10n.T("5 / 5 · 存档快照、卡顿诊断与种子预览", "5 / 5 · Snapshots, Diagnostics & Seed Explorer"));
                     DrawGuideLine(ModL10n.T("• 一键存档快照：点击创建命名快照，随时快速备份，最多保留 10 份并支持随时恢复（恢复前也会自动留存一份保障）。",
                         "• Instant Save Snapshots: Create labeled colony backups anytime and restore safely (up to 10 kept, with pre-restore safety copy)."));
-                    DrawGuideLine(ModL10n.T("• 地上杂物合并 & 殖民地体检：一键合并同类散落物大幅减卡顿，快速统计温度、气压与电力安全诊断报告。",
+                    DrawGuideLine(ModL10n.T("• 地面碎片合并 & 殖民地诊断：一键合并同格地面碎片大幅减卡顿，快速统计碎片、小动物与管道负载诊断报告。",
                         "• Debris Merge & Colony Check: Stack loose ground items by planetoid to boost FPS and review temperature/pressure/colony health."));
                     DrawGuideLine(ModL10n.T("• 完整种子预览（主菜单与存档内均可使用）：输入小行星与随机种子即可生成全图元素与特殊地形预览、资源总量清单与星图总览。",
                         "• Full Seed Explorer (Main Menu & In-Save): Preview full worldgen terrain, resource totals, traits, geysers, and starmap for any cluster & seed."));

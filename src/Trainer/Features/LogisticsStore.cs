@@ -226,10 +226,10 @@ namespace ONITrainer.Features
         public static string PresetDisplayName(string preset)
         {
             string p = (preset ?? "").Trim().ToLowerInvariant();
-            if (p == "eco") return "省腿模式";
+            if (p == "eco") return "原版省跑腿";
             if (p == "fast") return "高效物流";
             if (p == "super") return "超级后勤";
-            if (p == "magic") return "魔改瞬补";
+            if (p == "magic") return "自动传送补料";
             return "自定义";
         }
 

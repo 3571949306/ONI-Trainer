@@ -107,13 +107,28 @@ namespace ONITrainerMod
             GUILayout.Label(ModL10n.T("科技解锁与游戏倍速", "Research & Game Speed"), ModUiTheme.HeaderBarStyle, GUILayout.ExpandWidth(true));
             float shownSpd = _speedDragging ? _speedDragPreview : _speedActive;
             bool spdOn = Math.Abs(shownSpd - 1f) > 0.01f;
-            string spdFmt = shownSpd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
-            string spdBadge = _speedDragging
-                ? ModL10n.F("倍速：{0}", "Speed: {0}", spdFmt)
-                : (_gamePaused
-                    ? ModL10n.F("已暂停（预设 {0}）", "Paused ({0})", spdFmt)
-                    : (spdOn ? ModL10n.F("当前：{0}", "Active: {0}", spdFmt) : ModL10n.T("当前：1×（空格暂停 / Tab切速）", "Active: 1× (Space / Tab)")));
-            ModUiTheme.DrawBadge(spdBadge, _speedDragging ? 1 : (_gamePaused ? 2 : (spdOn ? 1 : 0)), GUILayout.Width(196f));
+            string spdFmt = shownSpd <= 0.01f ? ModL10n.T("暂停", "Pause") : (shownSpd.ToString("0.##", CultureInfo.InvariantCulture) + "×");
+            int spdTone = _speedDragging ? 1 : (_gamePaused ? 2 : (spdOn ? 1 : 0));
+            string spdBadge;
+            if (_speedDragging)
+                spdBadge = ModL10n.F("倍速：{0}", "Speed: {0}", spdFmt);
+            else if (_gamePaused && ModStorage.SpeedMapEnabled && ModStorage.SpeedMapPause > 0.05f)
+            {
+                spdBadge = ModL10n.F("原暂停档：{0}", "Pause Slot: {0}", spdFmt);
+                spdTone = 1;
+            }
+            else if (!_gamePaused && shownSpd <= 0.01f)
+            {
+                spdBadge = ModL10n.T("已暂停（当前档位）", "Paused (Slot)");
+                spdTone = 2;
+            }
+            else if (_gamePaused)
+                spdBadge = ModL10n.F("已暂停（预设 {0}）", "Paused ({0})", spdFmt);
+            else if (spdOn)
+                spdBadge = ModL10n.F("当前：{0}", "Active: {0}", spdFmt);
+            else
+                spdBadge = ModL10n.T("当前：1×（空格暂停 / Tab切速）", "Active: 1× (Space / Tab)");
+            ModUiTheme.DrawBadge(spdBadge, spdTone, GUILayout.Width(196f));
             GUILayout.EndHorizontal();
             GUILayout.Space(6f);
 
@@ -131,19 +146,32 @@ namespace ONITrainerMod
             GUILayout.Space(6f);
             DrawModSpeedSlider();
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(_gamePaused ? ModL10n.T("▶ 继续 (Space)", "▶ Play (Space)") : ModL10n.T("⏸ 暂停 (Space)", "⏸ Pause (Space)"),
-                _gamePaused ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Width(114f), GUILayout.Height(22f)))
+            bool isEn = ModL10n.IsEnglish;
+            GUIStyle actOff = isEn ? ModUiTheme.SpeedActionEnOffStyle : ModUiTheme.SpeedActionOffStyle;
+            GUIStyle actOn = isEn ? ModUiTheme.SpeedActionEnOnStyle : ModUiTheme.SpeedActionOnStyle;
+            float pauseBtnW = 68f;
+            float tabBtnW = isEn ? 66f : 64f;
+            float cfgBtnW = isEn ? 98f : 68f;
+            if (GUILayout.Button(_gamePaused ? ModL10n.T("▶ 继续", "▶ Play") : ModL10n.T("⏸ 暂停", "⏸ Pause"),
+                _gamePaused ? actOn : actOff, GUILayout.Width(pauseBtnW), GUILayout.Height(22f)))
                 ToggleGamePauseMod();
-            if (GUILayout.Button(ModL10n.T("Tab 切速", "Tab Cycle"), ModUiTheme.ChipOffStyle, GUILayout.Width(76f), GUILayout.Height(22f)))
+            if (GUILayout.Button(ModL10n.T("Tab 切速", "Tab Cycle"), actOff, GUILayout.Width(tabBtnW), GUILayout.Height(22f)))
                 CycleGameSpeedMod();
             for (int i = 0; i < ModSpeedStops.Length; i++)
             {
                 float spd = ModSpeedStops[i];
                 string lbl = spd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
                 bool on = Math.Abs(shownSpd - spd) < 0.03f;
-                if (GUILayout.Button(lbl, on ? ModUiTheme.ChipOnStyle : ModUiTheme.ChipOffStyle, GUILayout.Height(22f)))
+                if (GUILayout.Button(lbl, on ? ModUiTheme.SpeedChipOnStyle : ModUiTheme.SpeedChipOffStyle, GUILayout.MinWidth(30f), GUILayout.Height(22f)))
                     SetGameSpeed(spd);
             }
+            bool prevEnSpd = GUI.enabled;
+            GUI.enabled = true;
+            if (GUILayout.Button(ModL10n.T("速度设置", "Speed Settings"),
+                ModStorage.SpeedMapEnabled ? actOn : actOff,
+                GUILayout.Width(cfgBtnW), GUILayout.Height(22f)))
+                OpenFloatingWindow(WIN_SPEEDCFG);
+            GUI.enabled = prevEnSpd;
             GUILayout.EndHorizontal();
             GUILayout.EndVertical();
 
@@ -185,7 +213,7 @@ namespace ONITrainerMod
             // Card 3: 地图视野与喷泉分析
             ModUiTheme.BeginCard(ModL10n.T("地图视野与喷泉分析", "Map Visibility & Geyser Analysis"));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(ModL10n.T("一键揭开全图迷雾（含显影地物）", "Reveal Entire Map & POIs"), ModUiTheme.AccButtonStyle, GUILayout.Height(32f)))
+            if (GUILayout.Button(ModL10n.T("揭开全图迷雾（含遗迹与间歇泉）", "Reveal Entire Map & POIs"), ModUiTheme.AccButtonStyle, GUILayout.Height(32f)))
                 DoRevealMap();
             if (GUILayout.Button(ModL10n.T("分析全部间歇泉 / 火山", "Analyze All Geysers"), ModUiTheme.ButtonStyle, GUILayout.Height(32f)))
                 DoStudyAllGeysers();
@@ -332,7 +360,7 @@ namespace ONITrainerMod
             GUILayout.Label(ModL10n.T("状态持续锁", "Vital Locks"), ModUiTheme.BoldLabelStyle, GUILayout.Width(82f));
             ToggleSurvivalCheck(ModL10n.T("不饿/满电", "Cal/Charge"), 1);
             ToggleSurvivalCheck(ModL10n.T("不困", "No Sleep"), 2);
-            ToggleSurvivalCheck(ModL10n.T("不内急/无污", "No Bladder"), 4);
+            ToggleSurvivalCheck(ModL10n.T("不涨膀胱/无污", "No Bladder"), 4);
             ToggleSurvivalCheck(ModL10n.T("不窒息", "Full Breath"), 8);
             ToggleSurvivalCheck(ModL10n.T("满血/抗辐", "HP/No Rad"), 16);
             GUILayout.FlexibleSpace();
@@ -875,7 +903,8 @@ namespace ONITrainerMod
                 else if (k == "speed")
                 {
                     float sv;
-                    if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out sv) && sv > 0.05f)
+                    if (float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out sv) &&
+                        (sv > 0.05f || (ModStorage.SpeedMapEnabled && sv >= 0f)))
                         _speedActive = sv;
                 }
             }
@@ -937,6 +966,170 @@ namespace ONITrainerMod
                     Log(ModL10n.T("[完成] 游戏倍速：", "[Done] Game speed: ") + fmt + "×", true);
             }
             else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+        }
+
+        static string FormatSpeedSlotVal(float v)
+        {
+            return v <= 0.05f ? ModL10n.T("暂停", "Pause") : (v.ToString("0.##", CultureInfo.InvariantCulture) + "×");
+        }
+
+        bool ApplySpeedSlotMappingToGame(bool logResult)
+        {
+            ModStorage.Save();
+            if (!_inSave)
+            {
+                if (logResult)
+                    Log(ModL10n.T("[提示] 速度替换已保存，进入存档后自动生效", "[Info] Speed mapping saved; will apply on save load"), true);
+                return false;
+            }
+            string cmd = string.Format(CultureInfo.InvariantCulture,
+                "HELPERCMD SPEEDCTL slots:{0}|{1:0.##}|{2:0.##}|{3:0.##}|{4:0.##}",
+                ModStorage.SpeedMapEnabled ? 1 : 0,
+                ModStorage.SpeedMapPause,
+                ModStorage.SpeedMap1,
+                ModStorage.SpeedMap2,
+                ModStorage.SpeedMap3);
+            string p, e;
+            if (ExecOk(cmd, out p, out e))
+            {
+                ApplySpeedStatusPayload(p);
+                if (logResult)
+                {
+                    if (ModStorage.SpeedMapEnabled)
+                    {
+                        Log(ModL10n.F("[完成] 原版速度已替换：停→{0}，1×→{1}，2×→{2}，3×→{3}",
+                            "[Done] Speed slots mapped: P→{0}, 1×→{1}, 2×→{2}, 3×→{3}",
+                            FormatSpeedSlotVal(ModStorage.SpeedMapPause),
+                            FormatSpeedSlotVal(ModStorage.SpeedMap1),
+                            FormatSpeedSlotVal(ModStorage.SpeedMap2),
+                            FormatSpeedSlotVal(ModStorage.SpeedMap3)), true);
+                    }
+                    else
+                    {
+                        Log(ModL10n.T("[完成] 已恢复游戏原版默认速度（暂停 / 1× / 2× / 3×）",
+                            "[Done] Restored vanilla speed slots (Pause / 1× / 2× / 3×)"), true);
+                    }
+                }
+                return true;
+            }
+            if (logResult)
+                Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+            return false;
+        }
+
+        void DrawSpeedConfigWindow(int id)
+        {
+            bool closed;
+            ModUiTheme.DrawFloatingHeader(
+                ModL10n.T("速度设置 · 原版速度替换", "Speed Settings · Native Slot Mapping"),
+                ModL10n.T("替换游戏左上角 暂停 / 1× / 2× / 3×", "Remap HUD Pause / 1× / 2× / 3×"),
+                false, ref _speedCfgShaded, out closed);
+            if (closed) { _showSpeedCfg = false; return; }
+            if (_speedCfgShaded) return;
+
+            ModUiTheme.BeginCard(ModL10n.T("替换开关与快捷预设", "Toggle & Quick Presets"));
+            bool enBefore = ModStorage.SpeedMapEnabled;
+            ModStorage.SpeedMapEnabled = ModUiTheme.DrawCheck(ModStorage.SpeedMapEnabled,
+                ModL10n.T("启用游戏原版速度替换（同步生效于左上角按钮、空格 / Tab 切速）",
+                    "Enable native speed replacement (HUD buttons & Space / Tab)"));
+            if (ModStorage.SpeedMapEnabled != enBefore)
+                ApplySpeedSlotMappingToGame(true);
+
+            GUILayout.Space(4f);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("原版默认 (停/1/2/3)", "Vanilla (P/1/2/3)"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f)))
+            {
+                ModStorage.SpeedMapEnabled = false;
+                ModStorage.SpeedMapPause = 0f;
+                ModStorage.SpeedMap1 = 1f;
+                ModStorage.SpeedMap2 = 2f;
+                ModStorage.SpeedMap3 = 3f;
+                ApplySpeedSlotMappingToGame(true);
+            }
+            if (GUILayout.Button(ModL10n.T("常用提速 (停/1/3/6)", "Fast (P/1/3/6)"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f)))
+            {
+                ModStorage.SpeedMapEnabled = true;
+                ModStorage.SpeedMapPause = 0f;
+                ModStorage.SpeedMap1 = 1f;
+                ModStorage.SpeedMap2 = 3f;
+                ModStorage.SpeedMap3 = 6f;
+                ApplySpeedSlotMappingToGame(true);
+            }
+            if (GUILayout.Button(ModL10n.T("极速推图 (停/2/6/12)", "Turbo (P/2/6/12)"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f)))
+            {
+                ModStorage.SpeedMapEnabled = true;
+                ModStorage.SpeedMapPause = 0f;
+                ModStorage.SpeedMap1 = 2f;
+                ModStorage.SpeedMap2 = 6f;
+                ModStorage.SpeedMap3 = 12f;
+                ApplySpeedSlotMappingToGame(true);
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            ModUiTheme.EndCard();
+
+            ModUiTheme.BeginCard(ModL10n.T("自定义各档位对应倍率（点击即保存并生效）", "Slot Mapping (Click to apply immediately)"));
+            DrawSpeedMapRow(ModL10n.T("原「暂停」", "Native Pause"), ref ModStorage.SpeedMapPause);
+            GUILayout.Space(4f);
+            DrawSpeedMapRow(ModL10n.T("原「1 倍速」", "Native 1×"), ref ModStorage.SpeedMap1);
+            GUILayout.Space(4f);
+            DrawSpeedMapRow(ModL10n.T("原「2 倍速」", "Native 2×"), ref ModStorage.SpeedMap2);
+            GUILayout.Space(4f);
+            DrawSpeedMapRow(ModL10n.T("原「3 倍速」", "Native 3×"), ref ModStorage.SpeedMap3);
+            ModUiTheme.EndCard();
+
+            GUILayout.Label(ModL10n.T("提示：即使将「原暂停」设为倍速，按 ESC 打开系统菜单时游戏仍会正常暂停；上方修改器滑块与 1×~12× 按钮也可随时直接使用。",
+                "Tip: Even if Native Pause is mapped to a speed, ESC / system menus still pause normally. Trainer slider and 1×–12× buttons remain directly usable."),
+                ModUiTheme.SubLabelStyle);
+
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(ModL10n.T("恢复原版默认", "Reset Vanilla"), ModUiTheme.ButtonStyle, GUILayout.Width(120f), GUILayout.Height(26f)))
+            {
+                ModStorage.SpeedMapEnabled = false;
+                ModStorage.SpeedMapPause = 0f;
+                ModStorage.SpeedMap1 = 1f;
+                ModStorage.SpeedMap2 = 2f;
+                ModStorage.SpeedMap3 = 3f;
+                ApplySpeedSlotMappingToGame(true);
+            }
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("关闭", "Close"), ModUiTheme.AccButtonStyle, GUILayout.Width(84f), GUILayout.Height(26f)))
+                _showSpeedCfg = false;
+            GUILayout.EndHorizontal();
+        }
+
+        void DrawSpeedMapRow(string label, ref float curVal)
+        {
+            GUILayout.BeginHorizontal();
+            bool isEn = ModL10n.IsEnglish;
+            GUILayout.Label(label, ModUiTheme.BoldLabelStyle, GUILayout.Width(isEn ? 98f : 90f), GUILayout.Height(22f));
+            bool isPause = curVal <= 0.05f;
+            if (GUILayout.Button(ModL10n.T("暂停", "Pause"),
+                isPause
+                    ? (isEn ? ModUiTheme.SpeedActionEnOnStyle : ModUiTheme.SpeedActionOnStyle)
+                    : (isEn ? ModUiTheme.SpeedActionEnOffStyle : ModUiTheme.SpeedActionOffStyle),
+                GUILayout.Width(48f), GUILayout.Height(22f)))
+            {
+                curVal = 0f;
+                ModStorage.SpeedMapEnabled = true;
+                ApplySpeedSlotMappingToGame(true);
+            }
+            for (int i = 0; i < ModSpeedStops.Length; i++)
+            {
+                float spd = ModSpeedStops[i];
+                string lbl = spd.ToString("0.##", CultureInfo.InvariantCulture) + "×";
+                bool on = Math.Abs(curVal - spd) < 0.03f;
+                if (GUILayout.Button(lbl,
+                    on ? ModUiTheme.SpeedChipOnStyle : ModUiTheme.SpeedChipOffStyle,
+                    GUILayout.MinWidth(32f), GUILayout.Height(22f)))
+                {
+                    curVal = spd;
+                    ModStorage.SpeedMapEnabled = true;
+                    ApplySpeedSlotMappingToGame(true);
+                }
+            }
+            GUILayout.EndHorizontal();
         }
 
         void SetStressCap(float cap)

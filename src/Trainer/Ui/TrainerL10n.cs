@@ -582,6 +582,48 @@ namespace ONITrainer.Ui
             A("当前：1x（空格暂停 / Tab切速）", "Now: 1x (Space: Pause / Tab: Cycle)");
             A("⏸ 暂停", "⏸ Pause");
             A("▶ 继续", "▶ Play");
+            A("Tab 切速", "Tab Cycle");
+            A("速度设置", "Speed Settings");
+            A("速度设置…", "Speed Settings...");
+            A("研究计划 / 科技树…", "Research Planner...");
+            A("解锁后自动刷新建造菜单，无需重进；也可按研究计划自动研发", "Build menu refreshes automatically; or auto-research via Research Planner");
+            A("打印舱方案…", "Pod Presets...");
+            A("无限刷选（持续保持就绪）", "Keep Printing Pod ready");
+            A("工作效率 +", "Work Speed +");
+            A("不影响成就", "Achievement safe");
+            A("5锁全开", "All 5 On");
+            A("全关", "None");
+            A("调温增量℃", "Delta °C");
+            A("升温 (+Δ)", "Heat (+Δ)");
+            A("降温 (-Δ)", "Cool (-Δ)");
+            A("3×3 抽真空", "Vac 3×3");
+            A("5×5 抽真空", "Vac 5×5");
+            A("自动保护建筑", "Protects buildings");
+            A("单格管道", "Empty Pipe");
+            A("清液管", "Clear Liq");
+            A("清气管", "Clear Gas");
+            A("清理连通杂质", "Clear Mixed");
+            A("抽空整段", "Empty Seg");
+            A("开启喷泉周期浮窗", "Geyser Timer HUD");
+            A("一键清理消息", "Clear Notices");
+            A("清理消息", "Clear Msgs");
+            A("关闭全部辅助浮窗", "Close All Overlays");
+            A("速度设置 · 原版速度替换", "Speed Settings · Native Slot Mapping");
+            A("替换游戏左上角 暂停 / 1× / 2× / 3×", "Remap HUD Pause / 1× / 2× / 3×");
+            A("替换开关与快捷预设", "Toggle & Quick Presets");
+            A("启用游戏原版速度替换（同步生效于左上角按钮、空格 / Tab 切速）", "Enable native speed replacement (HUD buttons & Space / Tab)");
+            A("原版默认 (停/1/2/3)", "Vanilla (P/1/2/3)");
+            A("常用提速 (停/1/3/6)", "Fast (P/1/3/6)");
+            A("极速推图 (停/2/6/12)", "Turbo (P/2/6/12)");
+            A("自定义各档位对应倍率（点击即保存并生效）", "Slot Mapping (Click to apply immediately)");
+            A("原「暂停」", "Native Pause");
+            A("原「1 倍速」", "Native 1×");
+            A("原「2 倍速」", "Native 2×");
+            A("原「3 倍速」", "Native 3×");
+            A("暂停", "Pause");
+            A("恢复原版默认", "Reset Vanilla");
+            A("提示：即使将「原暂停」设为倍速，按 ESC 打开系统菜单时游戏仍会正常暂停；上方滑块与 1×~12× 按钮也可随时直接使用。", "Tip: Even if Native Pause is mapped to a speed, ESC / system menus still pause normally. Slider and 1×–12× buttons remain usable.");
+            A("已暂停（当前档位）", "Paused (Slot)");
             A("启用游戏内迷你快捷浮窗（Alt+~ 显隐，Alt+Z 展开，Ctrl+Alt+~ 穿透）", "Enable in-game quick mini overlay (Alt+~ toggle, Alt+Z expand, Ctrl+Alt+~ pass-through)");
             A("切出游戏时自动隐藏浮窗", "Auto-hide overlay when game loses focus");
 
@@ -595,7 +637,7 @@ namespace ONITrainer.Ui
             A("未开启", "Off");
 
             A("地图视野与喷泉分析", "Map Reveal & Geyser Analysis");
-            A("一键揭开全图迷雾（含显影地物）", "Reveal Entire Map Fog & POIs");
+            A("揭开全图迷雾（含遗迹与间歇泉）", "Reveal Entire Map Fog & POIs");
             A("分析全部间歇泉 / 火山", "Analyze All Geysers / Volcanoes");
             A("间歇泉 / 火山编辑器…", "Geyser / Volcano Editor...");
 
@@ -627,7 +669,7 @@ namespace ONITrainer.Ui
             A("开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）", "Enable Anti-Death to auto-rescue dupes from burial, drowning, getting trapped, or thermal death (Bionic supported; keeps normal needs intact)");
             A("不饿/满电", "No Hunger");
             A("不困", "No Sleep");
-            A("不内急/无污", "No Toilet");
+            A("不涨膀胱/无污", "No Bladder");
             A("不窒息", "No Breath");
             A("满血/抗辐", "Full HP/Rad");
             A("立即补满全员", "Heal All Now");
@@ -686,7 +728,7 @@ namespace ONITrainer.Ui
             A("殖民地诊断与开局规划", "Colony Diagnostics & World Planning");
             A("殖民地卡顿诊断与无损清理…", "Colony Lag Diagnostics & Safe Cleanup...");
             A("开局种子筛选与地图预览…", "World Seed Finder & Map Preview...");
-            A("同格合并杂物、飞行定位与开局规划", "Same-cell debris merge, camera jump & world planning");
+            A("同格合并碎片、飞行定位与开局规划", "Same-cell debris merge, camera jump & world planning");
 
             // Tab 5: Utility Suite (FeaturePage)
             A("进入存档后自动探测可用辅助功能 · 无需安装 Mod · 不修改游戏文件", "Colony utility tools auto-enabled inside a save · No Mod · Game files untouched");
@@ -701,7 +743,7 @@ namespace ONITrainer.Ui
             A("物流与补给", "Logistics & Supply");
             A("复制人与打印舱", "Dupes & Printing Pod");
             A("镜头与覆盖层", "Read-Only Overlays");
-            A("只读覆盖层", "Read-Only Overlays");
+            A("实时辅助浮窗", "Live Helper Windows");
             A("研究队列", "Research Queue");
             A("科技入队、排序与自动推进", "Queue, reorder, and auto-advance research");
             A("禁止人力运送", "No Manual Delivery");
@@ -715,12 +757,12 @@ namespace ONITrainer.Ui
             A("打印舱方案", "Pod Templates");
             A("属性、特质与压力反应模板", "Attribute, trait & reaction templates for dupes");
             A("增强信息卡", "Enhanced Info Card");
-            A("鼠标格建筑与库存信息浮层", "Live cell material, buildings & storage overlay");
-            A("气体覆盖层", "Gas Overlay");
+            A("鼠标悬停格建筑与库存信息浮窗", "Live cell material, buildings & storage window");
+            A("气体分布浮窗", "Gas Distribution");
             A("按压力或温度显示气体分布", "Real-time gas pressure, oxygen & temperature map");
             A("实时地图覆盖", "Live Map Overlay");
             A("当前存档地形与 POI 实时地图", "Live terrain & geyser/dupe mini-map");
-            A("自动化覆盖层", "Automation Overlay");
+            A("自动化信号浮窗", "Automation Signals");
             A("只读显示信号网络与异常连接", "Read-only logic grid & fault diagnostics");
             A("打开…", "Open...");
             A("管理收藏…", "Manage...");
@@ -733,7 +775,7 @@ namespace ONITrainer.Ui
             A("打开右侧「打开…」可配置建筑黑白名单并查看拦截记录", "Click Open... to set building whitelist/rules and view blocked jobs");
             A("打开右侧「打开…」可调整补货阈值、滞回防抖与排除建筑", "Click Open... to tune refill thresholds, hysteresis & excluded buildings");
             A("当前为手动套用模式（点右侧「打开…」管理方案）", "Manual mode (click Open... to manage templates)");
-            A("开启左侧开关或点右侧「打开…」即可启停此只读覆盖层", "Toggle switch or click Open... to launch this read-only overlay");
+            A("开启左侧开关或点右侧「打开…」即可启停此实时辅助浮窗", "Toggle switch or click Open... to launch this helper window");
 
             // SettingsForm
             A("设置与关于  ·  ONI Trainer", "Settings & About  ·  ONI-Trainer");
@@ -789,7 +831,7 @@ namespace ONITrainer.Ui
             A("补满全员", "Heal All");
             A("全解锁科技", "All Research");
             A("揭全图迷雾", "Reveal Map");
-            A("不内急", "No Toilet");
+            A("不涨膀胱", "No Bladder");
             A("满血抗辐", "Full HP");
             A("5锁全开", "All 5 On");
             A("防死保护", "Rescue");
@@ -805,7 +847,7 @@ namespace ONITrainer.Ui
             A("清管", "Clean");
             A("撤销", "Undo");
             A("分析全喷泉", "Scan Geysers");
-            A("合并散落物", "Merge Debris");
+            A("合并碎片", "Merge Debris");
             A("悬停游戏格子按 F8 或点上方工具即刻生效", "Hover a cell + press F8 or click tools above");
             A("信息卡", "InfoCard");
             A("喷泉提示", "Geysers");
@@ -914,23 +956,44 @@ namespace ONITrainer.Ui
             A("提示：替换会销毁当前喷孔并在原坐标重建目标种类（不破坏下方中子物质）。", "Note: Rebuilds target geyser at same tile without touching neutronium.");
             A("替换为选中种类…", "Replace Selected Type...");
 
+            // 生物与蛋生成器
+            A("生物与蛋生成（好吃哈奇及变种 / 幼崽 / 成体 / 数据磁盘）", "Creature & Egg Spawner (Hatch variants / babies / adults / data banks)");
+            A("生物与蛋生成器…", "Creature & Egg Spawner...");
+            A("走游戏原生孵化 / 产蛋链路，自动拒绝固体格与建筑格，可撤销最近一次生成", "Uses the game's own hatch/lay-egg path; solid & building tiles are rejected; last spawn is undoable");
+            A("生物与蛋生成 · 蛋 / 幼崽 / 成体 / 数据磁盘", "Creature & Egg Spawner · Eggs / Babies / Adults / Data Banks");
+            A("可生成对象（官方名称 · 按当前 DLC 过滤）", "Spawnable Entries (official names, filtered by active DLC)");
+            A("蛋", "Eggs");
+            A("幼崽", "Babies");
+            A("成体", "Adults");
+            A("数据磁盘", "Data Banks");
+            A("刷新生物目录", "Refresh Catalog");
+            A("生成设置", "Spawn Settings");
+            A("用指定坐标", "Use coordinates");
+            A("生成到目标格", "Spawn at Target");
+            A("定位该格", "Focus Tile");
+            A("撤销生成", "Undo");
+            A("不勾选坐标时用游戏鼠标格（修改器抢焦点时自动改用游戏内选中格）；固体格 / 建筑格 / 太空格会被拒绝。",
+                "Without coordinates the in-game cursor tile is used (falls back to the in-game selection when the trainer has focus); solid, building and space tiles are rejected.");
+            A("先在列表里选一个对象。蛋会自然孵化，幼崽会长大，成体可直接产蛋。",
+                "Pick an entry: eggs hatch on their own, babies grow up, adults can lay eggs.");
+
             A("殖民地卡顿诊断与无损清理  ·  ONI Trainer", "Colony Lag Diagnostics & Safe Cleanup  ·  ONI-Trainer");
             A("殖民地卡顿源诊断与清理", "Colony Lag Diagnostics & Cleanup");
             A("立即采样", "Sample Now");
-            A("同格无损合并散落物", "Safe Merge Debris (Same-Cell)");
-            A("飞往最密杂物区", "Jump to Densest Pile");
+            A("同格无损合并碎片", "Safe Merge Debris (Same-Cell)");
+            A("飞往最密碎片区", "Jump to Densest Pile");
             A("导出 CSV", "Export CSV");
-            A("散落杂物堆", "Loose Debris Piles");
-            A("生物（含飞行）", "Critters (Flying)");
+            A("地面碎片堆", "Ground Debris Piles");
+            A("小动物（含飞行）", "Critters (Flying)");
             A("喷气服", "Atmo/Jet Suits");
             A("气液混合度", "Mixed Cells");
             A("液+气管格数", "Conduit Cells");
             A("已加载小行星", "Loaded Worlds");
-            A("地面散落物排行（Top 10）", "Top 10 Ground Debris");
+            A("地面碎片排行（Top 10）", "Top 10 Ground Debris");
             A("物品 / 材料", "Item / Material");
             A("堆数", "Piles");
             A("总质量 (kg)", "Total Mass (kg)");
-            A("各小行星负载分布（双击或选中后点击「飞往最密杂物区」）", "World Load Breakdown (double-click to jump camera)");
+            A("各小行星负载分布（双击或选中后点击「飞往最密碎片区」）", "World Load Breakdown (double-click to jump camera)");
             A("散落堆数", "Debris Piles");
             A("生物数", "Critters");
             A("管道格数", "Conduit Cells");
@@ -1188,7 +1251,7 @@ namespace ONITrainer.Ui
             A("重抽预览", "Reroll Preview");
             A("确认替换此槽", "Apply Slot");
 
-            A("气体覆盖层 · 只读压力与温度（工坊功能）", "Gas Overlay · Pressure & Temperature");
+            A("气体分布浮窗 · 只读压力与温度（工坊功能）", "Gas Distribution · Pressure & Temperature");
             A("等待采样", "Waiting...");
             A("当前活动星球", "Current Active World");
             A("视图", "View");
@@ -1224,22 +1287,22 @@ namespace ONITrainer.Ui
             A("间歇泉 / 火山（金点）", "Geysers / Volcanoes (Gold)");
             A("存活复制人（绿普通 / 蓝仿生）", "Living Dupes (Green/Blue)");
 
-            A("自动化覆盖层 · 只读信号诊断（工坊功能）", "Automation Overlay · Logic Diagnostics");
+            A("自动化信号浮窗 · 只读信号诊断（工坊功能）", "Automation Signals · Logic Diagnostics");
             A("仅高亮异常网络", "Highlight Faults Only");
             A("网络与异常诊断清单（双击跳镜头）", "Logic Networks & Faults (double-click to jump)");
             A("定位游戏镜头到选中网络", "Jump Camera to Selected Network");
             A("按钮", "Button");
 
-            A("高效补给 · 智能后勤与可选魔改", "Efficient Supply · Smart Logistics & Magic");
-            A("料仓扩容、负重/清扫器增强、断料插队与可选瞬补", "Capacity, carry/sweeper boosts, urgent jump & optional refill");
+            A("高效补给 · 搬运与自动清扫器优化", "Efficient Supply · Delivery & Auto-Sweeper");
+            A("设备储量扩容、负重/自动清扫器增强、断料插队与可选传送补料", "Capacity, carry/sweeper boosts, urgent jump & optional refill");
             A("未开启 · 设备按游戏原版逻辑运行", "Disabled · Machines use vanilla supply logic");
             A("开启并应用", "Enable & Apply");
             A("停用并还原", "Disable & Restore");
             A("一键选择后勤模式（点一下自动配好全部参数）", "One-Click Logistics Modes");
             A("通俗参数微调（想改哪里调哪里）", "Simple Tuning Options");
             A("全图缺料雷达 · 实时监控", "Shortage Radar · Live Monitor");
-            A("机器料仓扩容", "Machine Cap");
-            A("小人搬运负重", "Dupe Carry");
+            A("设备储量扩容", "Machine Cap");
+            A("复制人搬运负重", "Dupe Carry");
             A("自动清扫器", "Auto-Sweeper");
             A("快断料自动插队", "Urgent Jump-Queue");
             A("仅插队关键设备（发电 / 供氧 / 净水 / 食物 / 畜牧）", "Critical only (Power / O2 / Water / Food / Ranch)");
@@ -1251,10 +1314,76 @@ namespace ONITrainer.Ui
             A("⚡ 立刻补满", "⚡ Refill Now");
             A("🚫 跳过此类", "🚫 Skip Type");
             A("🔄 刷新", "🔄 Refresh");
-            A("省腿模式", "Eco");
+            A("原版省跑腿", "Eco");
             A("高效物流", "Fast");
             A("超级后勤", "Super");
-            A("魔改瞬补", "Magic");
+            A("自动传送补料", "Auto Refill");
+
+            A("小动物与蛋生成（好吃哈奇及变种 / 幼崽 / 成体 / 数据磁盘）", "Critter & Egg Spawner (Hatch variants / babies / adults / data banks)");
+            A("小动物与蛋生成器…", "Critter & Egg Spawner…");
+            A("默认落在选中格虚线框内，不挡牧场建筑，仅拒绝固体砖与太空，支持撤销", "Defaults to selected dashed-box tile; allows ranch buildings, rejects solids & space, supports undo");
+            A("小动物与蛋生成 · 蛋 / 幼崽 / 成体 / 数据磁盘", "Critter & Egg Spawner · Eggs / Babies / Adults / Data Banks");
+            A("类别", "Category");
+            A("全部", "All");
+            A("蛋", "Eggs");
+            A("幼崽", "Babies");
+            A("成体", "Adults");
+            A("数据磁盘", "Data Banks");
+            A("搜索", "Search");
+            A("刷新目录", "Refresh Catalog");
+            A("读取游戏小动物目录中…", "Loading critter catalog...");
+            A("可生成对象（官方名称 · 按当前 DLC 过滤）", "Spawnable Entries (Official names · Filtered by DLC)");
+            A("生成设置", "Spawn Options");
+            A("位置", "Target");
+            A("选中格（虚线框，推荐）", "Selected Tile (Dashed Box, Rec)");
+            A("镜头中心附近", "Near Camera Center");
+            A("打印舱旁", "Near Printing Pod");
+            A("指定坐标 (X, Y)", "Coordinates (X, Y)");
+            A("生成时已驯化", "Spawn Tamed");
+            A("生成到目标格", "Spawn at Target");
+            A("定位该格", "Locate Tile");
+            A("撤销生成", "Undo Spawn");
+            A("不挡牧场建筑，仅拒绝固体砖与太空。数据磁盘单堆最多 500。", "Allows ranch buildings; rejects solids & space. Data Banks stack up to 500.");
+            A("撤销栈：空", "Undo stack: empty");
+
+            A("目标格写入（元素 / 小动物与蛋 / 数据磁盘）", "Tile Spawner (Elements / Critters & Eggs / Data Banks)");
+            A("选择物质 / 生物…", "Browse Matter / Critters…");
+            A("自定义快捷", "Customize");
+            A("自定义快捷元素栏", "Customize Quick Bar");
+            A("物质与生物浏览器", "Matter & Critter Browser");
+            A("固体", "Solid");
+            A("液体", "Liquid");
+            A("气体", "Gas");
+            A("生物", "Critter");
+            A("建造", "Build");
+            A("金属/矿石", "Metal/Ore");
+            A("燃料/能源", "Fuel");
+            A("食物/烹饪", "Food");
+            A("农业/牧场", "Farm");
+            A("过滤/升华", "Filter/Sub");
+            A("冰/稀有", "Ice/Rare");
+            A("水基", "Water");
+            A("燃料/油", "Fuel/Oil");
+            A("冷却液", "Coolant");
+            A("食物/农业", "Food/Farm");
+            A("熔融", "Molten");
+            A("可呼吸", "Breathable");
+            A("燃料/发电", "Fuel/Power");
+            A("农业/工业", "Ind/Farm");
+            A("高温蒸汽", "Hot Vapor");
+            A("模组管理器", "Mod Manager");
+            A("模组管理与更新", "Mod Manager & Updater");
+            A("统一管理已安装模组、启停排序、预设方案与 Steam 创意工坊更新", "Enable/disable, reorder, presets & Steam Workshop updates");
+            A("模组管理器与统一更新", "Mod Manager & Updater");
+            A("一键更新全部", "Update Outdated");
+            A("强制更新选中", "Sync Selected");
+            A("全部启用", "Enable All");
+            A("全部禁用", "Disable All");
+            A("保留本修改器", "Keep self");
+            A("打开模组目录", "Mods Dir");
+            A("保存当前为方案", "Save Preset");
+            A("应用方案", "Apply");
+            A("删除方案", "Delete");
         }
     }
 }

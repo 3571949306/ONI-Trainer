@@ -9,6 +9,7 @@ $srcs = @(
     "$root\src\Trainer\SaveHeaderInspector.cs",
     "$root\src\Trainer\DiagnosticsForm.cs",
     "$root\src\Trainer\SettingsForm.cs",
+    "$root\src\Trainer\SpeedConfigForm.cs",
     "$root\src\Trainer\AppUpdater.cs",
     "$root\src\Trainer\Ui\UiTheme.cs",
     "$root\src\Trainer\Ui\TrainerL10n.cs",
@@ -41,6 +42,8 @@ $srcs = @(
     "$root\src\Trainer\Features\GasOverlayForm.cs",
     "$root\src\Trainer\Features\MapOverlayForm.cs",
     "$root\src\Trainer\Features\AutomationOverlayForm.cs",
+    "$root\src\Trainer\Features\ModManagerService.cs",
+    "$root\src\Trainer\Features\ModManagerForm.cs",
     "$root\src\Trainer\MainForm.cs",
     "$root\src\Trainer\Mem.cs",
     "$root\src\Trainer\Bridge.cs",
@@ -62,6 +65,7 @@ $srcs = @(
     "$root\src\Trainer\ClusterOverviewForm.cs",
     "$root\src\Trainer\MapPreviewForm.cs",
     "$root\src\Trainer\GeyserEditorForm.cs",
+    "$root\src\Trainer\CreatureSpawnForm.cs",
     "$root\src\Trainer\CommunitySeedDb.cs",
     "$root\src\Trainer\CommunitySeedForm.cs",
     "$root\src\Trainer\SeedFinderForm.cs"
@@ -81,6 +85,7 @@ $modSrcs = @(
     "$root\src\Mod\ModTabWorkshop.cs",
     "$root\src\Mod\ModFloatingWorkshopForms.cs",
     "$root\src\Mod\ModFloatingOverlays.cs",
+    "$root\src\Mod\ModManagerWindow.cs",
     "$root\src\Mod\ModTabToolsAndSeeds.cs"
 )
 foreach ($f in ($srcs + @($helperSrc, $helperCoreClrSrc) + $modSrcs)) {

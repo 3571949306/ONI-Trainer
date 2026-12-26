@@ -71,7 +71,7 @@ namespace ONITrainer.Features
             if (_bridge != null)
             {
                 _timer = new System.Threading.Timer(Poll, null, PollPeriodMs, PollPeriodMs);
-                if (_log != null) _log("[工坊] 增强信息卡已打开（5 Hz 无焦点透明浮层）");
+                if (_log != null) _log("[工坊] 增强信息卡已打开（5 Hz 无焦点透明浮窗）");
             }
         }
 
@@ -429,7 +429,7 @@ namespace ONITrainer.Features
                 _lblStorage.Text = "库存：" + string.Join("，", d.StorageItems) +
                     (d.StorageItems.Length >= 6 ? "（仅显示前 6 项）" : "");
             }
-            _lblEntities.Text = d.Entities.Length == 0 ? "实体：无复制人/生物/杂物" : ("实体：" + string.Join("；", d.Entities));
+            _lblEntities.Text = d.Entities.Length == 0 ? "实体：无复制人/小动物/碎片" : ("实体：" + string.Join("；", d.Entities));
 
             if (_rowTip != null)
             {

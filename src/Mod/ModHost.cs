@@ -31,9 +31,15 @@ namespace ONITrainerMod
         const int WIN_SEED = 26018;
         const int WIN_ELEMPICKER = 26019;
         const int WIN_SETTINGS = 26020;
+        const int WIN_MINI_ICON = 26021;
+        const int WIN_SPEEDCFG = 26022;
+        const int WIN_CREATURESPAWN = 26023;
+        const int WIN_QUICKBAR = 26024;
+        const int WIN_MODMGR = 26025;
 
         bool _showMain;
-        bool _mainShaded;
+        bool _showSpeedCfg;
+        bool _speedCfgShaded;
         bool _showTechTree;
         bool _techTreeShaded;
         bool _showEffSupply;
@@ -58,6 +64,12 @@ namespace ONITrainerMod
         bool _elemPickerShaded;
         bool _showSettings;
         bool _settingsShaded;
+        bool _showCreatureSpawn;
+        bool _creatureSpawnShaded;
+        bool _showQuickBar;
+        bool _quickBarShaded;
+        bool _showModMgr;
+        bool _modMgrShaded;
 
         bool _infoShaded;
         bool _geyserShaded;
@@ -121,8 +133,14 @@ namespace ONITrainerMod
         string _toastMsg = "";
         bool _toastIsErr;
         float _toastUntil;
+        string _mainWindowHoverTip;
 
         Rect _capsuleRect;
+        Rect _miniIconRect;
+        bool _miniIconPressed;
+        bool _miniIconDragging;
+        Vector2 _miniIconPressVirt;
+        Vector2 _miniIconOrigPos;
         Rect _mainRect;
         Rect _infoRect;
         Rect _geyserRect;
@@ -141,6 +159,10 @@ namespace ONITrainerMod
         Rect _seedRect;
         Rect _elemPickerRect;
         Rect _settingsRect;
+        Rect _speedCfgRect;
+        Rect _creatureSpawnRect;
+        Rect _quickBarRect;
+        Rect _modMgrRect;
 
         readonly List<string> _logs = new List<string>();
         Vector2 _logScroll;
@@ -169,6 +191,36 @@ namespace ONITrainerMod
                     Instance.SyncInputIsolation();
             }
             catch { }
+        }
+
+        public static bool ShouldBlockConflictingGameKey(KKeyCode kcode)
+        {
+            ModHost inst = Instance;
+            if (inst == null) return false;
+            if (!ModStorage.BlockConflictingGameHotkeys || !ModStorage.HotkeysEnabled) return false;
+            if (inst._capturingHotkeyIdx >= 0 || inst._typingInMod) return false;
+
+            KeyCode mapped;
+            switch (kcode)
+            {
+                case KKeyCode.F5: mapped = KeyCode.F5; break;
+                case KKeyCode.F6: mapped = KeyCode.F6; break;
+                case KKeyCode.F7: mapped = KeyCode.F7; break;
+                case KKeyCode.F8: mapped = KeyCode.F8; break;
+                case KKeyCode.F9: mapped = KeyCode.F9; break;
+                case KKeyCode.F10: mapped = KeyCode.F10; break;
+                case KKeyCode.F11: mapped = KeyCode.F11; break;
+                default: return false;
+            }
+
+            if (ModStorage.HkToggleMain == mapped) return true;
+            if (!inst._inSave) return false;
+            return ModStorage.HkResearchAll == mapped
+                || ModStorage.HkSkillAdd == mapped
+                || ModStorage.HkSkillMax == mapped
+                || ModStorage.HkSpawnCursor == mapped
+                || ModStorage.HkResearchPath == mapped
+                || ModStorage.HkDupeSkill == mapped;
         }
 
         void Awake()
@@ -205,6 +257,8 @@ namespace ONITrainerMod
             float vh = ModUiTheme.VirtualHeight;
             float cx = ModStorage.CapsuleX >= 0f ? ModStorage.CapsuleX : Math.Max(12f, (vw - 560f) * 0.5f);
             _capsuleRect = new Rect(cx, Math.Max(4f, ModStorage.CapsuleY), 560f, 38f);
+            float mx = ModStorage.MiniIconX >= 0f ? ModStorage.MiniIconX : Math.Max(12f, (vw - 44f) * 0.5f);
+            _miniIconRect = new Rect(mx, Math.Max(4f, ModStorage.MiniIconY), 44f, 44f);
             _mainRect = new Rect(ModStorage.MainX, ModStorage.MainY, Math.Max(780f, ModStorage.MainW), Math.Max(520f, ModStorage.MainH));
             float ix = ModStorage.InfoX >= 0f ? ModStorage.InfoX : Math.Max(16f, vw - 356f);
             _infoRect = new Rect(ix, ModStorage.InfoY, 340f, 310f);
@@ -223,8 +277,16 @@ namespace ONITrainerMod
             _geyserEditRect = new Rect(ModStorage.GeyserEditX, ModStorage.GeyserEditY, 900f, 580f);
             _diagRect = new Rect(ModStorage.DiagX, ModStorage.DiagY, 900f, 540f);
             _seedRect = new Rect(ModStorage.SeedX, ModStorage.SeedY, 940f, 620f);
-            _elemPickerRect = new Rect(ModStorage.ElemPickX, ModStorage.ElemPickY, 500f, 520f);
+            float epw = Math.Min(840f, Math.Max(700f, vw - 40f));
+            float eph = Math.Min(600f, Math.Max(460f, vh - 40f));
+            _elemPickerRect = new Rect(ModStorage.ElemPickX, ModStorage.ElemPickY, epw, eph);
             _settingsRect = new Rect(ModStorage.SettingsX, ModStorage.SettingsY, 600f, 540f);
+            _speedCfgRect = new Rect(ModStorage.SpeedCfgX, ModStorage.SpeedCfgY, 670f, 386f);
+            _creatureSpawnRect = new Rect(ModStorage.CreatureSpawnX, ModStorage.CreatureSpawnY, 560f, 560f);
+            _quickBarRect = new Rect(ModStorage.QuickBarX, ModStorage.QuickBarY, 540f, 440f);
+            float mmw = Math.Min(880f, Math.Max(720f, vw - 40f));
+            float mmh = Math.Min(580f, Math.Max(460f, vh - 40f));
+            _modMgrRect = new Rect(ModStorage.ModMgrX, ModStorage.ModMgrY, mmw, mmh);
             InitGuideRect(vw, vh);
         }
 
@@ -244,7 +306,7 @@ namespace ONITrainerMod
             _pendingFrontWinId = winId;
             switch (winId)
             {
-                case WIN_MAIN: _showMain = true; _mainShaded = false; break;
+                case WIN_MAIN: _showMain = true; break;
                 case WIN_INFO: ModStorage.ShowInfoCard = true; _infoShaded = false; ModStorage.Save(); break;
                 case WIN_GEYSER: ModStorage.ShowGeyserTracker = true; _geyserShaded = false; ModStorage.Save(); break;
                 case WIN_GAS: ModStorage.ShowGasOverlay = true; _gasShaded = false; _nextGasPollAt = 0f; ModStorage.Save(); break;
@@ -252,6 +314,7 @@ namespace ONITrainerMod
                 case WIN_AUTO: ModStorage.ShowAutoOverlay = true; _autoShaded = false; _nextAutoPollAt = 0f; ModStorage.Save(); break;
                 case WIN_TECHTREE:
                     _showTechTree = true; _techTreeShaded = false;
+                    _nextTechGraphRetryAt = 0f;
                     if (_inSave && _techGraph == null) RefreshTechGraph();
                     break;
                 case WIN_EFFSUPPLY:
@@ -295,23 +358,71 @@ namespace ONITrainerMod
                     break;
                 case WIN_ELEMPICKER:
                     _showElemPicker = true; _elemPickerShaded = false;
-                    if (_inSave) EnsureElementsLoaded();
+                    if (_inSave) { EnsureElementsLoaded(); if (_spawnRows.Count == 0) RefreshSpawnCatalog(); }
                     break;
                 case WIN_SETTINGS:
                     _showSettings = true; _settingsShaded = false;
                     break;
+                case WIN_SPEEDCFG:
+                    _showSpeedCfg = true; _speedCfgShaded = false;
+                    break;
+                case WIN_CREATURESPAWN:
+                    _showElemPicker = true; _elemPickerShaded = false; _elemPrimaryTab = 3;
+                    if (_inSave) { EnsureElementsLoaded(); if (_spawnRows.Count == 0) RefreshSpawnCatalog(); }
+                    _pendingFrontWinId = WIN_ELEMPICKER;
+                    break;
+                case WIN_QUICKBAR:
+                    _showQuickBar = true; _quickBarShaded = false;
+                    break;
+                case WIN_MODMGR:
+                    _showModMgr = true; _modMgrShaded = false;
+                    RefreshModList();
+                    break;
             }
         }
 
-        void CloseAllOverlays()
+        void ClearDismissibleNotifications()
         {
-            ModStorage.ShowInfoCard = false;
-            ModStorage.ShowGeyserTracker = false;
-            ModStorage.ShowGasOverlay = false;
-            ModStorage.ShowMapOverlay = false;
-            ModStorage.ShowAutoOverlay = false;
-            ModStorage.Save();
-            Log(ModL10n.T("[完成] 已关闭全部只读覆盖层浮窗", "[Done] All live overlay windows closed"), true);
+            if (!_inSave)
+            {
+                Log(ModL10n.T("[提示] 请先进入存档后再清理消息", "[Info] Load a colony save first"), true);
+                return;
+            }
+            string p, err;
+            if (!ExecOk("HELPERCMD CLEAR_NOTIFICATIONS", out p, out err))
+            {
+                Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(err), true);
+                return;
+            }
+            int cleared = 0;
+            int rows = 0;
+            if (!string.IsNullOrEmpty(p))
+            {
+                string[] parts = p.Split('|');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    int col = parts[i].IndexOf(':');
+                    if (col <= 0) continue;
+                    string k = parts[i].Substring(0, col);
+                    string v = parts[i].Substring(col + 1);
+                    if (k == "cleared") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out cleared);
+                    else if (k == "rows") int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out rows);
+                }
+            }
+            if (cleared <= 0)
+            {
+                Log(ModL10n.T("[提示] 当前左侧没有可关闭的消息", "[Info] No dismissible notifications to clear"), true);
+                return;
+            }
+            if (rows > 0 && rows != cleared)
+            {
+                Log(ModL10n.F("[完成] 已清理 {0} 组（共 {1} 条）可关闭消息", "[Done] Cleared {0} groups ({1} dismissible notices)", rows, cleared), true);
+            }
+            else
+            {
+                Log(ModL10n.F("[完成] 已清理 {0} 条可关闭消息", "[Done] Cleared {0} dismissible notices", cleared), true);
+            }
+            PopFx(ModL10n.F("已清理 {0} 条消息", "Cleared {0} notices", cleared));
         }
 
         void Update()
@@ -375,6 +486,16 @@ namespace ONITrainerMod
                     StepSeedSearchFrame();
 
                 HandleGlobalHotkeys();
+                if (_miniIconPressed)
+                {
+                    bool mouseStillActive = false;
+                    try { mouseStillActive = Input.GetMouseButton(0) || Input.GetMouseButtonUp(0); } catch { }
+                    if (!ShouldShowMiniIcon() || !mouseStillActive)
+                    {
+                        _miniIconPressed = false;
+                        _miniIconDragging = false;
+                    }
+                }
                 SyncInputIsolation();
                 FlushDirtyRectsIfNeeded(false);
             }
@@ -466,6 +587,7 @@ namespace ONITrainerMod
             _nextProtectStatusPollAt = 0f;
             _printPodLock = false;
             _techGraph = null;
+            _nextTechGraphRetryAt = 0f;
             _undoCount = 0;
             _undoLabel = "";
         }
@@ -619,6 +741,11 @@ namespace ONITrainerMod
                     _printPodLock = true;
                     restored.Add(ModL10n.T("无限打印舱", "PodLock"));
                 }
+            }
+            if (ModStorage.SpeedMapEnabled)
+            {
+                if (ApplySpeedSlotMappingToGame(false))
+                    restored.Add(ModL10n.T("原版速度替换", "SpeedMap"));
             }
 
             RestoreSavedMoraleToggle(restored);
@@ -1079,11 +1206,22 @@ namespace ONITrainerMod
             return shaded ? new Rect(r.x, r.y, r.width, 42f) : r;
         }
 
+        bool ShouldShowMiniIcon()
+        {
+            return !ModStorage.ShowCapsule && !_showMain;
+        }
+
+        static Vector2 GetVirtualMousePos()
+        {
+            return ModUiTheme.ScreenToVirtual(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
+        }
+
         bool IsVirtualPointOverAnyVisibleModRect(Vector2 virtPt)
         {
             if (ModStorage.ShowCapsule && _capsuleRect.Contains(virtPt)) return true;
+            if (ShouldShowMiniIcon() && _miniIconRect.Contains(virtPt)) return true;
             if (_showGuide && EffectiveWindowRect(_guideRect, _guideShaded).Contains(virtPt)) return true;
-            if (_showMain && EffectiveWindowRect(_mainRect, _mainShaded).Contains(virtPt)) return true;
+            if (_showMain && _mainRect.Contains(virtPt)) return true;
             if (_showTechTree && EffectiveWindowRect(_techTreeRect, _techTreeShaded).Contains(virtPt)) return true;
             if (_showEffSupply && EffectiveWindowRect(_effSupplyRect, _effSupplyShaded).Contains(virtPt)) return true;
             if (_showNoManual && EffectiveWindowRect(_noManualRect, _noManualShaded).Contains(virtPt)) return true;
@@ -1096,6 +1234,10 @@ namespace ONITrainerMod
             if (_showSeed && EffectiveWindowRect(_seedRect, _seedShaded).Contains(virtPt)) return true;
             if (_showElemPicker && EffectiveWindowRect(_elemPickerRect, _elemPickerShaded).Contains(virtPt)) return true;
             if (_showSettings && EffectiveWindowRect(_settingsRect, _settingsShaded).Contains(virtPt)) return true;
+            if (_showSpeedCfg && EffectiveWindowRect(_speedCfgRect, _speedCfgShaded).Contains(virtPt)) return true;
+            if (_showCreatureSpawn && EffectiveWindowRect(_creatureSpawnRect, _creatureSpawnShaded).Contains(virtPt)) return true;
+            if (_showQuickBar && EffectiveWindowRect(_quickBarRect, _quickBarShaded).Contains(virtPt)) return true;
+            if (_showModMgr && EffectiveWindowRect(_modMgrRect, _modMgrShaded).Contains(virtPt)) return true;
             if (_inSave)
             {
                 if (ModStorage.ShowInfoCard && EffectiveWindowRect(_infoRect, _infoShaded).Contains(virtPt)) return true;
@@ -1130,7 +1272,7 @@ namespace ONITrainerMod
 
         bool HasAnyEditableModWindowOpen()
         {
-            if (_showMain && !_mainShaded && _tabIndex != 0) return true;
+            if (_showMain && _tabIndex != 0) return true;
             if (_showTechTree && !_techTreeShaded) return true;
             if (_showEffSupply && !_effSupplyShaded) return true;
             if (_showNoManual && !_noManualShaded) return true;
@@ -1143,6 +1285,10 @@ namespace ONITrainerMod
             if (_showSeed && !_seedShaded) return true;
             if (_showElemPicker && !_elemPickerShaded) return true;
             if (_showSettings && !_settingsShaded) return true;
+            if (_showSpeedCfg && !_speedCfgShaded) return true;
+            if (_showCreatureSpawn && !_creatureSpawnShaded) return true;
+            if (_showQuickBar && !_quickBarShaded) return true;
+            if (_showModMgr && !_modMgrShaded) return true;
             return false;
         }
 
@@ -1359,9 +1505,16 @@ namespace ONITrainerMod
                 err = null;
                 return true;
             }
-            if (raw.StartsWith("OK ", StringComparison.OrdinalIgnoreCase))
+            if (raw.StartsWith("OK ", StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith("OK\n", StringComparison.OrdinalIgnoreCase))
             {
                 payload = raw.Substring(3);
+                err = null;
+                return true;
+            }
+            if (raw.StartsWith("OK\r\n", StringComparison.OrdinalIgnoreCase))
+            {
+                payload = raw.Substring(4);
                 err = null;
                 return true;
             }
@@ -1443,20 +1596,43 @@ namespace ONITrainerMod
                 }
             }
 
+            // 1b. Small draggable floating icon when top quick bar is disabled and main window is closed
+            bool showMiniIcon = ShouldShowMiniIcon();
+            if (showMiniIcon)
+            {
+                _miniIconRect.width = 44f;
+                _miniIconRect.height = 44f;
+                if (ModStorage.MiniIconX < 0f && !_miniIconDragging)
+                    _miniIconRect.x = Math.Max(12f, (vw - _miniIconRect.width) * 0.5f);
+                _miniIconRect = ClampVirtualRect(_miniIconRect, vw, vh);
+                GUI.Window(WIN_MINI_ICON, _miniIconRect, DrawMiniIconWindow, "", ModUiTheme.MiniIconWindowStyle);
+
+                Vector2 virtMouseNow = GetVirtualMousePos();
+                if (_miniIconRect.Contains(virtMouseNow) && !_miniIconDragging && ModUiTheme.TooltipStyle != null)
+                {
+                    string tip = ModL10n.T("点击打开 ONI 修改器（可拖动）", "Click to open ONI Trainer (drag to move)");
+                    float tipW = Math.Max(170f, ModUiTheme.TooltipStyle.CalcSize(new GUIContent(tip)).x + 12f);
+                    float tipX = _miniIconRect.x + (_miniIconRect.width - tipW) * 0.5f;
+                    if (tipX < 6f) tipX = 6f;
+                    if (tipX + tipW > vw - 6f) tipX = Math.Max(6f, vw - tipW - 6f);
+                    float tipY = (_miniIconRect.yMax + 32f <= vh) ? (_miniIconRect.yMax + 6f) : Math.Max(6f, _miniIconRect.y - 30f);
+                    GUI.Label(new Rect(tipX, tipY, tipW, 24f), tip, ModUiTheme.TooltipStyle);
+                }
+            }
+
             // 2. Toast notification beneath capsule (non-interactive)
             if (!string.IsNullOrEmpty(_toastMsg) && Time.unscaledTime < _toastUntil)
             {
                 Rect tr = ModStorage.ShowCapsule
                     ? new Rect(_capsuleRect.x, _capsuleRect.yMax + 4f, Math.Max(360f, _capsuleRect.width), 24f)
-                    : new Rect(Math.Max(12f, (vw - 420f) * 0.5f), 12f, 420f, 24f);
+                    : new Rect(Math.Max(12f, (vw - 420f) * 0.5f), showMiniIcon ? 60f : 12f, 420f, 24f);
                 GUI.Label(tr, _toastMsg, _toastIsErr ? ModUiTheme.ToastErrStyle : ModUiTheme.ToastOkStyle);
             }
 
             // 3. EXE-Style Floating Main Window
             if (_showMain)
             {
-                Rect drawR = EffectiveWindowRect(_mainRect, _mainShaded);
-                drawR = ClampVirtualRect(drawR, vw, vh);
+                Rect drawR = ClampVirtualRect(_mainRect, vw, vh);
                 Rect mainBefore = drawR;
                 Rect outR = GUI.Window(WIN_MAIN, drawR, DrawMainWindow, "", ModUiTheme.WindowStyle);
                 if (MovedByUser(mainBefore, outR))
@@ -1518,6 +1694,22 @@ namespace ONITrainerMod
             DrawManagedWindow(WIN_SETTINGS, _showSettings, ref _settingsRect, _settingsShaded, DrawSettingsWindow,
                 ModUiTheme.WindowStyle,
                 delegate(Rect r) { ModStorage.SettingsX = r.x; ModStorage.SettingsY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_SPEEDCFG, _showSpeedCfg, ref _speedCfgRect, _speedCfgShaded, DrawSpeedConfigWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.SpeedCfgX = r.x; ModStorage.SpeedCfgY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_CREATURESPAWN, _showCreatureSpawn, ref _creatureSpawnRect, _creatureSpawnShaded, DrawCreatureSpawnWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.CreatureSpawnX = r.x; ModStorage.CreatureSpawnY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_QUICKBAR, _showQuickBar, ref _quickBarRect, _quickBarShaded, DrawQuickBarWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.QuickBarX = r.x; ModStorage.QuickBarY = r.y; }, vw, vh);
+
+            DrawManagedWindow(WIN_MODMGR, _showModMgr, ref _modMgrRect, _modMgrShaded, DrawModMgrWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.ModMgrX = r.x; ModStorage.ModMgrY = r.y; }, vw, vh);
 
             // 5. Live In-Save Overlays
             if (_inSave)
@@ -1630,37 +1822,87 @@ namespace ONITrainerMod
             GUILayout.EndHorizontal();
             GUI.DragWindow(new Rect(0f, 0f, 10000f, 34f));
         }
+        void DrawMiniIconWindow(int id)
+        {
+            Rect localR = new Rect(0f, 0f, _miniIconRect.width, _miniIconRect.height);
+            Vector2 virtMouse = GetVirtualMousePos();
+            bool hovered = _miniIconRect.Contains(virtMouse);
+
+            Texture2D tex = (hovered || _miniIconPressed) ? ModUiTheme.MiniIconHoverTex : ModUiTheme.MiniIconTex;
+            if (tex != null)
+                GUI.DrawTexture(localR, tex, ScaleMode.StretchToFill);
+
+            Color dotCol = _inSave ? (_gamePaused ? ModUiTheme.Warn : ModUiTheme.Acc) : ModUiTheme.Warn;
+            ModUiTheme.DrawCircle(new Rect(localR.width - 11f, 5f, 6f, 6f), dotCol);
+
+            if (ModUiTheme.MiniIconLabelStyle != null)
+                GUI.Label(new Rect(0f, 2f, localR.width, localR.height - 2f), "ONI", ModUiTheme.MiniIconLabelStyle);
+
+            int cid = GUIUtility.GetControlID(FocusType.Passive);
+            Event ev = Event.current;
+            if (ev != null)
+            {
+                if (ev.type == EventType.MouseDown && ev.button == 0 && localR.Contains(ev.mousePosition))
+                {
+                    GUIUtility.hotControl = cid;
+                    _miniIconPressed = true;
+                    _miniIconDragging = false;
+                    _miniIconPressVirt = virtMouse;
+                    _miniIconOrigPos = new Vector2(_miniIconRect.x, _miniIconRect.y);
+                    ev.Use();
+                }
+                else if (ev.type == EventType.MouseDrag && _miniIconPressed && GUIUtility.hotControl == cid)
+                {
+                    Vector2 delta = virtMouse - _miniIconPressVirt;
+                    if (!_miniIconDragging && delta.sqrMagnitude >= 25f)
+                        _miniIconDragging = true;
+                    if (_miniIconDragging)
+                    {
+                        _miniIconRect.x = _miniIconOrigPos.x + delta.x;
+                        _miniIconRect.y = _miniIconOrigPos.y + delta.y;
+                        _miniIconRect = ClampVirtualRect(_miniIconRect, ModUiTheme.VirtualWidth, ModUiTheme.VirtualHeight);
+                        ModStorage.MiniIconX = _miniIconRect.x;
+                        ModStorage.MiniIconY = _miniIconRect.y;
+                        _rectsDirty = true;
+                    }
+                    ev.Use();
+                }
+                else if (ev.type == EventType.MouseUp && ev.button == 0 && _miniIconPressed && GUIUtility.hotControl == cid)
+                {
+                    bool wasDrag = _miniIconDragging;
+                    _miniIconPressed = false;
+                    _miniIconDragging = false;
+                    GUIUtility.hotControl = 0;
+                    ev.Use();
+                    if (!wasDrag)
+                    {
+                        _showMain = true;
+                        _pendingFrontWinId = WIN_MAIN;
+                    }
+                    else
+                    {
+                        _rectsDirty = true;
+                    }
+                }
+            }
+        }
+
         void DrawMainWindow(int id)
         {
+            if (Event.current != null && Event.current.type == EventType.Repaint)
+                _mainWindowHoverTip = null;
             // EXE-style top brand header bar
-            Rect hdr = GUILayoutUtility.GetRect(100f, _mainShaded ? 32f : 62f, GUILayout.ExpandWidth(true), GUILayout.Height(_mainShaded ? 32f : 62f));
+            Rect hdr = GUILayoutUtility.GetRect(100f, 42f, GUILayout.ExpandWidth(true), GUILayout.Height(42f));
             ModUiTheme.DrawSolidRect(hdr, ModUiTheme.Card);
             ModUiTheme.DrawSolidRect(new Rect(hdr.x, hdr.y, 4f, hdr.height), ModUiTheme.Acc);
 
-            if (_mainShaded)
-            {
-                GUI.Label(new Rect(hdr.x + 12f, hdr.y + 4f, 170f, 24f), ModL10n.T("ONI 修改器", "ONI Trainer"), ModUiTheme.BrandTitleStyle);
-                GUI.Label(new Rect(hdr.x + 150f, hdr.y + 5f, Math.Max(40f, hdr.width - 230f), 22f), _colonyInfoText, ModUiTheme.CapsuleLabelStyle);
-                if (GUI.Button(new Rect(hdr.xMax - 56f, hdr.y + 5f, 24f, 22f), "□", ModUiTheme.ChipOffStyle)) _mainShaded = false;
-                if (GUI.Button(new Rect(hdr.xMax - 28f, hdr.y + 5f, 24f, 22f), "×", ModUiTheme.DangerButtonStyle)) { _showMain = false; try { GUIUtility.keyboardControl = 0; } catch { } }
-                GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, hdr.width - 58f), 34f));
-                return;
-            }
-
-            GUI.Label(new Rect(hdr.x + 14f, hdr.y + 4f, 165f, 26f), ModL10n.T("ONI 修改器", "ONI Trainer"), ModUiTheme.BrandTitleStyle);
-            GUIStyle subSt = new GUIStyle(ModUiTheme.SubLabelStyle);
-            subSt.wordWrap = false;
-            subSt.clipping = TextClipping.Clip;
-            GUI.Label(new Rect(hdr.x + 15f, hdr.y + 27f, Math.Max(120f, hdr.width - 520f), 16f),
-                ModL10n.T("游戏内悬浮修改器 · 全功能直达（Mod 模式禁用成就）", "In-Game Floating Trainer · Full Suite (Mod Disables Achievements)"), subSt);
-            GUI.Label(new Rect(hdr.x + 15f, hdr.y + 43f, Math.Max(180f, hdr.width - 30f), 16f),
-                ModL10n.T("游戏状态：", "Colony: ") + _colonyInfoText, subSt);
+            GUIStyle titleSt = new GUIStyle(ModUiTheme.BrandTitleStyle);
+            titleSt.alignment = TextAnchor.MiddleLeft;
+            GUI.Label(new Rect(hdr.x + 14f, hdr.y + 8f, 165f, 26f), ModL10n.T("ONI 修改器", "ONI Trainer"), titleSt);
 
             float rightX = hdr.xMax - 6f;
             rightX -= 26f;
             if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "×", ModUiTheme.DangerButtonStyle)) { _showMain = false; try { GUIUtility.keyboardControl = 0; } catch { } }
-            rightX -= 28f;
-            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 24f, 26f), "−", ModUiTheme.ChipOffStyle)) { _mainShaded = true; try { GUIUtility.keyboardControl = 0; } catch { } }
             rightX -= 174f;
             GUIStyle stStyle = !_inSave ? ModUiTheme.BadgeNeutralStyle : (_achIsSafe ? ModUiTheme.BadgeOkStyle : ModUiTheme.BadgeWarnStyle);
             string stTxt = !_inSave
@@ -1669,8 +1911,9 @@ namespace ONITrainerMod
             GUI.Label(new Rect(rightX, hdr.y + 8f, 168f, 26f), stTxt, stStyle);
             rightX -= 32f;
             if (GUI.Button(new Rect(rightX, hdr.y + 8f, 28f, 26f), "?", ModUiTheme.ButtonStyle)) OpenGuide(0);
-            rightX -= 64f;
-            if (GUI.Button(new Rect(rightX, hdr.y + 8f, 60f, 26f), ModL10n.T("设置", "Settings"), ModUiTheme.ButtonStyle)) OpenFloatingWindow(WIN_SETTINGS);
+            float settingsBtnW = ModL10n.IsEnglish ? 78f : 60f;
+            rightX -= (settingsBtnW + 4f);
+            if (GUI.Button(new Rect(rightX, hdr.y + 8f, settingsBtnW, 26f), ModL10n.T("设置", "Settings"), ModUiTheme.ButtonStyle)) OpenFloatingWindow(WIN_SETTINGS);
             rightX -= 64f;
             if (GUI.Button(new Rect(rightX, hdr.y + 8f, 60f, 26f), ModL10n.T("浮窗", "HUD"),
                 ModStorage.ShowCapsule ? ModUiTheme.ChipOnStyle : ModUiTheme.ButtonStyle))
@@ -1724,7 +1967,20 @@ namespace ONITrainerMod
                 _rectsDirty = true;
             }
 
-            GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, hdr.width - 420f), 64f));
+            if (!string.IsNullOrEmpty(_mainWindowHoverTip) && ModUiTheme.TooltipStyle != null)
+            {
+                Vector2 mp = Event.current != null ? Event.current.mousePosition : Vector2.zero;
+                float tipW = Math.Min(_mainRect.width - 24f, Math.Max(220f, ModUiTheme.TooltipStyle.CalcSize(new GUIContent(_mainWindowHoverTip)).x + 14f));
+                float tipH = 24f;
+                float tx = mp.x - tipW + 12f;
+                if (tx < 10f) tx = 10f;
+                if (tx + tipW > _mainRect.width - 10f) tx = Math.Max(10f, _mainRect.width - tipW - 10f);
+                float ty = mp.y + 18f;
+                if (ty + tipH > _mainRect.height - 10f) ty = Math.Max(10f, mp.y - tipH - 8f);
+                GUI.Label(new Rect(tx, ty, tipW, tipH), _mainWindowHoverTip, ModUiTheme.TooltipStyle);
+            }
+
+            GUI.DragWindow(new Rect(0f, 0f, Math.Max(60f, rightX - 4f), hdr.yMax + 2f));
         }
 
         void DrawBottomExecutionLogBar()
@@ -1735,7 +1991,7 @@ namespace ONITrainerMod
             GUIStyle lh = new GUIStyle(ModUiTheme.BoldLabelStyle);
             lh.wordWrap = false;
             lh.normal.textColor = ModUiTheme.Acc;
-            GUILayout.Label(ModL10n.T("执行记录", "Activity Log"), lh, GUILayout.Width(68f));
+            GUILayout.Label(ModL10n.T("执行记录", "Activity Log"), lh, GUILayout.Width(ModL10n.IsEnglish ? 92f : 68f));
             GUIStyle ls = new GUIStyle(ModUiTheme.SubLabelStyle);
             ls.wordWrap = false;
             GUILayout.Label(ModL10n.T("实时反馈操作状态与结果（共 " + _logs.Count + " 条）", "Live status feedback (" + _logs.Count + " entries)"), ls, GUILayout.ExpandWidth(true));
@@ -1815,6 +2071,8 @@ namespace ONITrainerMod
         {
             ModStorage.CapsuleX = _capsuleRect.x;
             ModStorage.CapsuleY = _capsuleRect.y;
+            ModStorage.MiniIconX = _miniIconRect.x;
+            ModStorage.MiniIconY = _miniIconRect.y;
             ModStorage.MainX = _mainRect.x;
             ModStorage.MainY = _mainRect.y;
             ModStorage.MainW = _mainRect.width;
@@ -1853,6 +2111,14 @@ namespace ONITrainerMod
             ModStorage.ElemPickY = _elemPickerRect.y;
             ModStorage.SettingsX = _settingsRect.x;
             ModStorage.SettingsY = _settingsRect.y;
+            ModStorage.SpeedCfgX = _speedCfgRect.x;
+            ModStorage.SpeedCfgY = _speedCfgRect.y;
+            ModStorage.CreatureSpawnX = _creatureSpawnRect.x;
+            ModStorage.CreatureSpawnY = _creatureSpawnRect.y;
+            ModStorage.QuickBarX = _quickBarRect.x;
+            ModStorage.QuickBarY = _quickBarRect.y;
+            ModStorage.ModMgrX = _modMgrRect.x;
+            ModStorage.ModMgrY = _modMgrRect.y;
             ModStorage.GuideX = _guideRect.x;
             ModStorage.GuideY = _guideRect.y;
             _rectsDirty = false;

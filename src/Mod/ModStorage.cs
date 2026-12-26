@@ -269,14 +269,14 @@ namespace ONITrainerMod
             new ModPresetBuilding("RationBox", "口粮箱", "Ration Box"),
             new ModPresetBuilding("Refrigerator", "冰箱", "Refrigerator"),
             new ModPresetBuilding("SolidConduitInbox", "运输装载器", "Conveyor Loader"),
-            new ModPresetBuilding("ObjectDispenser", "自动分配器", "Automatic Dispenser"),
+            new ModPresetBuilding("ObjectDispenser", "自动卸物箱", "Automatic Dispenser"),
             new ModPresetBuilding("Generator", "煤炭发电机", "Coal Generator"),
-            new ModPresetBuilding("WoodGasGenerator", "木材发电机", "Wood Burner"),
-            new ModPresetBuilding("PeatGenerator", "泥煤发电机", "Peat Burner"),
+            new ModPresetBuilding("WoodGasGenerator", "木材燃烧器", "Wood Burner"),
+            new ModPresetBuilding("PeatGenerator", "泥炭燃烧器", "Peat Burner"),
             new ModPresetBuilding("MineralDeoxidizer", "氧气扩散器", "Oxygen Diffuser"),
             new ModPresetBuilding("SublimationStation", "升华站", "Sublimation Station"),
             new ModPresetBuilding("RustDeoxidizer", "铁锈脱氧机", "Rust Deoxidizer"),
-            new ModPresetBuilding("AlgaeHabitat", "藻类盆栽", "Algae Terrarium"),
+            new ModPresetBuilding("AlgaeHabitat", "藻类箱", "Algae Terrarium"),
             new ModPresetBuilding("WaterPurifier", "净水器", "Water Sieve"),
             new ModPresetBuilding("Desalinator", "脱盐器", "Desalinator"),
             new ModPresetBuilding("Kiln", "窑炉", "Kiln"),
@@ -294,8 +294,8 @@ namespace ONITrainerMod
             new ModPresetBuilding("SuitFabricator", "太空服锻造台", "Exosuit Forge"),
             new ModPresetBuilding("ClothingFabricator", "纺织机", "Textile Loom"),
             new ModPresetBuilding("CraftingTable", "工作台", "Crafting Station"),
-            new ModPresetBuilding("AdvancedCraftingTable", "超级工作台", "Super Crafting Station"),
-            new ModPresetBuilding("CreatureFeeder", "喂食器", "Critter Feeder"),
+            new ModPresetBuilding("AdvancedCraftingTable", "焊接台", "Soldering Station"),
+            new ModPresetBuilding("CreatureFeeder", "小动物喂食器", "Critter Feeder"),
             new ModPresetBuilding("FishFeeder", "喂鱼器", "Fish Feeder"),
             new ModPresetBuilding("EggIncubator", "孵化器", "Incubator"),
             new ModPresetBuilding("PlanterBox", "种植箱", "Planter Box"),
@@ -316,8 +316,18 @@ namespace ONITrainerMod
         public static float UiScale = 0f; // 0 = auto
         public static bool PopFxEnabled = true;
         public static bool HotkeysEnabled = true;
+        public static bool BlockConflictingGameHotkeys;
         public static float CapsuleX = -1f;
         public static float CapsuleY = 8f;
+        public static float MiniIconX = -1f;
+        public static float MiniIconY = 10f;
+        public static float SpeedCfgX = 160f;
+        public static float SpeedCfgY = 96f;
+        public static bool SpeedMapEnabled;
+        public static float SpeedMapPause = 0f;
+        public static float SpeedMap1 = 1f;
+        public static float SpeedMap2 = 2f;
+        public static float SpeedMap3 = 3f;
         public static float MainX = 56f;
         public static float MainY = 54f;
         public static float MainW = 860f;
@@ -356,9 +366,47 @@ namespace ONITrainerMod
         public static float ElemPickY = 82f;
         public static float SettingsX = 180f;
         public static float SettingsY = 74f;
+        public static float CreatureSpawnX = 230f;
+        public static float CreatureSpawnY = 70f;
+        public static float QuickBarX = 220f;
+        public static float QuickBarY = 96f;
+        public static float ModMgrX = 110f;
+        public static float ModMgrY = 56f;
+        public static bool ElemBrowserGuideDismissed;
+
+        public sealed class ModManagerPreset
+        {
+            public string Name = "";
+            public readonly List<string> ModKeys = new List<string>();
+        }
+        public static readonly List<ModManagerPreset> ModPresets = new List<ModManagerPreset>();
         public static bool GuideDismissed;
         public static float GuideX = -1f;
         public static float GuideY = -1f;
+
+        public const int MaxQuickSlots = 8;
+        public sealed class ModQuickSlot
+        {
+            public string Kind = "elem"; // "elem" | "spawn"
+            public string Key = "";      // element idName/name or spawn prefabId
+            public string Label = "";
+            public float MassOrCount = 1f;
+            public float TempC = 20f;
+        }
+        public static readonly List<ModQuickSlot> QuickSlots = new List<ModQuickSlot>();
+
+        public static void ResetDefaultQuickSlots()
+        {
+            QuickSlots.Clear();
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "Oxygen", Label = "氧气", MassOrCount = 2f, TempC = 20f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "Water", Label = "水", MassOrCount = 1000f, TempC = 20f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "CrudeOil", Label = "石油", MassOrCount = 800f, TempC = 20f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "SuperCoolant", Label = "超冷剂", MassOrCount = 500f, TempC = -150f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "LiquidHydrogen", Label = "液氢", MassOrCount = 100f, TempC = -255f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "Dirt", Label = "泥土", MassOrCount = 1000f, TempC = 20f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "Katairite", Label = "深渊晶石", MassOrCount = 500f, TempC = 20f });
+            QuickSlots.Add(new ModQuickSlot { Kind = "elem", Key = "Granite", Label = "花岗岩", MassOrCount = 1000f, TempC = 20f });
+        }
 
         public static KeyCode HkToggleMain = KeyCode.F11;
         public static KeyCode HkResearchAll = KeyCode.F5;
@@ -377,6 +425,33 @@ namespace ONITrainerMod
             HkSpawnCursor = KeyCode.F8;
             HkResearchPath = KeyCode.F9;
             HkDupeSkill = KeyCode.F10;
+        }
+
+        public static bool IsDefaultConflictingHotkey(KeyCode k)
+        {
+            return k == KeyCode.F5 || k == KeyCode.F6 || k == KeyCode.F7
+                || k == KeyCode.F8 || k == KeyCode.F9 || k == KeyCode.F10 || k == KeyCode.F11;
+        }
+
+        public static string FormatActiveBlockedHotkeys()
+        {
+            List<string> list = new List<string>();
+            AddBlockedHotkeyLabel(list, HkResearchAll);
+            AddBlockedHotkeyLabel(list, HkSkillAdd);
+            AddBlockedHotkeyLabel(list, HkSkillMax);
+            AddBlockedHotkeyLabel(list, HkSpawnCursor);
+            AddBlockedHotkeyLabel(list, HkResearchPath);
+            AddBlockedHotkeyLabel(list, HkDupeSkill);
+            AddBlockedHotkeyLabel(list, HkToggleMain);
+            if (list.Count == 0) return ModL10n.T("无", "None");
+            return string.Join(" / ", list.ToArray());
+        }
+
+        static void AddBlockedHotkeyLabel(List<string> list, KeyCode k)
+        {
+            if (!IsDefaultConflictingHotkey(k)) return;
+            string lbl = FormatHotkey(k);
+            if (!list.Contains(lbl)) list.Add(lbl);
         }
 
         public static bool ShowGeyserTracker;
@@ -485,6 +560,7 @@ namespace ONITrainerMod
                 "Water", "DirtyWater", "SaltWater", "CrudeOil", "Ethanol", "SandStone", "Granite", "IgneousRock", "Obsidian", "Copper", "Iron", "Gold"
             };
             for (int i = 0; i < defElems.Length; i++) FavoriteElements.Add(defElems[i]);
+            ResetDefaultQuickSlots();
 
             Profiles.Clear();
             ModDupeProfile p1 = new ModDupeProfile { Name = "全能主力 (10全属性)", Model = "standard" };
@@ -809,8 +885,18 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "ProfileAutoApply", StringComparison.OrdinalIgnoreCase)) ProfileAutoApply = v == "1";
                     else if (string.Equals(k, "PopFxEnabled", StringComparison.OrdinalIgnoreCase)) PopFxEnabled = v == "1";
                     else if (string.Equals(k, "HotkeysEnabled", StringComparison.OrdinalIgnoreCase)) HotkeysEnabled = v == "1";
+                    else if (string.Equals(k, "BlockConflictingGameHotkeys", StringComparison.OrdinalIgnoreCase)) BlockConflictingGameHotkeys = v == "1";
                     else if (string.Equals(k, "CapsuleX", StringComparison.OrdinalIgnoreCase)) CapsuleX = ParseFloat(v, CapsuleX, -2000f, 10000f);
                     else if (string.Equals(k, "CapsuleY", StringComparison.OrdinalIgnoreCase)) CapsuleY = ParseFloat(v, CapsuleY, -2000f, 10000f);
+                    else if (string.Equals(k, "MiniIconX", StringComparison.OrdinalIgnoreCase)) MiniIconX = ParseFloat(v, MiniIconX, -2000f, 10000f);
+                    else if (string.Equals(k, "MiniIconY", StringComparison.OrdinalIgnoreCase)) MiniIconY = ParseFloat(v, MiniIconY, -2000f, 10000f);
+                    else if (string.Equals(k, "SpeedCfgX", StringComparison.OrdinalIgnoreCase)) SpeedCfgX = ParseFloat(v, SpeedCfgX, -2000f, 10000f);
+                    else if (string.Equals(k, "SpeedCfgY", StringComparison.OrdinalIgnoreCase)) SpeedCfgY = ParseFloat(v, SpeedCfgY, -2000f, 10000f);
+                    else if (string.Equals(k, "SpeedMapEnabled", StringComparison.OrdinalIgnoreCase)) SpeedMapEnabled = v == "1";
+                    else if (string.Equals(k, "SpeedMapPause", StringComparison.OrdinalIgnoreCase)) SpeedMapPause = ParseFloat(v, SpeedMapPause, 0f, 12f);
+                    else if (string.Equals(k, "SpeedMap1", StringComparison.OrdinalIgnoreCase)) SpeedMap1 = ParseFloat(v, SpeedMap1, 0f, 12f);
+                    else if (string.Equals(k, "SpeedMap2", StringComparison.OrdinalIgnoreCase)) SpeedMap2 = ParseFloat(v, SpeedMap2, 0f, 12f);
+                    else if (string.Equals(k, "SpeedMap3", StringComparison.OrdinalIgnoreCase)) SpeedMap3 = ParseFloat(v, SpeedMap3, 0f, 12f);
                     else if (string.Equals(k, "MainX", StringComparison.OrdinalIgnoreCase)) MainX = ParseFloat(v, MainX, -2000f, 10000f);
                     else if (string.Equals(k, "MainY", StringComparison.OrdinalIgnoreCase)) MainY = ParseFloat(v, MainY, -2000f, 10000f);
                     else if (string.Equals(k, "MainW", StringComparison.OrdinalIgnoreCase)) MainW = ParseFloat(v, MainW, 740f, 1900f);
@@ -849,6 +935,15 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "ElemPickY", StringComparison.OrdinalIgnoreCase)) ElemPickY = ParseFloat(v, ElemPickY, -2000f, 10000f);
                     else if (string.Equals(k, "SettingsX", StringComparison.OrdinalIgnoreCase)) SettingsX = ParseFloat(v, SettingsX, -2000f, 10000f);
                     else if (string.Equals(k, "SettingsY", StringComparison.OrdinalIgnoreCase)) SettingsY = ParseFloat(v, SettingsY, -2000f, 10000f);
+                    else if (string.Equals(k, "CreatureSpawnX", StringComparison.OrdinalIgnoreCase)) CreatureSpawnX = ParseFloat(v, CreatureSpawnX, -2000f, 10000f);
+                    else if (string.Equals(k, "CreatureSpawnY", StringComparison.OrdinalIgnoreCase)) CreatureSpawnY = ParseFloat(v, CreatureSpawnY, -2000f, 10000f);
+                    else if (string.Equals(k, "QuickBarX", StringComparison.OrdinalIgnoreCase)) QuickBarX = ParseFloat(v, QuickBarX, -2000f, 10000f);
+                    else if (string.Equals(k, "QuickBarY", StringComparison.OrdinalIgnoreCase)) QuickBarY = ParseFloat(v, QuickBarY, -2000f, 10000f);
+                    else if (string.Equals(k, "ModMgrX", StringComparison.OrdinalIgnoreCase)) ModMgrX = ParseFloat(v, ModMgrX, -2000f, 10000f);
+                    else if (string.Equals(k, "ModMgrY", StringComparison.OrdinalIgnoreCase)) ModMgrY = ParseFloat(v, ModMgrY, -2000f, 10000f);
+                    else if (string.Equals(k, "ModPresetsB64", StringComparison.OrdinalIgnoreCase)) LoadModPresetsB64(v);
+                    else if (string.Equals(k, "ElemBrowserGuideDismissed", StringComparison.OrdinalIgnoreCase)) ElemBrowserGuideDismissed = v == "1";
+                    else if (string.Equals(k, "QuickSlotsB64", StringComparison.OrdinalIgnoreCase)) LoadQuickSlotsB64(v);
                     else if (string.Equals(k, "HkToggleMain", StringComparison.OrdinalIgnoreCase)) HkToggleMain = ParseKeyCode(v, HkToggleMain);
                     else if (string.Equals(k, "HkResearchAll", StringComparison.OrdinalIgnoreCase)) HkResearchAll = ParseKeyCode(v, HkResearchAll);
                     else if (string.Equals(k, "HkSkillAdd", StringComparison.OrdinalIgnoreCase)) HkSkillAdd = ParseKeyCode(v, HkSkillAdd);
@@ -921,8 +1016,18 @@ namespace ONITrainerMod
                 sb.AppendLine("ProfileAutoApply=" + (ProfileAutoApply ? "1" : "0"));
                 sb.AppendLine("PopFxEnabled=" + (PopFxEnabled ? "1" : "0"));
                 sb.AppendLine("HotkeysEnabled=" + (HotkeysEnabled ? "1" : "0"));
+                sb.AppendLine("BlockConflictingGameHotkeys=" + (BlockConflictingGameHotkeys ? "1" : "0"));
                 sb.AppendLine("CapsuleX=" + CapsuleX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("CapsuleY=" + CapsuleY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("MiniIconX=" + MiniIconX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("MiniIconY=" + MiniIconY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedCfgX=" + SpeedCfgX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedCfgY=" + SpeedCfgY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMapEnabled=" + (SpeedMapEnabled ? "1" : "0"));
+                sb.AppendLine("SpeedMapPause=" + SpeedMapPause.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMap1=" + SpeedMap1.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMap2=" + SpeedMap2.ToString("0.##", CultureInfo.InvariantCulture));
+                sb.AppendLine("SpeedMap3=" + SpeedMap3.ToString("0.##", CultureInfo.InvariantCulture));
                 sb.AppendLine("MainX=" + MainX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("MainY=" + MainY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("MainW=" + MainW.ToString("0.#", CultureInfo.InvariantCulture));
@@ -961,6 +1066,15 @@ namespace ONITrainerMod
                 sb.AppendLine("ElemPickY=" + ElemPickY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("SettingsX=" + SettingsX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("SettingsY=" + SettingsY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("CreatureSpawnX=" + CreatureSpawnX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("CreatureSpawnY=" + CreatureSpawnY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("QuickBarX=" + QuickBarX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("QuickBarY=" + QuickBarY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ModMgrX=" + ModMgrX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ModMgrY=" + ModMgrY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("ModPresetsB64=" + SaveModPresetsB64());
+                sb.AppendLine("ElemBrowserGuideDismissed=" + (ElemBrowserGuideDismissed ? "1" : "0"));
+                sb.AppendLine("QuickSlotsB64=" + SaveQuickSlotsB64());
                 sb.AppendLine("HkToggleMain=" + HkToggleMain.ToString());
                 sb.AppendLine("HkResearchAll=" + HkResearchAll.ToString());
                 sb.AppendLine("HkSkillAdd=" + HkSkillAdd.ToString());
@@ -1052,6 +1166,88 @@ namespace ONITrainerMod
                 }
             }
             catch { }
+        }
+
+        static string SaveModPresetsB64()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ModPresets.Count; i++)
+            {
+                ModManagerPreset p = ModPresets[i];
+                if (p == null || string.IsNullOrEmpty(p.Name)) continue;
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(p.Name.Replace('\t', ' ').Replace('\n', ' ')).Append('\t')
+                  .Append(string.Join(",", p.ModKeys.ToArray()));
+            }
+            return ToB64(sb.ToString());
+        }
+
+        static void LoadModPresetsB64(string b64)
+        {
+            string raw = FromB64(b64);
+            if (string.IsNullOrEmpty(raw)) return;
+            ModPresets.Clear();
+            string[] lines = raw.Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string ln = lines[i];
+                if (string.IsNullOrEmpty(ln)) continue;
+                int tab = ln.IndexOf('\t');
+                if (tab <= 0) continue;
+                ModManagerPreset p = new ModManagerPreset { Name = ln.Substring(0, tab).Trim() };
+                string[] ks = ln.Substring(tab + 1).Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int k = 0; k < ks.Length; k++) p.ModKeys.Add(ks[k].Trim());
+                if (p.Name.Length > 0) ModPresets.Add(p);
+            }
+        }
+
+        static string SaveQuickSlotsB64()
+        {
+            StringBuilder sb = new StringBuilder();
+            int limit = Math.Min(QuickSlots.Count, MaxQuickSlots);
+            for (int i = 0; i < limit; i++)
+            {
+                ModQuickSlot q = QuickSlots[i];
+                if (q == null || string.IsNullOrEmpty(q.Key)) continue;
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(q.Kind == "spawn" ? "spawn" : "elem").Append('\t')
+                  .Append((q.Key ?? "").Replace('\t', ' ').Replace('\n', ' ')).Append('\t')
+                  .Append((q.Label ?? "").Replace('\t', ' ').Replace('\n', ' ')).Append('\t')
+                  .Append(q.MassOrCount.ToString("0.##", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(q.TempC.ToString("0.#", CultureInfo.InvariantCulture));
+            }
+            return ToB64(sb.ToString());
+        }
+
+        static void LoadQuickSlotsB64(string b64)
+        {
+            string raw = FromB64(b64);
+            if (string.IsNullOrEmpty(raw)) return;
+            List<ModQuickSlot> loaded = new List<ModQuickSlot>();
+            string[] lines = raw.Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lines.Length && loaded.Count < MaxQuickSlots; i++)
+            {
+                string ln = lines[i];
+                if (string.IsNullOrEmpty(ln)) continue;
+                string[] f = ln.Split('\t');
+                if (f.Length < 5) continue;
+                float mc = 1f, tc = 20f;
+                float.TryParse(f[3], NumberStyles.Float, CultureInfo.InvariantCulture, out mc);
+                float.TryParse(f[4], NumberStyles.Float, CultureInfo.InvariantCulture, out tc);
+                loaded.Add(new ModQuickSlot
+                {
+                    Kind = string.Equals(f[0], "spawn", StringComparison.OrdinalIgnoreCase) ? "spawn" : "elem",
+                    Key = f[1].Trim(),
+                    Label = f[2].Trim(),
+                    MassOrCount = mc > 0f ? mc : 1f,
+                    TempC = tc
+                });
+            }
+            if (loaded.Count > 0)
+            {
+                QuickSlots.Clear();
+                QuickSlots.AddRange(loaded);
+            }
         }
 
         public static string EncodeNoManualPayload(bool enabled)

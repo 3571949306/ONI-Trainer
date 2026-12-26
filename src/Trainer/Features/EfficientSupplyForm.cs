@@ -66,7 +66,7 @@ namespace ONITrainer.Features
             _log = log;
             _cfg = LogisticsStore.GetEfficientSupplyConfig();
 
-            Text = "高效补给 · 智能后勤与可选魔改";
+            Text = "高效补给 · 搬运与自动清扫器优化";
             ClientSize = new Size(940, 646);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
@@ -154,10 +154,10 @@ namespace ONITrainer.Features
                 Font = _fontCardTitle
             };
 
-            _btnPreEco = PresetBtn("🟢 省腿防断料\n原版数值 · 防零碎搬运", 12, 26, 212, 48, "eco");
-            _btnPreFast = PresetBtn("🚀 高效物流（推荐）\n料仓×2 · 负重+800 · 臂+2格", 236, 26, 212, 48, "fast");
-            _btnPreSuper = PresetBtn("⚡ 超级后勤\n料仓×4 · 负重+2000 · 臂+4格", 460, 26, 212, 48, "super");
-            _btnPreMagic = PresetBtn("✨ 魔改瞬补\n全图自动瞬移补满 · 告别跑腿", 684, 26, 212, 48, "magic");
+            _btnPreEco = PresetBtn("🟢 原版省跑腿\n原版数值 · 减少零碎搬运", 12, 26, 212, 48, "eco");
+            _btnPreFast = PresetBtn("🚀 高效物流（推荐）\n储量×2 · 负重+800 · 清扫器+2格", 236, 26, 212, 48, "fast");
+            _btnPreSuper = PresetBtn("⚡ 超级后勤\n储量×4 · 负重+2000 · 清扫器+4格", 460, 26, 212, 48, "super");
+            _btnPreMagic = PresetBtn("✨ 自动传送补料\n全图库存自动传送补满 · 告别跑腿", 684, 26, 212, 48, "magic");
             gPresets.Controls.Add(_btnPreEco);
             gPresets.Controls.Add(_btnPreFast);
             gPresets.Controls.Add(_btnPreSuper);
@@ -190,7 +190,7 @@ namespace ONITrainer.Features
             gLeft.Controls.Add(_lblSummary);
 
             // Row 1: 料仓扩容 + 触发补货%
-            gLeft.Controls.Add(Lbl("机器料仓扩容", 12, 81, 88, TXT));
+            gLeft.Controls.Add(Lbl("设备储量扩容", 12, 81, 88, TXT));
             _cboCapMult = MakeCombo(102, 78, 98, new object[] { "1× 原版", "2× 两倍", "3× 三倍", "4× 四倍", "5× 五倍" });
             _cboCapMult.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_cboCapMult);
@@ -225,7 +225,7 @@ namespace ONITrainer.Features
             gLeft.Controls.Add(_chkFillFull);
 
             // Row 3: 全员搬运负重
-            gLeft.Controls.Add(Lbl("小人搬运负重", 12, 145, 88, TXT));
+            gLeft.Controls.Add(Lbl("复制人搬运负重", 12, 145, 92, TXT));
             _cboCarryKg = MakeCombo(102, 142, 134, new object[] { "不增加", "+400 kg", "+800 kg", "+1500 kg", "+2000 kg", "+4000 kg" });
             _cboCarryKg.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_cboCarryKg);
@@ -238,12 +238,12 @@ namespace ONITrainer.Features
             _cboArmRange.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_cboArmRange);
 
-            gLeft.Controls.Add(Lbl("抓重", 196, 179, 32, SUB));
+            gLeft.Controls.Add(Lbl("抓取", 196, 179, 32, SUB));
             _cboArmWeight = MakeCombo(228, 176, 62, new object[] { "1×", "2×", "3×", "4×", "5×" });
             _cboArmWeight.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_cboArmWeight);
 
-            gLeft.Controls.Add(Lbl("臂速", 300, 179, 32, SUB));
+            gLeft.Controls.Add(Lbl("速度", 300, 179, 32, SUB));
             _cboArmSpeed = MakeCombo(332, 176, 66, new object[] { "1×", "1.5×", "2×", "3×" });
             _cboArmSpeed.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_cboArmSpeed);
@@ -308,12 +308,12 @@ namespace ONITrainer.Features
             gLeft.Controls.Add(_chkMergeDup);
 
             // Row 8: 魔改瞬补
-            gLeft.Controls.Add(Lbl("✨ 魔改瞬补", 12, 302, 86, MAG));
-            _cboMagicMode = MakeCombo(102, 299, 338, new object[]
+            gLeft.Controls.Add(Lbl("✨ 自动传送补料", 12, 302, 96, MAG));
+            _cboMagicMode = MakeCombo(110, 299, 330, new object[]
             {
-                "关闭（只强化小人和机械臂，正常搬运）",
-                "全图实料瞬补（从同星地面/箱子瞬移，不凭空刷物）",
-                "无限免料直充（有库存先瞬移，缺原料直接补满）"
+                "关闭（只强化复制人和自动清扫器，正常搬运）",
+                "库存传送补满（从同星地面碎片/存储箱传送，不凭空生成）",
+                "传送+缺货直接生成（有库存先传送，缺原料直接补满）"
             });
             _cboMagicMode.SelectedIndexChanged += (s, e) => OnCustomParamChanged();
             gLeft.Controls.Add(_cboMagicMode);
@@ -379,8 +379,8 @@ namespace ONITrainer.Features
 
             _statTuned = StatBadge(12, 26, 101, "扩容 0 台");
             _statBoosted = StatBadge(119, 26, 101, "插队 0 项");
-            _statArms = StatBadge(226, 26, 101, "强化臂 0 台");
-            _statMagic = StatBadge(333, 26, 101, "瞬补 0 次");
+            _statArms = StatBadge(226, 26, 101, "清扫器 0 台");
+            _statMagic = StatBadge(333, 26, 101, "补料 0 次");
             gRight.Controls.Add(_statTuned);
             gRight.Controls.Add(_statBoosted);
             gRight.Controls.Add(_statArms);
@@ -689,7 +689,7 @@ namespace ONITrainer.Features
 
         void UpdateSummaryText()
         {
-            string cap = _cfg.CapMultiplier > 1 ? ("机器料仓 ×" + _cfg.CapMultiplier) : "料仓原版";
+            string cap = _cfg.CapMultiplier > 1 ? ("设备储量 ×" + _cfg.CapMultiplier) : "储量原版";
             string carry = _cfg.CarryBonusKg > 0 ? ("小人负重 +" + _cfg.CarryBonusKg + "kg") : "负重原版";
             string arm = (_cfg.ArmRangeBonus > 0 || _cfg.ArmWeightMult > 1 || _cfg.ArmSpeedPct > 100)
                 ? string.Format(CultureInfo.InvariantCulture, "清扫器 +{0}格/{1}×重/{2:0.#}×速", _cfg.ArmRangeBonus, _cfg.ArmWeightMult, _cfg.ArmSpeedPct / 100f)
@@ -701,8 +701,8 @@ namespace ONITrainer.Features
                 ? string.Format(CultureInfo.InvariantCulture, "断料≤{0}%自动升{1}级{2}", _cfg.UrgentThresholdPct, _cfg.UrgentPriorityLevel, _cfg.UrgentCriticalOnly ? "(仅核心)" : "")
                 : "关闭断料插队";
             string mag = _cfg.MagicMode == 2
-                ? "✨ 魔改：无限免料直充"
-                : (_cfg.MagicMode == 1 ? "✨ 魔改：全图实料瞬补" : "魔改瞬补：关");
+                ? "✨ 补料：传送+直接生成"
+                : (_cfg.MagicMode == 1 ? "✨ 补料：库存传送补满" : "自动传送补料：关");
             _lblSummary.Text = line1 + "\r\n补充规则：" + urg + " · " + (_cfg.MergeDuplicateIdle ? "合并重复空单" : "不合并空单") + " · " + mag;
             _lblSummary.ForeColor = _cfg.MagicMode > 0 ? C(MAG) : C(0xD8E3EE);
         }
@@ -826,7 +826,7 @@ namespace ONITrainer.Features
             if (st.Enabled)
             {
                 string modeLabel = EfficientSupplyConfig.PresetDisplayName(st.Preset);
-                string magicTag = st.MagicMode == 2 ? " · 无限直充" : (st.MagicMode == 1 ? " · 实料瞬补" : "");
+                string magicTag = st.MagicMode == 2 ? " · 直接生成" : (st.MagicMode == 1 ? " · 库存传送" : "");
                 _badgeStatus.Text = string.Format(CultureInfo.InvariantCulture,
                     "运行中 [{0}{1}] · 扩容 {2} 台 · 负重+{3}kg ({4}人)",
                     modeLabel, magicTag, st.TunedMachines, st.CarryBonusKg, st.CarryDupes);
@@ -844,8 +844,8 @@ namespace ONITrainer.Features
 
             _statTuned.Text = "扩容 " + st.TunedMachines + " 台";
             _statBoosted.Text = "插队 " + st.BoostedChores + " 项";
-            _statArms.Text = "强化臂 " + st.BoostedArms + " 台";
-            _statMagic.Text = "瞬补 " + st.MagicRefills + " 次";
+            _statArms.Text = "清扫器 " + st.BoostedArms + " 台";
+            _statMagic.Text = "补料 " + st.MagicRefills + " 次";
 
             int prevMdId = 0;
             ShortageRadarItem prevSel = _lstRadar.SelectedItem as ShortageRadarItem;
@@ -972,10 +972,10 @@ namespace ONITrainer.Features
                         {
                             if (enableFeature)
                                 _log(string.Format(CultureInfo.InvariantCulture,
-                                    "[工坊] 高效补给已启用 [{0}]（料仓×{1} · 负重+{2}kg · 清扫器+{3}格 · 魔改={4}）",
+                                    "[工坊] 高效补给已启用 [{0}]（储量×{1} · 负重+{2}kg · 自动清扫器+{3}格 · 补料={4}）",
                                     EfficientSupplyConfig.PresetDisplayName(snap.Preset),
                                     snap.CapMultiplier, snap.CarryBonusKg, snap.ArmRangeBonus,
-                                    snap.MagicMode == 2 ? "无限直充" : (snap.MagicMode == 1 ? "实料瞬补" : "关")));
+                                    snap.MagicMode == 2 ? "传送+直接生成" : (snap.MagicMode == 1 ? "库存传送" : "关")));
                             else
                                 _log("[工坊] 高效补给已停用并完整还原所有设备、清扫器与复制人负重");
                         }
@@ -1075,7 +1075,7 @@ namespace ONITrainer.Features
                     {
                         DialogResult dr = MessageBox.Show(this,
                             "当前星球没有找到足够的【" + target.MaterialName + "】空闲库存。\r\n\r\n是否直接凭空生成并补满这台【" + target.DisplayName + "】？",
-                            "ONI 修改器 · 魔改直充确认",
+                            "ONI 修改器 · 直接生成补料确认",
                             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                         if (dr == DialogResult.Yes)
                         {
@@ -1092,10 +1092,10 @@ namespace ONITrainer.Features
                                     if (st2 != null) UpdateStatusUi(st2);
                                     else ShowStatusReadFailed(st2Err);
                                     _txtDetail.Text = r2 != null
-                                        ? ("已免料直充补满：" + target.DisplayName + "（" + r2 + "）")
+                                        ? ("已直接生成补满：" + target.DisplayName + "（" + r2 + "）")
                                         : (IsRefillDisabledError(e2)
-                                            ? "直充失败：高效补给当前未启用，请先点「开启并应用」"
-                                            : "直充失败：" + UiMessage.Humanize(e2 ?? "该材料暂不支持直充"));
+                                            ? "直接生成失败：高效补给当前未启用，请先点「开启并应用」"
+                                            : "直接生成失败：" + UiMessage.Humanize(e2 ?? "该材料暂不支持直接生成"));
                                 });
                             });
                         }
@@ -1152,7 +1152,7 @@ namespace ONITrainer.Features
             using (SolidBrush brBg = new SolidBrush(sel ? C(0x2B3748) : C(CARD2)))
                 e.Graphics.FillRectangle(brBg, e.Bounds);
 
-            Color fg = ev.Title.Contains("瞬补") || ev.Title.Contains("直充")
+            Color fg = ev.Title.Contains("传送") || ev.Title.Contains("生成")
                 ? C(MAG)
                 : (ev.Title.Contains("插队") ? C(WARN) : C(ACC));
             TextRenderer.DrawText(e.Graphics, ev.ToString(), _fontSmall,

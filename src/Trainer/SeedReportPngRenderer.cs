@@ -134,7 +134,7 @@ namespace ONITrainer
                     g.FillRectangle(brCard, 0, 0, ReportWidth, headerHeight);
                     g.FillRectangle(brAcc, 0, 0, 8, headerHeight);
                     string clusterName = data.Cluster != null ? data.Cluster.DisplayName : "星群";
-                    g.DrawString("《缺氧》种子体检战报", fTitle, brAcc, new RectangleF(OuterPad, 18, ContentWidth, 36), sf);
+                    g.DrawString("《缺氧》种子预览报告", fTitle, brAcc, new RectangleF(OuterPad, 18, ContentWidth, 36), sf);
                     g.DrawString(clusterName + "  ·  " + (data.Coordinate ?? ""), fSubTitle, brTxt, new RectangleF(OuterPad, 60, ContentWidth, 24), sf);
                     g.DrawString("种子 " + data.Seed.ToString(CultureInfo.InvariantCulture) + "  |  DLC " + FormatDlcLabel(data.ActiveDlcCsv) +
                         "  |  生成时间 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), fSmall, brSub, new RectangleF(OuterPad, 94, ContentWidth, 22), sf);
@@ -337,7 +337,7 @@ namespace ONITrainer
                 for (int i = 0; i < p.PoiRules.Count; i++)
                 {
                     PoiRulePreset r = p.PoiRules[i];
-                    string line = string.Format(CultureInfo.InvariantCulture, "地物要求 {0}：{1} {2} {3}",
+                    string line = string.Format(CultureInfo.InvariantCulture, "间歇泉/遗迹要求 {0}：{1} {2} {3}",
                         ResolvePlanetLabel(data, r.PlacementIndex, r.WorldId), r.DisplayName, r.CompareAtMost ? "≤" : "≥", r.MinCount);
                     if (r.MaxDist > 0) line += "  距起点≤" + r.MaxDist + "格";
                     if (r.MinYieldGps > 0.01f) line += string.Format(CultureInfo.InvariantCulture, "  均产≥{0:0.##}g/s", r.MinYieldGps);

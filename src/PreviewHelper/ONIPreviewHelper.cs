@@ -34,7 +34,8 @@ namespace ONIPreviewHelper
         static MethodInfo s_mGridGetElemIdx, s_mGridGetMass, s_mGridGetTemp, s_mGridGetDisIdx, s_mGridGetDisCnt;
         static PropertyInfo s_pAppIsFocused;
         static Type s_tSelectTool, s_tCellSelObj;
-        static FieldInfo s_fSelectToolInst, s_fSelectSelected, s_fSelectCell, s_fCsoSelectedCell, s_fCsoMouseCell;
+        static FieldInfo s_fSelectToolInst, s_fSelectSelected, s_fSelectCell, s_fCsoSelectedCell, s_fCsoMouseCell, s_fKInputDevToolFocus;
+        static MethodInfo s_mSelectGetSelectedCell;
         static int s_lastTargetCell = -1;
         static MethodInfo s_mGridIsValidCell, s_mGridPosToCell;
         static Type s_tGridSettings;
@@ -445,7 +446,13 @@ namespace ONIPreviewHelper
         static MethodInfo s_mScsGetInst, s_mScsGetPaused, s_mScsGetSpeed, s_mScsSetSpeed, s_mScsOnChanged;
         static MethodInfo s_mScsTogglePause, s_mScsTogglePauseNoArg, s_mScsPlaySound;
         static FieldInfo s_fScsNorm, s_fScsFast, s_fScsUltra, s_fScsSlowBtn, s_fScsMedBtn, s_fScsFastBtn;
-        static FieldInfo s_fScsSpeed;
+        static FieldInfo s_fScsSpeed, s_fScsPauseCount;
+        static Type s_tPauseScreen;
+        static bool s_customSlotsEnabled;
+        static float s_customPauseSpeed = 0f;
+        static float s_customSlot0Speed = 1f;
+        static float s_customSlot1Speed = 2f;
+        static float s_customSlot2Speed = 3f;
         static PropertyInfo s_pTimeScale;
         static object s_hookedScsInst;
         static int s_lastKnownSpeedSlot = -1;
@@ -534,6 +541,7 @@ namespace ONIPreviewHelper
             public string Label;
             public List<CellUndoEntry> Cells = new List<CellUndoEntry>();
             public List<ConduitUndoEntry> Conduits = new List<ConduitUndoEntry>();
+            public List<object> SpawnedObjects = new List<object>();
         }
 
         static readonly List<UndoBatch> s_undoStack = new List<UndoBatch>();
@@ -4290,6 +4298,13 @@ namespace ONIPreviewHelper
                     s_fSelectToolInst = s_tSelectTool.GetField("Instance", ALL);
                     s_fSelectSelected = s_tSelectTool.GetField("selected", ALL);
                     s_fSelectCell = s_tSelectTool.GetField("selectedCell", ALL);
+                    s_mSelectGetSelectedCell = s_tSelectTool.GetMethod("GetSelectedCell", ALL, null, Type.EmptyTypes, null);
+                }
+                if (s_asmFp != null)
+                {
+                    Type tKim = s_asmFp.GetType("KInputManager", false);
+                    if (tKim != null)
+                        s_fKInputDevToolFocus = tKim.GetField("devToolFocus", ALL);
                 }
                 s_tCellSelObj = s_asmCs.GetType("CellSelectionObject", false);
                 if (s_tCellSelObj != null)
@@ -6751,6 +6766,30 @@ namespace ONIPreviewHelper
                     return CmdCellSpawnCursor(arg);
                 if (string.Equals(verb, "CELLSOLID", StringComparison.OrdinalIgnoreCase))
                     return CmdCellSolid(arg);
+                if (string.Equals(verb, "SPAWNCATALOG", StringComparison.OrdinalIgnoreCase))
+                    return CmdSpawnCatalog(arg);
+                if (string.Equals(verb, "ELEMCATALOG", StringComparison.OrdinalIgnoreCase))
+                    return CmdElemCatalog();
+                if (string.Equals(verb, "MODLIST", StringComparison.OrdinalIgnoreCase))
+                    return CmdModList();
+                if (string.Equals(verb, "MODTOGGLE", StringComparison.OrdinalIgnoreCase))
+                    return CmdModToggle(arg);
+                if (string.Equals(verb, "MODENABLEALL", StringComparison.OrdinalIgnoreCase))
+                    return CmdModEnableAll(arg);
+                if (string.Equals(verb, "MODMOVE", StringComparison.OrdinalIgnoreCase))
+                    return CmdModMove(arg);
+                if (string.Equals(verb, "MODUPDATE", StringComparison.OrdinalIgnoreCase))
+                    return CmdModUpdate(arg);
+                if (string.Equals(verb, "MODPRESET_APPLY", StringComparison.OrdinalIgnoreCase))
+                    return CmdModPresetApply(arg);
+                if (string.Equals(verb, "SPAWNENTITY", StringComparison.OrdinalIgnoreCase))
+                    return CmdSpawnEntity(arg);
+                if (string.Equals(verb, "SPAWNUNDO", StringComparison.OrdinalIgnoreCase))
+                    return CmdSpawnUndo();
+                if (string.Equals(verb, "SPAWNUNDOSTATE", StringComparison.OrdinalIgnoreCase))
+                    return CmdSpawnUndoState();
+                if (string.Equals(verb, "SPAWNDIAG", StringComparison.OrdinalIgnoreCase))
+                    return CmdSpawnDiag(arg);
                 if (string.Equals(verb, "SKILLADD", StringComparison.OrdinalIgnoreCase))
                     return CmdSkillAdd();
                 if (string.Equals(verb, "SKILLALL", StringComparison.OrdinalIgnoreCase))
@@ -6836,6 +6875,8 @@ namespace ONIPreviewHelper
                     return CmdAutoSnap(arg);
                 if (string.Equals(verb, "DISPLAYMODE", StringComparison.OrdinalIgnoreCase))
                     return CmdDisplayMode(arg);
+                if (string.Equals(verb, "CLEAR_NOTIFICATIONS", StringComparison.OrdinalIgnoreCase))
+                    return CmdClearDismissibleNotifications();
                 if (string.Equals(verb, "TECHGRAPH", StringComparison.OrdinalIgnoreCase))
                     return CmdTechGraph(arg);
                 if (string.Equals(verb, "TECHICONS", StringComparison.OrdinalIgnoreCase))
@@ -6851,6 +6892,8 @@ namespace ONIPreviewHelper
                     s_autoAppliedBatches.Clear();
                     s_stagedScreenHash = 0;
                     s_wasImmigrantScreenOpen = false;
+                    if (s_customSlotsEnabled)
+                        ApplyCustomSpeedSlots(GetSpeedControlInstance(), false, 0f, 1f, 2f, 3f);
                     RestoreTrainerSpeedOverride(GetSpeedControlInstance());
                     RestoreNoManualDelivery();
                     RestoreEfficientSupply();
@@ -9186,6 +9229,65 @@ namespace ONIPreviewHelper
             return (bool)s_mGridIsValidCell.Invoke(null, new object[] { c });
         }
 
+        static bool TryGetSelectedCell(out int cell)
+        {
+            cell = -1;
+            if (s_fSelectToolInst == null) return false;
+            try
+            {
+                object st = s_fSelectToolInst.GetValue(null);
+                if (st == null) return false;
+                object sel = s_fSelectSelected != null ? s_fSelectSelected.GetValue(st) : null;
+                if (sel != null)
+                {
+                    if (s_tCellSelObj != null && s_fCsoSelectedCell != null)
+                    {
+                        object cso = GetUnityComponent(sel, s_tCellSelObj);
+                        if (IsUnityAlive(cso))
+                        {
+                            int sc = (int)s_fCsoSelectedCell.GetValue(cso);
+                            if (IsValidGameCell(sc)) { cell = sc; s_lastTargetCell = sc; return true; }
+                        }
+                    }
+                    if (s_mSelectGetSelectedCell != null)
+                    {
+                        int scg = (int)s_mSelectGetSelectedCell.Invoke(st, null);
+                        if (IsValidGameCell(scg)) { cell = scg; s_lastTargetCell = scg; return true; }
+                    }
+                    if (s_fSelectCell != null)
+                    {
+                        int sc2 = (int)s_fSelectCell.GetValue(st);
+                        if (IsValidGameCell(sc2)) { cell = sc2; s_lastTargetCell = sc2; return true; }
+                    }
+                    if (s_pCompTransform != null && s_mTrGetPos != null && s_mGridPosToCell != null)
+                    {
+                        object tr = s_pCompTransform.GetValue(sel, null);
+                        object spos = tr != null ? s_mTrGetPos.Invoke(tr, null) : null;
+                        if (spos != null)
+                        {
+                            int sc3 = (int)s_mGridPosToCell.Invoke(null, new object[] { spos });
+                            if (IsValidGameCell(sc3)) { cell = sc3; s_lastTargetCell = sc3; return true; }
+                        }
+                    }
+                }
+                else
+                {
+                    if (s_mSelectGetSelectedCell != null)
+                    {
+                        int scg2 = (int)s_mSelectGetSelectedCell.Invoke(st, null);
+                        if (IsValidGameCell(scg2)) { cell = scg2; s_lastTargetCell = scg2; return true; }
+                    }
+                    if (s_fSelectCell != null)
+                    {
+                        int sc4 = (int)s_fSelectCell.GetValue(st);
+                        if (IsValidGameCell(sc4)) { cell = sc4; s_lastTargetCell = sc4; return true; }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
         static bool TryGetCursorCell(out int cell)
         {
             cell = -1;
@@ -9194,9 +9296,14 @@ namespace ONIPreviewHelper
             {
                 try { appFocused = (bool)s_pAppIsFocused.GetValue(null, null); } catch { }
             }
+            bool modCaptured = false;
+            if (s_fKInputDevToolFocus != null)
+            {
+                try { modCaptured = (bool)s_fKInputDevToolFocus.GetValue(null); } catch { }
+            }
 
-            // 1. If game window currently has focus, live cursor inside ONI is authoritative.
-            if (appFocused && s_fPcInst != null && s_mPcGetCursor != null && s_mGridPosToCell != null)
+            // 1. If game window has focus AND Mod UI is not capturing input (e.g. F8 directly on map), live cursor is authoritative.
+            if (appFocused && !modCaptured && s_fPcInst != null && s_mPcGetCursor != null && s_mGridPosToCell != null)
             {
                 object pc = s_fPcInst.GetValue(null);
                 if (pc != null)
@@ -9207,46 +9314,10 @@ namespace ONIPreviewHelper
                 }
             }
 
-            // 2. When clicking a button in ONI-Trainer (ONI unfocused), prefer the tile/object currently selected in-game!
-            if (s_fSelectToolInst != null)
-            {
-                try
-                {
-                    object st = s_fSelectToolInst.GetValue(null);
-                    if (st != null)
-                    {
-                        object sel = s_fSelectSelected != null ? s_fSelectSelected.GetValue(st) : null;
-                        if (sel != null)
-                        {
-                            if (s_tCellSelObj != null && s_fCsoSelectedCell != null)
-                            {
-                                object cso = GetUnityComponent(sel, s_tCellSelObj);
-                                if (IsUnityAlive(cso))
-                                {
-                                    int sc = (int)s_fCsoSelectedCell.GetValue(cso);
-                                    if (IsValidGameCell(sc)) { cell = sc; s_lastTargetCell = sc; return true; }
-                                }
-                            }
-                            if (s_fSelectCell != null)
-                            {
-                                int sc2 = (int)s_fSelectCell.GetValue(st);
-                                if (IsValidGameCell(sc2)) { cell = sc2; s_lastTargetCell = sc2; return true; }
-                            }
-                            if (s_pCompTransform != null && s_mTrGetPos != null && s_mGridPosToCell != null)
-                            {
-                                object tr = s_pCompTransform.GetValue(sel, null);
-                                object spos = tr != null ? s_mTrGetPos.Invoke(tr, null) : null;
-                                if (spos != null)
-                                {
-                                    int sc3 = (int)s_mGridPosToCell.Invoke(null, new object[] { spos });
-                                    if (IsValidGameCell(sc3)) { cell = sc3; s_lastTargetCell = sc3; return true; }
-                                }
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
+            // 2. When clicking a button in ONI-Trainer EXE (unfocused) OR in-game Mod UI (devToolFocus),
+            //    prefer the tile/object currently selected in-game (white dashed selection box).
+            if (TryGetSelectedCell(out cell))
+                return true;
 
             // 3. Next, check CellSelectionObject.mouseCell (frozen automatically by ONI when window loses focus).
             if (s_tCellSelObj != null && s_fCsoMouseCell != null && s_mUnityFindObjects != null)
@@ -9340,9 +9411,38 @@ namespace ONIPreviewHelper
 
         static void PushUndo(UndoBatch batch)
         {
-            if (batch == null || (batch.Cells.Count == 0 && batch.Conduits.Count == 0)) return;
+            if (batch == null || (batch.Cells.Count == 0 && batch.Conduits.Count == 0 && batch.SpawnedObjects.Count == 0)) return;
             s_undoStack.Add(batch);
             while (s_undoStack.Count > UNDO_LIMIT) s_undoStack.RemoveAt(0);
+        }
+
+        static string ResolveElementDisplayNameByHash(int hash)
+        {
+            try
+            {
+                if (s_fElements == null) return "";
+                IList elems = s_fElements.GetValue(null) as IList;
+                if (elems == null || elems.Count == 0) return "";
+                Type te = elems[0].GetType();
+                FieldInfo fid = te.GetField("id", ALL);
+                FieldInfo fnm = te.GetField("<name>k__BackingField", ALL);
+                if (fid == null) return "";
+                for (int i = 0; i < elems.Count; i++)
+                {
+                    object el = elems[i];
+                    if (el == null) continue;
+                    object idv = fid.GetValue(el);
+                    if (idv != null && Convert.ToInt32(idv, CultureInfo.InvariantCulture) == hash)
+                    {
+                        string raw = fnm != null ? (fnm.GetValue(el) as string) : "";
+                        string clean = CleanRichText(raw);
+                        if (!string.IsNullOrEmpty(clean)) return clean;
+                        return idv.ToString();
+                    }
+                }
+            }
+            catch { }
+            return "";
         }
 
         static int GetUndoCount()
@@ -9355,7 +9455,19 @@ namespace ONIPreviewHelper
             if (s_undoStack.Count == 0) return "ERR empty-undo";
             UndoBatch batch = s_undoStack[s_undoStack.Count - 1];
             s_undoStack.RemoveAt(s_undoStack.Count - 1);
-            int cells = 0, conduits = 0, failed = 0;
+            int cells = 0, conduits = 0, objects = 0, failed = 0;
+            for (int i = batch.SpawnedObjects.Count - 1; i >= 0; i--)
+            {
+                object go = batch.SpawnedObjects[i];
+                if (!IsUnityAlive(go)) continue;
+                try
+                {
+                    if (s_mUtilKDest1 != null) s_mUtilKDest1.Invoke(null, new object[] { go });
+                    else if (s_mUnityDestroy1 != null) s_mUnityDestroy1.Invoke(null, new object[] { go });
+                    objects++;
+                }
+                catch { failed++; }
+            }
             for (int i = 0; i < batch.Conduits.Count; i++)
             {
                 try
@@ -9378,7 +9490,10 @@ namespace ONIPreviewHelper
                 }
                 catch { failed++; }
             }
-            return string.Format(CultureInfo.InvariantCulture, "OK restored cells:{0} conduits:{1} failed:{2}", cells, conduits, failed);
+            string lbl = (batch.Label ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK cells:{0}|conduits:{1}|objects:{2}|failed:{3}|label:{4}",
+                cells, conduits, objects, failed, lbl);
         }
 
         static string CmdCellSpawn(string arg)
@@ -9409,7 +9524,12 @@ namespace ONIPreviewHelper
             int st = Convert.ToInt32(elems[idx].GetType().GetField("state", ALL).GetValue(elems[idx])) & 3;
             if (st == 3) return "ERR solid";
             s_mSimReplaceElem.Invoke(null, new object[] { cell, elemId, null, mass, tempK, (byte)255, 0, -1 });
-            UndoBatch batch = new UndoBatch { Label = "F8 单格刷资源" };
+            string spawnName = ResolveElementDisplayNameByHash(hash);
+            if (string.IsNullOrEmpty(spawnName)) spawnName = elemId.ToString();
+            UndoBatch batch = new UndoBatch
+            {
+                Label = "刷入 " + spawnName + " (" + mass.ToString("0.##", CultureInfo.InvariantCulture) + "kg)"
+            };
             batch.Cells.Add(old);
             PushUndo(batch);
             return "OK spawned";
@@ -9486,7 +9606,12 @@ namespace ONIPreviewHelper
             }
             if (!force && oldState == 3) return "ERR solid-exists";
             s_mSimReplaceElem.Invoke(null, new object[] { cell, elemId, null, mass, tempK, (byte)255, 0, -1 });
-            UndoBatch batch = new UndoBatch { Label = "自然固体块写入" };
+            string solidName = ResolveElementDisplayNameByHash(hash);
+            if (string.IsNullOrEmpty(solidName)) solidName = elemId.ToString();
+            UndoBatch batch = new UndoBatch
+            {
+                Label = "生成固体 " + solidName + " (" + mass.ToString("0.##", CultureInfo.InvariantCulture) + "kg)"
+            };
             batch.Cells.Add(old);
             PushUndo(batch);
             return "OK solid-placed";
@@ -9514,7 +9639,10 @@ namespace ONIPreviewHelper
             string mode = (arg ?? "").Trim().ToLowerInvariant();
             if (mode.Length == 0) mode = "both";
 
-            string lbl = mode == "mixed" ? "清理杂液/杂气管道" : (mode == "segment" ? "抽空整段连通管道" : "抽空单格管道");
+            string lbl = mode == "liquid" ? "清理液管"
+                : (mode == "gas" ? "清理气管"
+                : (mode == "mixed" ? "清理连通杂质"
+                : (mode == "segment" ? "抽空整段管道" : "抽空单格管道")));
             UndoBatch batch = new UndoBatch { Label = lbl };
             int cleared = 0;
             if (mode == "mixed")
@@ -9718,7 +9846,10 @@ namespace ONIPreviewHelper
             CellUndoEntry oldCell;
             if (!TryCaptureCell(cell, out oldCell)) return "ERR undo-capture";
             s_mSimReplaceElem.Invoke(null, new object[] { cell, elemIdEnum, null, mass, newK, di, dc, -1 });
-            UndoBatch batch = new UndoBatch { Label = "格子升温/降温" };
+            UndoBatch batch = new UndoBatch
+            {
+                Label = (deltaC >= 0f ? "升温 " : "降温 ") + elemName + " (" + deltaC.ToString("+0.#;-0.#;0", CultureInfo.InvariantCulture) + "℃)"
+            };
             batch.Cells.Add(oldCell);
             PushUndo(batch);
             int gw = s_fGridW != null ? (int)s_fGridW.GetValue(null) : 0;
@@ -9749,7 +9880,8 @@ namespace ONIPreviewHelper
             int cleared = 0;
             int skippedSolid = 0;
             FieldInfo fState = elems[0].GetType().GetField("state", ALL);
-            UndoBatch batch = new UndoBatch { Label = "格子抽真空" };
+            string vacLbl = radius == 0 ? "单格抽真空" : string.Format(CultureInfo.InvariantCulture, "{0}×{0} 抽真空", radius * 2 + 1);
+            UndoBatch batch = new UndoBatch { Label = vacLbl };
 
             for (int dy = -radius; dy <= radius; dy++)
             {
@@ -9801,6 +9933,1662 @@ namespace ONIPreviewHelper
             }
             s_mPopSpawnFx.Invoke(inst, new object[] { sprite, text, null, offset, 2.0f, false, true });
             return "OK popfx";
+        }
+
+        // ==================== 生物 / 蛋 / 数据磁盘生成 ====================
+        // 只走游戏原生链路：Assets.GetPrefab → Util.KInstantiate → PrimaryElement/WildnessMonitor → GameObject.SetActive，
+        // 与 SandboxSpawnerTool.Place / IncubationMonitor.SpawnBaby / FertilityMonitor.LayEgg 的实现一致；
+        // 不写 Grid、不改 Sim、不动 vtable，撤销走独立的生成栈（不影响 CELLUNDO）。
+        sealed class SpawnCatalogRow
+        {
+            public string Kind = "";     // egg / baby / adult / item
+            public string Id = "";
+            public string Name = "";
+            public string Link = "";     // egg→孵化出的生物；baby→成体；adult→对应蛋
+            public string Species = "";  // CreatureBrain.species（蛋/幼崽沿链接回溯）
+            public float DefaultTempC = 20f;
+            public float ComfortMinC = float.NaN;
+            public float ComfortMaxC = float.NaN;
+        }
+
+        static readonly List<SpawnCatalogRow> s_spawnCatalog = new List<SpawnCatalogRow>();
+        static readonly Dictionary<string, SpawnCatalogRow> s_spawnById =
+            new Dictionary<string, SpawnCatalogRow>(StringComparer.OrdinalIgnoreCase);
+        const int SPAWN_MAX_CREATURES_PER_CALL = 20;
+        const int SPAWN_MAX_ITEMS_PER_CALL = 500;
+
+        static bool s_spawnApiReady;
+        static MethodInfo s_mAssetsGetPrefabsWithTag, s_mDlcIsDlcListValid, s_mDlcIsExp1Active;
+        static MethodInfo s_mKpidHasTag, s_mTrSetPos, s_mWildDebugTame, s_mWildTame;
+        static FieldInfo s_fKpidRequiredDlc, s_fKpidForbiddenDlc;
+        static FieldInfo s_fIncubDefSpawned, s_fBabyDefAdult, s_fFertDefEgg;
+        static FieldInfo s_fCmpdefDefs, s_fBrainSpecies, s_fKbacSceneLayer;
+        static FieldInfo s_fTempVulnWarnLow, s_fTempVulnWarnHigh;
+        static PropertyInfo s_pSmcCmpdef, s_pDatabankId, s_pPeUnits, s_pPeTemp;
+        static Type s_tIncubDef, s_tBabyDef, s_tFertDef, s_tWildDef, s_tWildInst, s_tCreatureBrain, s_tSceneLayer, s_tKbac, s_tCmpDef, s_tDatabankHelper, s_tTempVuln;
+        static object s_spawnTagEgg, s_spawnTagCreature, s_spawnTagCreatureBrain;
+        static object s_spawnTagHideFromSpawn, s_spawnTagDeprecated, s_spawnTagBaseMinion;
+        static object s_sceneLayerCreatures, s_sceneLayerOre;
+
+        static bool EnsureSpawnApi()
+        {
+            if (s_spawnApiReady) return true;
+            if (s_asmCs == null || s_asmFp == null || s_asmCore == null) return false;
+            try
+            {
+                if (s_tTag == null) s_tTag = s_asmFp.GetType("Tag", false);
+                if (s_tTag == null) return false;
+                if (s_cTagStr == null) s_cTagStr = s_tTag.GetConstructor(ALL, null, new Type[] { typeof(string) }, null);
+                if (s_pTagName == null) s_pTagName = s_tTag.GetProperty("Name", ALL);
+                if (s_tAssets == null) s_tAssets = s_asmCs.GetType("Assets", false);
+                if (s_tAssets == null || s_cTagStr == null) return false;
+                if (s_mAssetsGetPrefab == null)
+                    s_mAssetsGetPrefab = s_tAssets.GetMethod("GetPrefab", ALL, null, new Type[] { s_tTag }, null);
+                if (s_mAssetsGetPrefabsWithTag == null)
+                    s_mAssetsGetPrefabsWithTag = s_tAssets.GetMethod("GetPrefabsWithTag", ALL, null, new Type[] { s_tTag }, null);
+
+                Type tGameTags = s_asmCs.GetType("GameTags", false);
+                if (tGameTags != null)
+                {
+                    FieldInfo fEgg = tGameTags.GetField("Egg", ALL);
+                    FieldInfo fCre = tGameTags.GetField("Creature", ALL);
+                    FieldInfo fBrain = tGameTags.GetField("CreatureBrain", ALL);
+                    FieldInfo fHide = tGameTags.GetField("HideFromSpawnTool", ALL);
+                    FieldInfo fDep = tGameTags.GetField("DeprecatedContent", ALL);
+                    FieldInfo fMinion = tGameTags.GetField("BaseMinion", ALL);
+                    if (fEgg != null) s_spawnTagEgg = fEgg.GetValue(null);
+                    if (fCre != null) s_spawnTagCreature = fCre.GetValue(null);
+                    if (fBrain != null) s_spawnTagCreatureBrain = fBrain.GetValue(null);
+                    if (fHide != null) s_spawnTagHideFromSpawn = fHide.GetValue(null);
+                    if (fDep != null) s_spawnTagDeprecated = fDep.GetValue(null);
+                    if (fMinion != null) s_spawnTagBaseMinion = fMinion.GetValue(null);
+                }
+
+                if (s_tKPrefabId == null)
+                    s_tKPrefabId = s_asmCs.GetType("KPrefabID", false) ?? s_asmFp.GetType("KPrefabID", false);
+                if (s_tKPrefabId != null)
+                {
+                    if (s_fPrefabTag == null) s_fPrefabTag = s_tKPrefabId.GetField("PrefabTag", ALL);
+                    if (s_fKpidRequiredDlc == null) s_fKpidRequiredDlc = s_tKPrefabId.GetField("requiredDlcIds", ALL);
+                    if (s_fKpidForbiddenDlc == null) s_fKpidForbiddenDlc = s_tKPrefabId.GetField("forbiddenDlcIds", ALL);
+                    if (s_mKpidHasTag == null) s_mKpidHasTag = s_tKPrefabId.GetMethod("HasTag", ALL, null, new Type[] { s_tTag }, null);
+                }
+                if (s_tKSelectable == null)
+                    s_tKSelectable = s_asmCs.GetType("KSelectable", false) ?? s_asmFp.GetType("KSelectable", false);
+                if (s_tKSelectable != null && s_mKSelectGetName == null)
+                    s_mKSelectGetName = s_tKSelectable.GetMethod("GetName", ALL, null, Type.EmptyTypes, null);
+
+                // StateMachineController + CmpDef (Monitor+Def 均挂在 cmpdef.defs 里，不是 Unity Component!)
+                if (s_tSmc == null)
+                    s_tSmc = s_asmCs.GetType("StateMachineController", false) ?? s_asmFp.GetType("StateMachineController", false);
+                if (s_tSmc != null)
+                {
+                    if (s_pSmcCmpdef == null) s_pSmcCmpdef = s_tSmc.GetProperty("cmpdef", ALL);
+                    if (s_fSmcStateMachines == null) s_fSmcStateMachines = s_tSmc.GetField("stateMachines", ALL);
+                }
+                if (s_tCmpDef == null)
+                    s_tCmpDef = s_asmCs.GetType("StateMachineController+CmpDef", false) ?? s_asmFp.GetType("StateMachineController+CmpDef", false);
+                if (s_tCmpDef != null && s_fCmpdefDefs == null)
+                    s_fCmpdefDefs = s_tCmpDef.GetField("defs", ALL);
+
+                if (s_tIncubDef == null) s_tIncubDef = s_asmCs.GetType("IncubationMonitor+Def", false);
+                if (s_tIncubDef != null && s_fIncubDefSpawned == null)
+                    s_fIncubDefSpawned = s_tIncubDef.GetField("spawnedCreature", ALL);
+                if (s_tBabyDef == null) s_tBabyDef = s_asmCs.GetType("BabyMonitor+Def", false);
+                if (s_tBabyDef != null && s_fBabyDefAdult == null)
+                    s_fBabyDefAdult = s_tBabyDef.GetField("adultPrefab", ALL);
+                if (s_tFertDef == null) s_tFertDef = s_asmCs.GetType("FertilityMonitor+Def", false);
+                if (s_tFertDef != null && s_fFertDefEgg == null)
+                    s_fFertDefEgg = s_tFertDef.GetField("eggPrefab", ALL);
+                if (s_tWildDef == null) s_tWildDef = s_asmCs.GetType("WildnessMonitor+Def", false);
+                if (s_tWildInst == null) s_tWildInst = s_asmCs.GetType("WildnessMonitor+Instance", false);
+                if (s_tWildInst != null)
+                {
+                    if (s_mWildDebugTame == null) s_mWildDebugTame = s_tWildInst.GetMethod("DebugTame", ALL, null, Type.EmptyTypes, null);
+                    if (s_mWildTame == null) s_mWildTame = s_tWildInst.GetMethod("Tame", ALL, null, Type.EmptyTypes, null);
+                }
+
+                if (s_tCreatureBrain == null) s_tCreatureBrain = s_asmCs.GetType("CreatureBrain", false);
+                if (s_tCreatureBrain != null && s_fBrainSpecies == null)
+                    s_fBrainSpecies = s_tCreatureBrain.GetField("species", ALL);
+
+                if (s_tKbac == null) s_tKbac = s_asmCs.GetType("KBatchedAnimController", false);
+                if (s_tKbac != null && s_fKbacSceneLayer == null)
+                    s_fKbacSceneLayer = s_tKbac.GetField("sceneLayer", ALL);
+
+                if (s_tDatabankHelper == null) s_tDatabankHelper = s_asmCs.GetType("DatabankHelper", false);
+                if (s_tDatabankHelper != null && s_pDatabankId == null)
+                    s_pDatabankId = s_tDatabankHelper.GetProperty("ID", ALL);
+
+                if (s_tPrimaryElem == null) s_tPrimaryElem = s_asmCs.GetType("PrimaryElement", false);
+                if (s_tPrimaryElem != null)
+                {
+                    if (s_pPeUnits == null) s_pPeUnits = s_tPrimaryElem.GetProperty("Units", ALL);
+                    if (s_pPeTemp == null) s_pPeTemp = s_tPrimaryElem.GetProperty("Temperature", ALL);
+                }
+                if (s_tTempVuln == null) s_tTempVuln = s_asmCs.GetType("TemperatureVulnerable", false);
+                if (s_tTempVuln != null)
+                {
+                    if (s_fTempVulnWarnLow == null) s_fTempVulnWarnLow = s_tTempVuln.GetField("internalTemperatureWarning_Low", ALL);
+                    if (s_fTempVulnWarnHigh == null) s_fTempVulnWarnHigh = s_tTempVuln.GetField("internalTemperatureWarning_High", ALL);
+                }
+                if (s_tPickupable == null) s_tPickupable = s_asmCs.GetType("Pickupable", false);
+
+                Type tDlc = s_asmCs.GetType("DlcManager", false);
+                if (tDlc != null)
+                {
+                    if (s_mDlcIsContentActive == null)
+                        s_mDlcIsContentActive = tDlc.GetMethod("IsContentActive", ALL, null, new Type[] { typeof(string) }, null);
+                    if (s_mDlcIsDlcListValid == null)
+                        s_mDlcIsDlcListValid = tDlc.GetMethod("IsDlcListValidForCurrentContent", ALL, null, new Type[] { typeof(string[]) }, null);
+                    if (s_mDlcIsExp1Active == null)
+                        s_mDlcIsExp1Active = tDlc.GetMethod("IsExpansion1Active", ALL, null, Type.EmptyTypes, null);
+                }
+
+                Type tElem = s_asmCs.GetType("Element", false);
+                if (tElem != null)
+                {
+                    if (s_fElemState == null) s_fElemState = tElem.GetField("state", ALL);
+                    if (s_fElemId == null) s_fElemId = tElem.GetField("id", ALL);
+                }
+
+                if (s_tGrid == null) s_tGrid = s_asmCs.GetType("Grid", false);
+                if (s_tSceneLayer == null)
+                    s_tSceneLayer = s_asmCs.GetType("Grid+SceneLayer", false) ?? s_asmCs.GetType("SceneLayer", false);
+                if (s_tGrid != null && s_tSceneLayer != null)
+                {
+                    if (s_mGridCellToPosCBC == null)
+                        s_mGridCellToPosCBC = s_tGrid.GetMethod("CellToPosCBC", ALL, null, new Type[] { typeof(int), s_tSceneLayer }, null);
+                    if (s_mGridIsSolidCell == null)
+                        s_mGridIsSolidCell = s_tGrid.GetMethod("IsSolidCell", ALL, null, new Type[] { typeof(int) }, null);
+                    if (s_fGridW == null) s_fGridW = s_tGrid.GetField("WidthInCells", ALL);
+                    if (s_fGridH == null) s_fGridH = s_tGrid.GetField("HeightInCells", ALL);
+                    if (s_fGridCellSize == null) s_fGridCellSize = s_tGrid.GetField("CellSizeInMeters", ALL);
+                }
+                if (s_tSceneLayer != null)
+                {
+                    if (s_sceneLayerMove == null) { try { s_sceneLayerMove = Enum.Parse(s_tSceneLayer, "Move", false); } catch { } }
+                    if (s_sceneLayerCreatures == null) { try { s_sceneLayerCreatures = Enum.Parse(s_tSceneLayer, "Creatures", false); } catch { } }
+                    if (s_sceneLayerOre == null) { try { s_sceneLayerOre = Enum.Parse(s_tSceneLayer, "Ore", false); } catch { } }
+                }
+
+                // 保证 camera / pod 目标格定位所需字段已就绪
+                if (s_tCamCtrl == null) s_tCamCtrl = s_asmCs.GetType("CameraController", false);
+                if (s_tCamCtrl != null)
+                {
+                    if (s_fCamCtrlInst == null) s_fCamCtrlInst = s_tCamCtrl.GetField("<Instance>k__BackingField", ALL);
+                    if (s_fCamBaseCamera == null) s_fCamBaseCamera = s_tCamCtrl.GetField("baseCamera", ALL);
+                    if (s_pCamTargetPos == null) s_pCamTargetPos = s_tCamCtrl.GetProperty("targetPos", ALL);
+                }
+                if (s_tClusterMgr == null) s_tClusterMgr = s_asmCs.GetType("ClusterManager", false);
+                if (s_tClusterMgr != null)
+                {
+                    if (s_fClusterMgrInst == null) s_fClusterMgrInst = s_tClusterMgr.GetField("Instance", ALL);
+                    if (s_pClusterActiveWorldId == null) s_pClusterActiveWorldId = s_tClusterMgr.GetProperty("activeWorldId", ALL);
+                }
+                if (s_tComponents == null) s_tComponents = s_asmCs.GetType("Components", false);
+                if (s_tComponents != null)
+                {
+                    if (s_fCompTelepads == null) s_fCompTelepads = s_tComponents.GetField("Telepads", ALL);
+                    if (s_fCompWarpReceivers == null) s_fCompWarpReceivers = s_tComponents.GetField("WarpReceivers", ALL);
+                    if (s_fCompRocketStations == null) s_fCompRocketStations = s_tComponents.GetField("RocketControlStations", ALL);
+                }
+
+                Type tGo = s_tGameObject != null ? s_tGameObject : ResolveUnityType("UnityEngine.GameObject");
+                if (tGo == null) return false;
+                s_tGameObject = tGo;
+                if (s_mGoSetActive == null) s_mGoSetActive = tGo.GetMethod("SetActive", ALL, null, new Type[] { typeof(bool) }, null);
+                if (s_mGoGetComp == null) s_mGoGetComp = tGo.GetMethod("GetComponent", ALL, null, new Type[] { typeof(Type) }, null);
+                if (s_tVec3 == null) s_tVec3 = ResolveUnityType("UnityEngine.Vector3");
+                if (s_tVec3 != null)
+                {
+                    if (s_cVec3F3 == null) s_cVec3F3 = s_tVec3.GetConstructor(ALL, null, new Type[] { typeof(float), typeof(float), typeof(float) }, null);
+                    if (s_fVec3X == null) s_fVec3X = s_tVec3.GetField("x", ALL);
+                    if (s_fVec3Y == null) s_fVec3Y = s_tVec3.GetField("y", ALL);
+                    if (s_fVec3Z == null) s_fVec3Z = s_tVec3.GetField("z", ALL);
+                }
+                if (s_tComponent == null) s_tComponent = ResolveUnityType("UnityEngine.Component");
+                if (s_tComponent != null && s_pCompTransform == null)
+                    s_pCompTransform = s_tComponent.GetProperty("transform", ALL);
+                Type tTransform = ResolveUnityType("UnityEngine.Transform");
+                if (tTransform != null)
+                {
+                    if (s_mTrGetPos == null) s_mTrGetPos = tTransform.GetMethod("get_position", ALL, null, Type.EmptyTypes, null);
+                    if (s_mTrSetPos == null && s_tVec3 != null) s_mTrSetPos = tTransform.GetMethod("set_position", ALL, null, new Type[] { s_tVec3 }, null);
+                }
+                Type tUtil = s_asmFp.GetType("Util", false);
+                if (tUtil != null && s_tVec3 != null)
+                {
+                    if (s_mUtilKInst2 == null) s_mUtilKInst2 = tUtil.GetMethod("KInstantiate", ALL, null, new Type[] { tGo, s_tVec3 }, null);
+                    if (s_mUtilKDest1 == null) s_mUtilKDest1 = tUtil.GetMethod("KDestroyGameObject", ALL, null, new Type[] { tGo }, null);
+                }
+                if (s_tGrid != null && s_tVec3 != null && s_mGridPosToCell == null)
+                    s_mGridPosToCell = s_tGrid.GetMethod("PosToCell", ALL, null, new Type[] { s_tVec3 }, null);
+
+                s_spawnApiReady = s_mAssetsGetPrefab != null && s_mAssetsGetPrefabsWithTag != null
+                    && s_mUtilKInst2 != null && s_mGoSetActive != null && s_mGoGetComp != null
+                    && s_mGridCellToPosCBC != null && s_tSceneLayer != null && s_fPrefabTag != null
+                    && s_spawnTagEgg != null;
+                return s_spawnApiReady;
+            }
+            catch { return false; }
+        }
+
+        static object GetSpawnComponent(object go, Type compType)
+        {
+            if (go == null || compType == null || s_mGoGetComp == null) return null;
+            try
+            {
+                object c = s_mGoGetComp.Invoke(go, new object[] { compType });
+                return IsUnityAlive(c) ? c : null;
+            }
+            catch { return null; }
+        }
+
+        static IList GetSpawnDefs(object go)
+        {
+            if (go == null || s_tSmc == null || s_pSmcCmpdef == null || s_fCmpdefDefs == null) return null;
+            object smc = GetSpawnComponent(go, s_tSmc);
+            if (smc == null) return null;
+            try
+            {
+                object cmpdef = s_pSmcCmpdef.GetValue(smc, null);
+                if (cmpdef == null) return null;
+                return s_fCmpdefDefs.GetValue(cmpdef) as IList;
+            }
+            catch { return null; }
+        }
+
+        static object FindSpawnDef(object go, Type defType)
+        {
+            if (go == null || defType == null) return null;
+            IList defs = GetSpawnDefs(go);
+            if (defs == null) return null;
+            for (int i = 0; i < defs.Count; i++)
+            {
+                object d = defs[i];
+                if (d != null && defType.IsInstanceOfType(d)) return d;
+            }
+            return null;
+        }
+
+        static string ReadSpawnPrefabId(object go)
+        {
+            object kpid = GetSpawnComponent(go, s_tKPrefabId);
+            if (kpid == null || s_fPrefabTag == null) return "";
+            try { return SanitizeProtoToken(ReadTagNameRaw(s_fPrefabTag.GetValue(kpid))); }
+            catch { return ""; }
+        }
+
+        static string ReadSpawnDefTag(FieldInfo field, object go, Type defType)
+        {
+            if (field == null || defType == null) return "";
+            object def = FindSpawnDef(go, defType);
+            if (def == null) return "";
+            try { return SanitizeProtoToken(ReadTagNameRaw(field.GetValue(def))); }
+            catch { return ""; }
+        }
+
+        static string ReadSpawnSpecies(object go)
+        {
+            if (go == null || s_tCreatureBrain == null || s_fBrainSpecies == null) return "";
+            object brain = GetSpawnComponent(go, s_tCreatureBrain);
+            if (brain == null) return "";
+            try { return SanitizeProtoToken(ReadTagNameRaw(s_fBrainSpecies.GetValue(brain))); }
+            catch { return ""; }
+        }
+
+        static string ReadSpawnDisplayName(object go, string id)
+        {
+            object sel = GetSpawnComponent(go, s_tKSelectable);
+            if (sel != null && s_mKSelectGetName != null)
+            {
+                try
+                {
+                    string n = s_mKSelectGetName.Invoke(sel, null) as string;
+                    if (!string.IsNullOrEmpty(n)) return SanitizeProtoToken(CleanRichText(n));
+                }
+                catch { }
+            }
+            string upper = (id ?? "").ToUpperInvariant();
+            string[] keys = new string[]
+            {
+                "STRINGS.CREATURES.SPECIES." + upper + ".NAME",
+                "STRINGS.CREATURES.SPECIES." + upper + ".EGG_NAME",
+                "STRINGS.ITEMS.INDUSTRIAL_PRODUCTS." + upper + ".NAME",
+                "STRINGS.ITEMS.INDUSTRIAL_PRODUCTS.ORBITAL_RESEARCH_DATABANK.NAME",
+                "STRINGS.ITEMS.MISC." + upper + ".NAME",
+                "STRINGS.ITEMS." + upper + ".NAME"
+            };
+            bool isDb = string.Equals(id, "ResearchDatabank", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "OrbitalResearchDatabank", StringComparison.OrdinalIgnoreCase);
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (i == 3 && !isDb) continue;
+                string v = TryGetString(keys[i]);
+                if (!string.IsNullOrEmpty(v)) return SanitizeProtoToken(CleanRichText(v));
+            }
+            object tag = GetOrCreateTagObj(id);
+            if (tag != null)
+            {
+                string pn = GetTagDisplayName(tag);
+                if (!string.IsNullOrEmpty(pn) && pn != "材料") return SanitizeProtoToken(CleanRichText(pn));
+            }
+            return SanitizeProtoToken(id);
+        }
+
+        static bool HasSpawnTag(object kpid, object tag)
+        {
+            if (kpid == null || tag == null || s_mKpidHasTag == null) return false;
+            try { return (bool)s_mKpidHasTag.Invoke(kpid, new object[] { tag }); }
+            catch { return false; }
+        }
+
+        static bool IsSpawnPrefabAvailable(object go, bool allowHideFromSpawnTool)
+        {
+            object kpid = GetSpawnComponent(go, s_tKPrefabId);
+            if (kpid == null) return false;
+            if (!allowHideFromSpawnTool && HasSpawnTag(kpid, s_spawnTagHideFromSpawn)) return false;
+            if (HasSpawnTag(kpid, s_spawnTagDeprecated)) return false;
+            if (HasSpawnTag(kpid, s_spawnTagBaseMinion)) return false;
+            try
+            {
+                string[] req = s_fKpidRequiredDlc != null ? s_fKpidRequiredDlc.GetValue(kpid) as string[] : null;
+                if (req != null && req.Length > 0 && s_mDlcIsDlcListValid != null)
+                {
+                    if (!(bool)s_mDlcIsDlcListValid.Invoke(null, new object[] { req })) return false;
+                }
+                string[] forb = s_fKpidForbiddenDlc != null ? s_fKpidForbiddenDlc.GetValue(kpid) as string[] : null;
+                if (forb != null && forb.Length > 0 && s_mDlcIsContentActive != null)
+                {
+                    for (int i = 0; i < forb.Length; i++)
+                    {
+                        if (string.IsNullOrEmpty(forb[i])) continue;
+                        if ((bool)s_mDlcIsContentActive.Invoke(null, new object[] { forb[i] })) return false;
+                    }
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        static IList InvokeAssetsPrefabsWithTag(object tag)
+        {
+            if (tag == null || s_mAssetsGetPrefabsWithTag == null) return null;
+            try { return s_mAssetsGetPrefabsWithTag.Invoke(null, new object[] { tag }) as IList; }
+            catch { return null; }
+        }
+
+        static object GetSpawnPrefabById(string id)
+        {
+            if (string.IsNullOrEmpty(id) || s_mAssetsGetPrefab == null) return null;
+            object tag = GetOrCreateTagObj(id);
+            if (tag == null) return null;
+            try { return s_mAssetsGetPrefab.Invoke(null, new object[] { tag }); }
+            catch { return null; }
+        }
+
+        static void AddSpawnRow(string kind, object go, string link, bool allowHideFromSpawnTool)
+        {
+            if (!IsUnityAlive(go)) return;
+            string id = ReadSpawnPrefabId(go);
+            if (string.IsNullOrEmpty(id) || s_spawnById.ContainsKey(id)) return;
+            if (!IsSpawnPrefabAvailable(go, allowHideFromSpawnTool)) return;
+            SpawnCatalogRow row = new SpawnCatalogRow();
+            row.Kind = kind;
+            row.Id = id;
+            row.Name = ReadSpawnDisplayName(go, id);
+            row.Link = link ?? "";
+            row.Species = ReadSpawnSpecies(go);
+            try
+            {
+                object pe = GetSpawnComponent(go, s_tPrimaryElem);
+                if (pe != null && s_pPeTemp != null)
+                {
+                    float tk = Convert.ToSingle(s_pPeTemp.GetValue(pe, null), CultureInfo.InvariantCulture);
+                    if (tk > 1f && tk < 9999f) row.DefaultTempC = tk - 273.15f;
+                }
+            }
+            catch { }
+            try
+            {
+                if (s_tTempVuln != null && s_fTempVulnWarnLow != null && s_fTempVulnWarnHigh != null)
+                {
+                    object tv = GetSpawnComponent(go, s_tTempVuln);
+                    if (tv != null)
+                    {
+                        float loK = Convert.ToSingle(s_fTempVulnWarnLow.GetValue(tv), CultureInfo.InvariantCulture);
+                        float hiK = Convert.ToSingle(s_fTempVulnWarnHigh.GetValue(tv), CultureInfo.InvariantCulture);
+                        if (loK > 0.5f && hiK > loK && hiK < 9999f)
+                        {
+                            row.ComfortMinC = loK - 273.15f;
+                            row.ComfortMaxC = hiK - 273.15f;
+                        }
+                    }
+                }
+            }
+            catch { }
+            if (string.IsNullOrEmpty(row.Name)) row.Name = id;
+            s_spawnById[id] = row;
+            s_spawnCatalog.Add(row);
+        }
+
+        static string GetActiveDatabankId()
+        {
+            if (s_pDatabankId != null)
+            {
+                try
+                {
+                    string id = s_pDatabankId.GetValue(null, null) as string;
+                    if (!string.IsNullOrEmpty(id)) return id;
+                }
+                catch { }
+            }
+            bool exp1 = false;
+            if (s_mDlcIsExp1Active != null)
+            {
+                try { exp1 = (bool)s_mDlcIsExp1Active.Invoke(null, null); }
+                catch { }
+            }
+            return exp1 ? "OrbitalResearchDatabank" : "ResearchDatabank";
+        }
+
+        static int SpawnKindOrder(string kind)
+        {
+            if (kind == "egg") return 0;
+            if (kind == "baby") return 1;
+            if (kind == "adult") return 2;
+            return 3;
+        }
+
+        static int CompareSpawnRows(SpawnCatalogRow a, SpawnCatalogRow b)
+        {
+            int ka = SpawnKindOrder(a.Kind), kb = SpawnKindOrder(b.Kind);
+            if (ka != kb) return ka - kb;
+            int c = string.Compare(a.Name, b.Name, StringComparison.CurrentCulture);
+            if (c != 0) return c;
+            return string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+        }
+
+        static void BuildSpawnCatalog()
+        {
+            s_spawnCatalog.Clear();
+            s_spawnById.Clear();
+
+            // 1. 蛋
+            IList eggs = InvokeAssetsPrefabsWithTag(s_spawnTagEgg);
+            if (eggs != null)
+            {
+                for (int i = 0; i < eggs.Count; i++)
+                    AddSpawnRow("egg", eggs[i], ReadSpawnDefTag(s_fIncubDefSpawned, eggs[i], s_tIncubDef), false);
+            }
+
+            // 2. 幼崽 & 成体（用 StateMachineController.cmpdef.defs 判定 BabyMonitor.Def / FertilityMonitor.Def）
+            IList creatures = InvokeAssetsPrefabsWithTag(s_spawnTagCreature);
+            IList brains = InvokeAssetsPrefabsWithTag(s_spawnTagCreatureBrain);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                IList list = pass == 0 ? creatures : brains;
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    object go = list[i];
+                    if (!IsUnityAlive(go)) continue;
+                    string id = ReadSpawnPrefabId(go);
+                    if (string.IsNullOrEmpty(id) || s_spawnById.ContainsKey(id)) continue;
+                    if (FindSpawnDef(go, s_tBabyDef) != null)
+                        AddSpawnRow("baby", go, ReadSpawnDefTag(s_fBabyDefAdult, go, s_tBabyDef), false);
+                    else if (GetSpawnComponent(go, s_tCreatureBrain) != null || FindSpawnDef(go, s_tFertDef) != null)
+                        AddSpawnRow("adult", go, ReadSpawnDefTag(s_fFertDefEgg, go, s_tFertDef), false);
+                }
+            }
+
+            // 3. 闭包补齐：沿 adult→egg、egg→baby/adult、baby→adult 补漏（确保变种不缺项）
+            for (int round = 0; round < 3; round++)
+            {
+                int before = s_spawnCatalog.Count;
+                for (int i = 0; i < before; i++)
+                {
+                    SpawnCatalogRow r = s_spawnCatalog[i];
+                    if (string.IsNullOrEmpty(r.Link) || s_spawnById.ContainsKey(r.Link)) continue;
+                    object linkedGo = GetSpawnPrefabById(r.Link);
+                    if (!IsUnityAlive(linkedGo)) continue;
+                    if (r.Kind == "adult")
+                        AddSpawnRow("egg", linkedGo, ReadSpawnDefTag(s_fIncubDefSpawned, linkedGo, s_tIncubDef), false);
+                    else if (r.Kind == "egg")
+                    {
+                        if (FindSpawnDef(linkedGo, s_tBabyDef) != null)
+                            AddSpawnRow("baby", linkedGo, ReadSpawnDefTag(s_fBabyDefAdult, linkedGo, s_tBabyDef), false);
+                        else
+                            AddSpawnRow("adult", linkedGo, ReadSpawnDefTag(s_fFertDefEgg, linkedGo, s_tFertDef), false);
+                    }
+                    else if (r.Kind == "baby")
+                        AddSpawnRow("adult", linkedGo, ReadSpawnDefTag(s_fFertDefEgg, linkedGo, s_tFertDef), false);
+                }
+                if (s_spawnCatalog.Count == before) break;
+            }
+
+            // 4. 物种回溯补齐（让搜索“Hatch”或物种名能同时命中蛋/幼崽/成体）
+            for (int round = 0; round < 2; round++)
+            {
+                bool changed = false;
+                for (int i = 0; i < s_spawnCatalog.Count; i++)
+                {
+                    SpawnCatalogRow r = s_spawnCatalog[i];
+                    if (!string.IsNullOrEmpty(r.Species) || string.IsNullOrEmpty(r.Link)) continue;
+                    SpawnCatalogRow target;
+                    if (s_spawnById.TryGetValue(r.Link, out target) && !string.IsNullOrEmpty(target.Species))
+                    {
+                        r.Species = target.Species;
+                        changed = true;
+                    }
+                }
+                if (!changed) break;
+            }
+
+            // 5. 数据磁盘：仅加入当前 DLC 模式真正可用的那一种（DatabankHelper.ID）
+            string activeDbId = GetActiveDatabankId();
+            object dbGo = GetSpawnPrefabById(activeDbId);
+            if (!IsUnityAlive(dbGo))
+            {
+                string fallbackDb = string.Equals(activeDbId, "OrbitalResearchDatabank", StringComparison.OrdinalIgnoreCase)
+                    ? "ResearchDatabank" : "OrbitalResearchDatabank";
+                dbGo = GetSpawnPrefabById(fallbackDb);
+            }
+            AddSpawnRow("item", dbGo, "", true);
+
+            s_spawnCatalog.Sort(CompareSpawnRows);
+        }
+
+        static string CmdSpawnCatalog(string arg)
+        {
+            if (!EnsureSpawnApi()) return "ERR no-api";
+            bool force = string.Equals((arg ?? "").Trim(), "refresh", StringComparison.OrdinalIgnoreCase);
+            if (force || s_spawnCatalog.Count == 0) BuildSpawnCatalog();
+            StringBuilder sb = new StringBuilder();
+            sb.Append("OK rows:").Append(s_spawnCatalog.Count.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            for (int i = 0; i < s_spawnCatalog.Count; i++)
+            {
+                SpawnCatalogRow r = s_spawnCatalog[i];
+                string defT = r.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture);
+                string cMin = float.IsNaN(r.ComfortMinC) ? "" : r.ComfortMinC.ToString("0.#", CultureInfo.InvariantCulture);
+                string cMax = float.IsNaN(r.ComfortMaxC) ? "" : r.ComfortMaxC.ToString("0.#", CultureInfo.InvariantCulture);
+                sb.Append(r.Kind).Append('\t').Append(r.Id).Append('\t').Append(r.Name).Append('\t')
+                  .Append(r.Link).Append('\t').Append(r.Species).Append('\t')
+                  .Append(defT).Append('\t').Append(cMin).Append('\t').Append(cMax).Append('\n');
+            }
+            return sb.ToString();
+        }
+
+        // ==================== 实时元素目录（含实测用途标签 / 相变温度 / 建议最大质量） ====================
+        static readonly HashSet<string> s_foodStationIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CookingStation", "GourmetCookingStation", "MicrobeMusher", "Deepfryer",
+            "Smoker", "SpiceGrinder", "MilkPress", "IceKettle", "Dehydrator"
+        };
+        static readonly HashSet<string> s_solidMetalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Steel", "Niobium", "TempConductorSolid", "Tungsten", "DepletedUranium", "SolidMercury"
+        };
+        static readonly HashSet<string> s_solidFuelIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Carbon", "Peat", "WoodLog", "PalmWood", "FabricatedWood", "RefinedCarbon",
+            "EnrichedUranium", "OxyRock", "Fertilizer", "SolidMethane", "SolidHydrogen"
+        };
+        static readonly HashSet<string> s_solidFoodIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Dirt", "Sucrose", "Salt", "Tallow", "Ice", "CrushedIce", "Snow"
+        };
+        static readonly HashSet<string> s_solidFarmIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Dirt", "Clay", "Fertilizer", "Phosphorite", "Sulfur", "SlimeMold", "BleachStone",
+            "Sand", "Ice", "Snow", "Sucrose", "Algae", "WoodLog", "Peat", "ToxicSand",
+            "Mud", "ToxicMud", "Salt", "Lime", "SandStone", "SedimentaryRock", "IgneousRock", "Granite"
+        };
+        static readonly HashSet<string> s_solidFilterSubIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Sand", "Regolith", "BleachStone", "OxyRock", "SlimeMold", "ToxicSand", "Mud", "ToxicMud", "Corium"
+        };
+        static readonly HashSet<string> s_liqWaterIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Water", "DirtyWater", "SaltWater", "Brine", "MurkyBrine", "SugarWater"
+        };
+        static readonly HashSet<string> s_liqFuelOilIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CrudeOil", "Petroleum", "Ethanol", "Naphtha", "PhytoOil", "RefinedLipid",
+            "LiquidHydrogen", "LiquidOxygen", "LiquidMethane", "LiquidGunk"
+        };
+        static readonly HashSet<string> s_liqCoolantIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "SuperCoolant", "Water", "DirtyWater", "Brine", "SaltWater", "CrudeOil", "Petroleum",
+            "Ethanol", "Naphtha", "NuclearWaste", "Mercury", "ViscoGel",
+            "LiquidHydrogen", "LiquidOxygen", "LiquidMethane", "LiquidCarbonDioxide", "Chlorine"
+        };
+        static readonly HashSet<string> s_liqFoodFarmIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Water", "DirtyWater", "Brine", "SaltWater", "Milk", "SugarWater",
+            "Ethanol", "PhytoOil", "CrudeOil", "NaturalResin", "Resin", "Ink"
+        };
+        static readonly HashSet<string> s_gasBreathableIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Oxygen", "ContaminatedOxygen"
+        };
+        static readonly HashSet<string> s_gasFuelPowerIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Hydrogen", "Methane", "SourGas", "EthanolGas", "Steam", "Fallout"
+        };
+        static readonly HashSet<string> s_gasIndFarmIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CarbonDioxide", "ChlorineGas", "Hydrogen", "Steam", "Oxygen", "ContaminatedOxygen",
+            "EthanolGas", "SulfurGas", "PhosphorusGas"
+        };
+
+        static HashSet<string> CollectFoodRecipeElementIds()
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                Type tCrm = s_asmCs != null ? s_asmCs.GetType("ComplexRecipeManager", false) : null;
+                if (tCrm == null) return set;
+                object crm = null;
+                MethodInfo mGet = tCrm.GetMethod("Get", ALL, null, Type.EmptyTypes, null);
+                if (mGet != null) crm = mGet.Invoke(null, null);
+                if (crm == null)
+                {
+                    FieldInfo fInst = tCrm.GetField("_Instance", ALL);
+                    if (fInst != null) crm = fInst.GetValue(null);
+                }
+                if (crm == null) return set;
+                FieldInfo fRecs = tCrm.GetField("recipes", ALL);
+                IList recipes = fRecs != null ? (fRecs.GetValue(crm) as IList) : null;
+                if (recipes == null) return set;
+
+                PropertyInfo pTagName = s_tTag != null ? s_tTag.GetProperty("Name", ALL) : null;
+                if (pTagName == null && s_asmFp != null)
+                {
+                    Type tt = s_asmFp.GetType("Tag", false);
+                    if (tt != null) pTagName = tt.GetProperty("Name", ALL);
+                }
+                if (pTagName == null) return set;
+
+                for (int i = 0; i < recipes.Count; i++)
+                {
+                    object r = recipes[i];
+                    if (r == null) continue;
+                    Type tr = r.GetType();
+                    FieldInfo fFabs = tr.GetField("fabricators", ALL);
+                    IList fabs = fFabs != null ? (fFabs.GetValue(r) as IList) : null;
+                    if (fabs == null) continue;
+                    bool isFood = false;
+                    for (int f = 0; f < fabs.Count; f++)
+                    {
+                        object ft = fabs[f];
+                        if (ft == null) continue;
+                        string fn = pTagName.GetValue(ft, null) as string;
+                        if (!string.IsNullOrEmpty(fn) && s_foodStationIds.Contains(fn)) { isFood = true; break; }
+                    }
+                    if (!isFood) continue;
+
+                    FieldInfo fIngs = tr.GetField("ingredients", ALL);
+                    IList ings = fIngs != null ? (fIngs.GetValue(r) as IList) : null;
+                    if (ings == null) continue;
+                    for (int j = 0; j < ings.Count; j++)
+                    {
+                        object ing = ings[j];
+                        if (ing == null) continue;
+                        Type ti = ing.GetType();
+                        FieldInfo fMat = ti.GetField("material", ALL);
+                        if (fMat != null)
+                        {
+                            object mt = fMat.GetValue(ing);
+                            if (mt != null)
+                            {
+                                string mn = pTagName.GetValue(mt, null) as string;
+                                if (!string.IsNullOrEmpty(mn)) set.Add(mn);
+                            }
+                        }
+                        FieldInfo fPms = ti.GetField("possibleMaterials", ALL);
+                        IList pms = fPms != null ? (fPms.GetValue(ing) as IList) : null;
+                        if (pms != null)
+                        {
+                            for (int k = 0; k < pms.Count; k++)
+                            {
+                                object pm = pms[k];
+                                if (pm == null) continue;
+                                string pmn = pTagName.GetValue(pm, null) as string;
+                                if (!string.IsNullOrEmpty(pmn)) set.Add(pmn);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return set;
+        }
+
+        static string CmdElemCatalog()
+        {
+            if (s_fElements == null) return "ERR no-elements";
+            IList elems = s_fElements.GetValue(null) as IList;
+            if (elems == null || elems.Count <= 0) return "ERR empty";
+
+            Type tElem = elems[0].GetType();
+            FieldInfo fid = tElem.GetField("id", ALL);
+            FieldInfo fidx = tElem.GetField("idx", ALL);
+            FieldInfo fst = tElem.GetField("state", ALL);
+            FieldInfo fmm = tElem.GetField("maxMass", ALL);
+            FieldInfo fdefVal = tElem.GetField("defaultValues", ALL);
+            FieldInfo flo = tElem.GetField("lowTemp", ALL);
+            FieldInfo fhi = tElem.GetField("highTemp", ALL);
+            FieldInfo floTgt = tElem.GetField("lowTempTransitionTarget", ALL);
+            FieldInfo fhiTgt = tElem.GetField("highTempTransitionTarget", ALL);
+            FieldInfo fMatCat = tElem.GetField("materialCategory", ALL);
+            FieldInfo fOreTags = tElem.GetField("oreTags", ALL);
+            FieldInfo fSubId = tElem.GetField("sublimateId", ALL);
+            FieldInfo fDisabled = tElem.GetField("disabled", ALL);
+            FieldInfo fnm = tElem.GetField("<name>k__BackingField", ALL);
+            if (fid == null || fidx == null || fst == null || fmm == null || flo == null || fhi == null)
+                return "ERR missing-field";
+
+            PropertyInfo pTagName = null;
+            if (fMatCat != null) pTagName = fMatCat.FieldType.GetProperty("Name", ALL);
+            if (pTagName == null && s_asmFp != null)
+            {
+                Type tt = s_asmFp.GetType("Tag", false);
+                if (tt != null) pTagName = tt.GetProperty("Name", ALL);
+            }
+            FieldInfo fDvMass = null, fDvTemp = null;
+            if (fdefVal != null)
+            {
+                fDvMass = fdefVal.FieldType.GetField("mass", ALL);
+                fDvTemp = fdefVal.FieldType.GetField("temperature", ALL);
+            }
+
+            HashSet<string> foodRecipeElems = CollectFoodRecipeElementIds();
+            StringBuilder sb = new StringBuilder(16384);
+            int count = 0;
+
+            for (int i = 0; i < elems.Count; i++)
+            {
+                object e = elems[i];
+                if (e == null) continue;
+                if (fDisabled != null)
+                {
+                    try { if ((bool)fDisabled.GetValue(e)) continue; }
+                    catch { }
+                }
+                int st = Convert.ToInt32(fst.GetValue(e), CultureInfo.InvariantCulture) & 3;
+                if (st == 0) continue; // skip vacuum
+
+                object idObj = fid.GetValue(e);
+                int hash = Convert.ToInt32(idObj, CultureInfo.InvariantCulture);
+                if (hash == 1838482828) continue; // skip Unobtanium / Neutronium
+                string idName = idObj != null ? idObj.ToString() : "";
+
+                HashSet<string> oreSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (fOreTags != null && pTagName != null)
+                {
+                    try
+                    {
+                        Array otArr = fOreTags.GetValue(e) as Array;
+                        if (otArr != null)
+                        {
+                            for (int t = 0; t < otArr.Length; t++)
+                            {
+                                object tv = otArr.GetValue(t);
+                                if (tv == null) continue;
+                                string tn = pTagName.GetValue(tv, null) as string;
+                                if (!string.IsNullOrEmpty(tn)) oreSet.Add(tn);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                if (oreSet.Contains("HideFromSpawnTool")) continue;
+
+                int idx = Convert.ToInt32(fidx.GetValue(e), CultureInfo.InvariantCulture);
+                float maxMass = Convert.ToSingle(fmm.GetValue(e), CultureInfo.InvariantCulture);
+                float defMass = 0f, defTempK = 293.15f;
+                if (fdefVal != null)
+                {
+                    try
+                    {
+                        object dv = fdefVal.GetValue(e);
+                        if (dv != null)
+                        {
+                            if (fDvMass != null) defMass = Convert.ToSingle(fDvMass.GetValue(dv), CultureInfo.InvariantCulture);
+                            if (fDvTemp != null) defTempK = Convert.ToSingle(fDvTemp.GetValue(dv), CultureInfo.InvariantCulture);
+                        }
+                    }
+                    catch { }
+                }
+                if (st == 1)
+                {
+                    if (maxMass <= 0.01f) maxMass = 20f;
+                    if (defMass <= 0.01f) defMass = 2f;
+                }
+                else
+                {
+                    if (defMass <= 0.01f) defMass = maxMass > 0.01f ? maxMass : 100f;
+                }
+                if (defTempK < 1.5f || defTempK > 9999f) defTempK = 293.15f;
+
+                float loK = Convert.ToSingle(flo.GetValue(e), CultureInfo.InvariantCulture);
+                float hiK = Convert.ToSingle(fhi.GetValue(e), CultureInfo.InvariantCulture);
+                int loTgt = 0, hiTgt = 0;
+                if (floTgt != null) { try { loTgt = Convert.ToInt32(floTgt.GetValue(e), CultureInfo.InvariantCulture); } catch { } }
+                if (fhiTgt != null) { try { hiTgt = Convert.ToInt32(fhiTgt.GetValue(e), CultureInfo.InvariantCulture); } catch { } }
+                bool hasLow = (loTgt != 0 && loK > 0.5f && loK < 9990f);
+                bool hasHigh = (hiTgt != 0 && hiK > 0.5f && hiK < 9990f);
+
+                string matCat = "";
+                if (fMatCat != null && pTagName != null)
+                {
+                    try
+                    {
+                        object mco = fMatCat.GetValue(e);
+                        if (mco != null) matCat = pTagName.GetValue(mco, null) as string ?? "";
+                    }
+                    catch { }
+                }
+
+                int subId = 0;
+                if (fSubId != null) { try { subId = Convert.ToInt32(fSubId.GetValue(e), CultureInfo.InvariantCulture); } catch { } }
+
+                List<string> uses = new List<string>();
+                if (st == 3)
+                {
+                    if (matCat == "BuildableRaw" || matCat == "BuildableProcessed" || matCat == "ManufacturedMaterial"
+                        || matCat == "Metal" || matCat == "RefinedMetal"
+                        || oreSet.Contains("BuildableAny") || oreSet.Contains("Plumbable") || oreSet.Contains("Insulator")
+                        || oreSet.Contains("Glasses") || oreSet.Contains("Plastic") || oreSet.Contains("BuildingWood")
+                        || oreSet.Contains("PreciousRock"))
+                        uses.Add("building");
+                    if (matCat == "Metal" || matCat == "RefinedMetal"
+                        || oreSet.Contains("Metal") || oreSet.Contains("RefinedMetal") || oreSet.Contains("Ore") || oreSet.Contains("Alloy")
+                        || s_solidMetalIds.Contains(idName))
+                        uses.Add("metal");
+                    if (oreSet.Contains("Coal") || oreSet.Contains("CombustibleSolid") || oreSet.Contains("Oxidizer")
+                        || oreSet.Contains("BuildingWood") || s_solidFuelIds.Contains(idName))
+                        uses.Add("fuel");
+                    if (foodRecipeElems.Contains(idName) || s_solidFoodIds.Contains(idName))
+                        uses.Add("food");
+                    if (matCat == "Farmable" || matCat == "Agriculture" || matCat == "Organics"
+                        || oreSet.Contains("FlyingCritterEdible") || oreSet.Contains("Compostable")
+                        || s_solidFarmIds.Contains(idName))
+                        uses.Add("farm");
+                    if (matCat == "Filter" || matCat == "Sublimating" || subId != 0 || s_solidFilterSubIds.Contains(idName))
+                        uses.Add("filter_sub");
+                    if (matCat == "Liquifiable" || matCat == "RareMaterials" || matCat == "ManufacturedMaterial" || matCat == "ConsumableOre"
+                        || oreSet.Contains("IceOre") || oreSet.Contains("IndustrialIngredient") || oreSet.Contains("Plastic") || oreSet.Contains("Glasses"))
+                        uses.Add("ice_special");
+                }
+                else if (st == 2)
+                {
+                    if (oreSet.Contains("AnyWater") || s_liqWaterIds.Contains(idName))
+                        uses.Add("water");
+                    if (oreSet.Contains("CombustibleLiquid") || oreSet.Contains("Oil") || oreSet.Contains("LubricatingOil")
+                        || oreSet.Contains("UnrefinedOil") || oreSet.Contains("PlastifiableLiquid") || oreSet.Contains("Oxidizer")
+                        || s_liqFuelOilIds.Contains(idName))
+                        uses.Add("fuel_oil");
+                    if (s_liqCoolantIds.Contains(idName))
+                        uses.Add("coolant");
+                    if (foodRecipeElems.Contains(idName) || oreSet.Contains("CritterDrinkable") || s_liqFoodFarmIds.Contains(idName))
+                        uses.Add("food_farm");
+                    if (oreSet.Contains("Metal") || oreSet.Contains("RefinedMetal") || oreSet.Contains("EmitsLight")
+                        || (hasLow && loK >= 573.15f))
+                        uses.Add("molten");
+                }
+                else if (st == 1)
+                {
+                    if (matCat == "Breathable" || s_gasBreathableIds.Contains(idName))
+                        uses.Add("breathable");
+                    if (oreSet.Contains("CombustibleGas") || s_gasFuelPowerIds.Contains(idName))
+                        uses.Add("fuel_power");
+                    if (s_gasIndFarmIds.Contains(idName))
+                        uses.Add("ind_farm");
+                    if (oreSet.Contains("Metal") || oreSet.Contains("RefinedMetal") || oreSet.Contains("EmitsLight")
+                        || (hasLow && loK >= 573.15f))
+                        uses.Add("hot_vapor");
+                }
+
+                string rawNm = fnm != null ? (fnm.GetValue(e) as string) : null;
+                string disp = CleanRichText(rawNm);
+                if (string.IsNullOrEmpty(disp)) disp = !string.IsNullOrEmpty(idName) ? idName : ("元素" + idx.ToString(CultureInfo.InvariantCulture));
+                disp = disp.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
+
+                sb.Append('\n')
+                  .Append(idx.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(hash.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(idName).Append('\t')
+                  .Append(st.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(maxMass.ToString("0.##", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(defMass.ToString("0.##", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(hasLow ? (loK - 273.15f).ToString("0.#", CultureInfo.InvariantCulture) : "").Append('\t')
+                  .Append(hasHigh ? (hiK - 273.15f).ToString("0.#", CultureInfo.InvariantCulture) : "").Append('\t')
+                  .Append((defTempK - 273.15f).ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(matCat).Append('\t')
+                  .Append(string.Join(",", uses.ToArray())).Append('\t')
+                  .Append(disp);
+                count++;
+            }
+            return "OK rows:" + count.ToString(CultureInfo.InvariantCulture) + sb.ToString();
+        }
+
+        // 只读诊断：报告生成 API 绑定状态与目标预制体的 CmpDef / KBatchedAnimController.sceneLayer
+        static string CmdSpawnDiag(string arg)
+        {
+            if (!EnsureSpawnApi()) return "ERR no-api";
+            string id = (arg ?? "").Trim();
+            if (id.Length == 0) id = "HatchEgg";
+            StringBuilder sb = new StringBuilder();
+            sb.Append("OK ").Append(SanitizeProtoToken(id));
+            sb.Append("|smc:").Append(s_tSmc != null ? "1" : "0");
+            sb.Append("|cmpdef:").Append(s_pSmcCmpdef != null && s_fCmpdefDefs != null ? "1" : "0");
+            sb.Append("|kbacLayer:").Append(s_fKbacSceneLayer != null ? "1" : "0");
+            sb.Append("|wildTame:").Append(s_mWildDebugTame != null || s_mWildTame != null ? "1" : "0");
+            sb.Append("|peUnits:").Append(s_pPeUnits != null ? "1" : "0");
+            sb.Append("|dbId:").Append(GetActiveDatabankId());
+            object go = GetSpawnPrefabById(id);
+            if (!IsUnityAlive(go)) { sb.Append("|prefab:0"); return sb.ToString(); }
+            sb.Append("|prefab:1");
+            IList defs = GetSpawnDefs(go);
+            sb.Append("|defs:").Append(defs != null ? defs.Count.ToString(CultureInfo.InvariantCulture) : "null");
+            sb.Append("|incub:").Append(ReadSpawnDefTag(s_fIncubDefSpawned, go, s_tIncubDef));
+            sb.Append("|baby:").Append(ReadSpawnDefTag(s_fBabyDefAdult, go, s_tBabyDef));
+            sb.Append("|fert:").Append(ReadSpawnDefTag(s_fFertDefEgg, go, s_tFertDef));
+            sb.Append("|species:").Append(ReadSpawnSpecies(go));
+            object kbac = GetSpawnComponent(go, s_tKbac);
+            if (kbac != null && s_fKbacSceneLayer != null)
+            {
+                try { sb.Append("|sceneLayer:").Append(s_fKbacSceneLayer.GetValue(kbac)); }
+                catch { }
+            }
+            return sb.ToString();
+        }
+
+        static bool IsSpawnCellBlocked(int cell)
+        {
+            if (!IsValidGameCell(cell)) return true;
+            if (IsSolidCellSafe(cell)) return true;
+            // 仅拒绝固体砖 / 中子质 / 地基（允许在牧场/打印舱/喂食器/梯子/干墙前生成）
+            if (s_fGridElemIdx != null && s_mGridGetElemIdx != null && s_fElements != null)
+            {
+                try
+                {
+                    object idxer = s_fGridElemIdx.GetValue(null);
+                    IList elems = s_fElements.GetValue(null) as IList;
+                    if (idxer != null && elems != null && elems.Count > 0)
+                    {
+                        ushort ei = (ushort)s_mGridGetElemIdx.Invoke(idxer, new object[] { cell });
+                        if (ei < elems.Count)
+                        {
+                            object el = elems[ei];
+                            if (el != null)
+                            {
+                                int state = s_fElemState != null ? Convert.ToInt32(s_fElemState.GetValue(el), CultureInfo.InvariantCulture) & 3 : 0;
+                                if (state == 3) return true;
+                                if (s_fElemId != null && Convert.ToInt32(s_fElemId.GetValue(el), CultureInfo.InvariantCulture) == 1838482828) return true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            if (HasObjectInLayer(cell, s_layerFoundation)) return true;
+            return false;
+        }
+
+        static int GetActiveWorldIdSafe()
+        {
+            if (s_fClusterMgrInst != null && s_pClusterActiveWorldId != null)
+            {
+                try
+                {
+                    object cm = s_fClusterMgrInst.GetValue(null);
+                    if (cm != null)
+                        return Convert.ToInt32(s_pClusterActiveWorldId.GetValue(cm, null), CultureInfo.InvariantCulture);
+                }
+                catch { }
+            }
+            return -1;
+        }
+
+        static bool TryReadCameraOriginCell(out int cell, out int worldId)
+        {
+            cell = -1;
+            worldId = GetActiveWorldIdSafe();
+            if (s_fCamCtrlInst == null || s_mGridPosToCell == null) return false;
+            try
+            {
+                object cc = s_fCamCtrlInst.GetValue(null);
+                if (!IsUnityAlive(cc)) return false;
+                object pos = null;
+                if (s_fCamBaseCamera != null && s_pCompTransform != null && s_mTrGetPos != null)
+                {
+                    object cam = s_fCamBaseCamera.GetValue(cc);
+                    if (IsUnityAlive(cam))
+                    {
+                        object tr = s_pCompTransform.GetValue(cam, null);
+                        if (tr != null) pos = s_mTrGetPos.Invoke(tr, null);
+                    }
+                }
+                if (pos == null && s_pCamTargetPos != null)
+                    pos = s_pCamTargetPos.GetValue(cc, null);
+                if (pos == null) return false;
+                int c = (int)s_mGridPosToCell.Invoke(null, new object[] { pos });
+                if (!IsValidGameCell(c)) return false;
+                cell = c;
+                int cw = ReadGridWorldIdx(c);
+                if (cw >= 0 && cw != 255) worldId = cw;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        static bool TryFindAnchorCellForField(FieldInfo compField, int preferWorldId, out int cell, out int worldId)
+        {
+            cell = -1;
+            worldId = -1;
+            if (compField == null || s_pCompTransform == null || s_mTrGetPos == null || s_mGridPosToCell == null) return false;
+            int fallbackCell = -1, fallbackWorld = -1;
+            try
+            {
+                object listObj = compField.GetValue(null);
+                IEnumerable items = listObj as IEnumerable;
+                if (items == null) return false;
+                foreach (object item in items)
+                {
+                    if (!IsUnityAlive(item)) continue;
+                    object tr = s_pCompTransform.GetValue(item, null);
+                    object pos = tr != null ? s_mTrGetPos.Invoke(tr, null) : null;
+                    if (pos == null) continue;
+                    int c = (int)s_mGridPosToCell.Invoke(null, new object[] { pos });
+                    if (!IsValidGameCell(c)) continue;
+                    int wid = ReadGridWorldIdx(c);
+                    if (wid < 0 || wid == 255) continue;
+                    if (preferWorldId >= 0 && wid == preferWorldId)
+                    {
+                        cell = c;
+                        worldId = wid;
+                        return true;
+                    }
+                    if (fallbackCell < 0)
+                    {
+                        fallbackCell = c;
+                        fallbackWorld = wid;
+                    }
+                }
+            }
+            catch { }
+            if (fallbackCell >= 0)
+            {
+                cell = fallbackCell;
+                worldId = fallbackWorld;
+                return true;
+            }
+            return false;
+        }
+
+        static int FindNearestOpenSpawnCell(int originCell, int worldId, int maxRadius)
+        {
+            if (IsValidGameCell(originCell))
+            {
+                int ow = ReadGridWorldIdx(originCell);
+                if (ow >= 0 && ow != 255 && (worldId < 0 || ow == worldId) && !IsSpawnCellBlocked(originCell))
+                    return originCell;
+            }
+            int w = 0, h = 0;
+            ReadGridDims(out w, out h);
+            if (w <= 0) return -1;
+            int ox = originCell % w;
+            int oy = originCell / w;
+            int airFallback = -1;
+            for (int r = 1; r <= maxRadius; r++)
+            {
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (Math.Abs(dx) != r && Math.Abs(dy) != r) continue;
+                        int x = ox + dx;
+                        int y = oy + dy;
+                        if (x < 0 || x >= w || y < 0) continue;
+                        int cand = y * w + x;
+                        if (!IsValidGameCell(cand)) continue;
+                        int cw = ReadGridWorldIdx(cand);
+                        if (cw < 0 || cw == 255 || (worldId >= 0 && cw != worldId)) continue;
+                        if (IsSpawnCellBlocked(cand)) continue;
+                        // 优先选脚下有实心砖的地面格，否则保留第一个可用空格
+                        int below = y > 0 ? (y - 1) * w + x : -1;
+                        if (below >= 0 && IsSolidCellSafe(below)) return cand;
+                        if (airFallback < 0) airFallback = cand;
+                    }
+                }
+            }
+            return airFallback;
+        }
+
+        static bool TryResolveSpawnCell(string spec, out int cell, out string err)
+        {
+            cell = -1;
+            err = null;
+            string s = (spec ?? "").Trim();
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+
+            if (string.Equals(s, "camera", StringComparison.OrdinalIgnoreCase))
+            {
+                int origin, wid;
+                if (!TryReadCameraOriginCell(out origin, out wid)) { err = "bad-cell"; return false; }
+                int open = FindNearestOpenSpawnCell(origin, wid, 14);
+                if (open < 0) { err = "blocked-cell"; return false; }
+                cell = open;
+                s_lastTargetCell = cell;
+                return true;
+            }
+            if (string.Equals(s, "pod", StringComparison.OrdinalIgnoreCase))
+            {
+                int activeW = GetActiveWorldIdSafe();
+                int origin, wid;
+                if (!TryFindAnchorCellForField(s_fCompTelepads, activeW, out origin, out wid)
+                    && !TryFindAnchorCellForField(s_fCompWarpReceivers, activeW, out origin, out wid)
+                    && !TryFindAnchorCellForField(s_fCompRocketStations, activeW, out origin, out wid))
+                { err = "no-pod"; return false; }
+                int open = FindNearestOpenSpawnCell(origin, wid, 10);
+                if (open < 0) { err = "blocked-cell"; return false; }
+                cell = open;
+                s_lastTargetCell = cell;
+                return true;
+            }
+            if (s.Length == 0 || string.Equals(s, "selected", StringComparison.OrdinalIgnoreCase))
+            {
+                int sel;
+                if (!TryGetSelectedCell(out sel)) { err = "no-selected-cell"; return false; }
+                int sw = ReadGridWorldIdx(sel);
+                if (sw < 0 || sw == 255) { err = "space-cell"; return false; }
+                if (IsSpawnCellBlocked(sel)) { err = "blocked-cell"; return false; }
+                cell = sel;
+                s_lastTargetCell = cell;
+                return true;
+            }
+            if (string.Equals(s, "cursor", StringComparison.OrdinalIgnoreCase))
+            {
+                int cur;
+                if (!TryGetCursorCell(out cur)) { err = "bad-cell"; return false; }
+                int cw = ReadGridWorldIdx(cur);
+                if (cw < 0 || cw == 255) { err = "space-cell"; return false; }
+                if (IsSpawnCellBlocked(cur))
+                {
+                    int near = FindNearestOpenSpawnCell(cur, cw, 3);
+                    if (near < 0) { err = "blocked-cell"; return false; }
+                    cur = near;
+                }
+                cell = cur;
+                s_lastTargetCell = cell;
+                return true;
+            }
+            if (s.IndexOf(',') > 0)
+            {
+                string[] xy = s.Split(',');
+                int x, y;
+                if (xy.Length != 2
+                    || !int.TryParse(xy[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out x)
+                    || !int.TryParse(xy[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out y)
+                    || gridW <= 0 || x < 0 || y < 0 || x >= gridW)
+                { err = "bad-cell"; return false; }
+                cell = y * gridW + x;
+            }
+            else
+            {
+                if (!int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out cell))
+                { err = "bad-cell"; return false; }
+            }
+            if (!IsValidGameCell(cell)) { err = "bad-cell"; return false; }
+            int wIdx = ReadGridWorldIdx(cell);
+            if (wIdx < 0 || wIdx == 255) { err = "space-cell"; return false; }
+            if (IsSpawnCellBlocked(cell)) { err = "blocked-cell"; return false; }
+            s_lastTargetCell = cell;
+            return true;
+        }
+
+        static object ResolveSpawnSceneLayer(object prefab, string kind)
+        {
+            object kbac = GetSpawnComponent(prefab, s_tKbac);
+            if (kbac != null && s_fKbacSceneLayer != null)
+            {
+                try
+                {
+                    object sl = s_fKbacSceneLayer.GetValue(kbac);
+                    if (sl != null)
+                    {
+                        int iv = Convert.ToInt32(sl, CultureInfo.InvariantCulture);
+                        if (iv > 0) return sl;
+                    }
+                }
+                catch { }
+            }
+            if (kind == "egg" || kind == "item")
+                return s_sceneLayerOre ?? s_sceneLayerMove;
+            return s_sceneLayerCreatures ?? s_sceneLayerMove;
+        }
+
+        static object LiftVector3Y(object pos, float dy)
+        {
+            if (pos == null || dy == 0f || s_cVec3F3 == null || s_fVec3X == null || s_fVec3Y == null || s_fVec3Z == null)
+                return pos;
+            try
+            {
+                float x = Convert.ToSingle(s_fVec3X.GetValue(pos), CultureInfo.InvariantCulture);
+                float y = Convert.ToSingle(s_fVec3Y.GetValue(pos), CultureInfo.InvariantCulture);
+                float z = Convert.ToSingle(s_fVec3Z.GetValue(pos), CultureInfo.InvariantCulture);
+                return s_cVec3F3.Invoke(new object[] { x, y + dy, z });
+            }
+            catch { return pos; }
+        }
+
+        static bool TryTameSpawnedCreature(object go)
+        {
+            if (go == null || s_tSmc == null || s_fSmcStateMachines == null || s_tWildInst == null) return false;
+            MethodInfo mTame = s_mWildDebugTame ?? s_mWildTame;
+            if (mTame == null) return false;
+            object smc = GetSpawnComponent(go, s_tSmc);
+            if (smc == null) return false;
+            try
+            {
+                IList sms = s_fSmcStateMachines.GetValue(smc) as IList;
+                if (sms == null) return false;
+                for (int i = 0; i < sms.Count; i++)
+                {
+                    object sm = sms[i];
+                    if (sm != null && s_tWildInst.IsInstanceOfType(sm))
+                    {
+                        mTame.Invoke(sm, null);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        static string CmdSpawnEntity(string arg)
+        {
+            if (!EnsureSpawnApi()) return "ERR no-api";
+            string[] ps = (arg ?? "").Split('|');
+            string id = SanitizeProtoToken(ps[0].Trim());
+            if (id.Length == 0) return "ERR args";
+            if (s_spawnCatalog.Count == 0) BuildSpawnCatalog();
+            SpawnCatalogRow row;
+            if (!s_spawnById.TryGetValue(id, out row)) return "ERR unknown-id";
+
+            int count = 1;
+            if (ps.Length >= 3)
+            {
+                int n;
+                if (int.TryParse(ps[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) count = n;
+            }
+            bool isItem = (row.Kind == "item");
+            int maxCount = isItem ? SPAWN_MAX_ITEMS_PER_CALL : SPAWN_MAX_CREATURES_PER_CALL;
+            if (count < 1) count = 1;
+            if (count > maxCount) count = maxCount;
+
+            bool wantTame = false;
+            if (ps.Length >= 4)
+            {
+                string ts = ps[3].Trim();
+                wantTame = (ts == "1" || string.Equals(ts, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(ts, "tame", StringComparison.OrdinalIgnoreCase));
+            }
+            float desiredTempK = -1f;
+            if (ps.Length >= 5)
+            {
+                float tk;
+                if (float.TryParse(ps[4].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out tk) && tk >= 1.5f && tk <= 9999f)
+                    desiredTempK = tk;
+            }
+
+            int cell;
+            string cellErr;
+            if (!TryResolveSpawnCell(ps.Length >= 2 ? ps[1] : "selected", out cell, out cellErr))
+                return "ERR " + cellErr;
+
+            object prefab = GetSpawnPrefabById(row.Id);
+            if (!IsUnityAlive(prefab)) return "ERR no-prefab";
+
+            object layerEnum = ResolveSpawnSceneLayer(prefab, row.Kind);
+            if (layerEnum == null) return "ERR no-layer";
+
+            object pos = null;
+            try { pos = s_mGridCellToPosCBC.Invoke(null, new object[] { cell, layerEnum }); }
+            catch { }
+            if (pos == null) return "ERR no-pos";
+
+            // 与 SandboxSpawnerTool.Place 一致：非生物掉落物抬高 1/3 格避免卡进地板
+            if (row.Kind == "egg" || row.Kind == "item")
+            {
+                float cellSize = 1f;
+                if (s_fGridCellSize != null)
+                {
+                    try { cellSize = Convert.ToSingle(s_fGridCellSize.GetValue(null), CultureInfo.InvariantCulture); }
+                    catch { }
+                }
+                pos = LiftVector3Y(pos, cellSize / 3f);
+            }
+
+            List<object> spawned = new List<object>();
+            int tamedCount = 0;
+            int logicalCount = 0;
+            float appliedTempC = row.DefaultTempC;
+
+            if (isItem)
+            {
+                try
+                {
+                    object go = s_mUtilKInst2.Invoke(null, new object[] { prefab, pos });
+                    if (IsUnityAlive(go))
+                    {
+                        object pe = GetSpawnComponent(go, s_tPrimaryElem);
+                        if (pe != null)
+                        {
+                            if (s_pPeUnits != null)
+                            {
+                                try { s_pPeUnits.SetValue(pe, (float)count, null); }
+                                catch { }
+                            }
+                            if (s_pPeTemp != null)
+                            {
+                                try
+                                {
+                                    if (desiredTempK >= 1.5f)
+                                    {
+                                        s_pPeTemp.SetValue(pe, desiredTempK, null);
+                                        appliedTempC = desiredTempK - 273.15f;
+                                    }
+                                    else
+                                    {
+                                        float curT = Convert.ToSingle(s_pPeTemp.GetValue(pe, null), CultureInfo.InvariantCulture);
+                                        if (curT <= 1f) { s_pPeTemp.SetValue(pe, 293.15f, null); appliedTempC = 20f; }
+                                        else appliedTempC = curT - 273.15f;
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                        s_mGoSetActive.Invoke(go, new object[] { true });
+                        if (desiredTempK >= 1.5f && pe != null && s_pPeTemp != null)
+                        {
+                            try { s_pPeTemp.SetValue(pe, desiredTempK, null); appliedTempC = desiredTempK - 273.15f; }
+                            catch { }
+                        }
+                        spawned.Add(go);
+                        logicalCount = count;
+                    }
+                }
+                catch { }
+            }
+            else
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    try
+                    {
+                        object go = s_mUtilKInst2.Invoke(null, new object[] { prefab, pos });
+                        if (!IsUnityAlive(go)) continue;
+                        object pe = GetSpawnComponent(go, s_tPrimaryElem);
+                        if (desiredTempK >= 1.5f && pe != null && s_pPeTemp != null)
+                        {
+                            try { s_pPeTemp.SetValue(pe, desiredTempK, null); appliedTempC = desiredTempK - 273.15f; }
+                            catch { }
+                        }
+                        s_mGoSetActive.Invoke(go, new object[] { true });
+                        if (desiredTempK >= 1.5f && pe != null && s_pPeTemp != null)
+                        {
+                            try { s_pPeTemp.SetValue(pe, desiredTempK, null); appliedTempC = desiredTempK - 273.15f; }
+                            catch { }
+                        }
+                        if (wantTame && (row.Kind == "baby" || row.Kind == "adult"))
+                        {
+                            if (TryTameSpawnedCreature(go)) tamedCount++;
+                        }
+                        spawned.Add(go);
+                        logicalCount++;
+                    }
+                    catch { }
+                }
+            }
+            if (spawned.Count == 0) return "ERR spawn-failed";
+
+            UndoBatch spawnBatch = new UndoBatch
+            {
+                Label = "生成 " + row.Name + " ×" + logicalCount.ToString(CultureInfo.InvariantCulture)
+            };
+            spawnBatch.SpawnedObjects.AddRange(spawned);
+            PushUndo(spawnBatch);
+
+            int gridW = 0, gridC = 0;
+            ReadGridDims(out gridW, out gridC);
+            int cx = gridW > 0 ? cell % gridW : -1;
+            int cy = gridW > 0 ? cell / gridW : -1;
+            return string.Format(CultureInfo.InvariantCulture,
+                "OK spawned:{0}|objects:{1}|cell:{2}|x:{3}|y:{4}|kind:{5}|name:{6}|tame:{7}|temp:{8:0.#}",
+                logicalCount, spawned.Count, cell, cx, cy, row.Kind, row.Name, tamedCount, appliedTempC);
+        }
+
+        static string CmdSpawnUndo()
+        {
+            int idx = -1;
+            for (int i = s_undoStack.Count - 1; i >= 0; i--)
+            {
+                if (s_undoStack[i].SpawnedObjects.Count > 0) { idx = i; break; }
+            }
+            if (idx < 0) return "ERR nothing";
+            UndoBatch batch = s_undoStack[idx];
+            s_undoStack.RemoveAt(idx);
+            int removed = 0;
+            for (int i = batch.SpawnedObjects.Count - 1; i >= 0; i--)
+            {
+                object go = batch.SpawnedObjects[i];
+                if (!IsUnityAlive(go)) continue;
+                try
+                {
+                    if (s_mUtilKDest1 != null) s_mUtilKDest1.Invoke(null, new object[] { go });
+                    else if (s_mUnityDestroy1 != null) s_mUnityDestroy1.Invoke(null, new object[] { go });
+                    removed++;
+                }
+                catch { }
+            }
+            int left = 0;
+            for (int i = 0; i < s_undoStack.Count; i++)
+                if (s_undoStack[i].SpawnedObjects.Count > 0) left++;
+            string lbl = (batch.Label ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return string.Format(CultureInfo.InvariantCulture, "OK removed:{0}|left:{1}|label:{2}", removed, left, lbl);
+        }
+
+        static string CmdSpawnUndoState()
+        {
+            int n = 0;
+            int last = 0;
+            for (int i = 0; i < s_undoStack.Count; i++)
+            {
+                if (s_undoStack[i].SpawnedObjects.Count > 0)
+                {
+                    n++;
+                    last = s_undoStack[i].SpawnedObjects.Count;
+                }
+            }
+            return string.Format(CultureInfo.InvariantCulture, "OK count:{0}|last:{1}", n, last);
+        }
+
+        static void AddUniqueRef(List<object> list, object item)
+        {
+            if (list == null || item == null) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (object.ReferenceEquals(list[i], item)) return;
+            }
+            list.Add(item);
+        }
+
+        static object GetStaticSingleton(Type type)
+        {
+            if (type == null) return null;
+            PropertyInfo pi = type.GetProperty("Instance", ALL);
+            if (pi != null)
+            {
+                try { return pi.GetValue(null, null); } catch { }
+            }
+            FieldInfo fi = type.GetField("Instance", ALL);
+            if (fi != null)
+            {
+                try { return fi.GetValue(null); } catch { }
+            }
+            return null;
+        }
+
+        static MethodInfo FindSingleParamMethod(Type type, string name)
+        {
+            if (type == null || string.IsNullOrEmpty(name)) return null;
+            MethodInfo[] methods = type.GetMethods(ALL);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                if (string.Equals(methods[i].Name, name, StringComparison.Ordinal) &&
+                    methods[i].GetParameters().Length == 1)
+                {
+                    return methods[i];
+                }
+            }
+            return null;
+        }
+
+        static string CmdClearDismissibleNotifications()
+        {
+            Type tNs = s_asmCs.GetType("NotificationScreen", false);
+            Type tNm = s_asmCs.GetType("NotificationManager", false);
+            Type tNotif = s_asmCs.GetType("Notification", false);
+            Type tMsgNotif = s_asmCs.GetType("MessageNotification", false);
+            Type tMessenger = s_asmCs.GetType("Messenger", false);
+
+            if (tNotif == null) return "ERR no-notification-type";
+
+            FieldInfo fiShowDismiss = tNotif.GetField("showDismissButton", ALL);
+            MethodInfo miClear = tNotif.GetMethod("Clear", ALL, null, Type.EmptyTypes, null);
+            if (fiShowDismiss == null || miClear == null) return "ERR no-notification-api";
+
+            object nsInst = GetStaticSingleton(tNs);
+            if (!IsUnityAlive(nsInst)) nsInst = null;
+
+            object nmInst = GetStaticSingleton(tNm);
+            if (!IsUnityAlive(nmInst)) nmInst = null;
+
+            object messengerInst = GetStaticSingleton(tMessenger);
+            if (!IsUnityAlive(messengerInst)) messengerInst = null;
+
+            FieldInfo fiNsEntries = tNs != null ? tNs.GetField("entries", ALL) : null;
+            FieldInfo fiNsNotifs = tNs != null ? tNs.GetField("notifications", ALL) : null;
+            FieldInfo fiNsPending = tNs != null ? tNs.GetField("pendingNotifications", ALL) : null;
+            MethodInfo miNsRemove = tNs != null ? tNs.GetMethod("RemoveNotification", ALL, null, new Type[] { tNotif }, null) : null;
+            MethodInfo miNsRemovePending = tNs != null ? tNs.GetMethod("RemovePendingNotification", ALL, null, new Type[] { tNotif }, null) : null;
+
+            FieldInfo fiNmNotifs = tNm != null ? tNm.GetField("notifications", ALL) : null;
+            FieldInfo fiNmPending = tNm != null ? tNm.GetField("pendingNotifications", ALL) : null;
+
+            FieldInfo fiMsgOnNotif = tMsgNotif != null ? tMsgNotif.GetField("message", ALL) : null;
+            MethodInfo miRemoveMessage = FindSingleParamMethod(tMessenger, "RemoveMessage");
+
+            List<object> toDismiss = new List<object>();
+            int rowCount = 0;
+
+            if (nsInst != null && fiNsEntries != null)
+            {
+                IList entries = fiNsEntries.GetValue(nsInst) as IList;
+                if (entries != null)
+                {
+                    FieldInfo fiEntryNotifs = null;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        object entry = entries[i];
+                        if (entry == null) continue;
+                        if (fiEntryNotifs == null)
+                            fiEntryNotifs = entry.GetType().GetField("notifications", ALL);
+                        if (fiEntryNotifs == null) continue;
+                        IList entryNotifs = fiEntryNotifs.GetValue(entry) as IList;
+                        if (entryNotifs == null || entryNotifs.Count == 0) continue;
+
+                        bool rowDismissible = false;
+                        for (int j = 0; j < entryNotifs.Count; j++)
+                        {
+                            object n = entryNotifs[j];
+                            if (n == null) continue;
+                            object val = fiShowDismiss.GetValue(n);
+                            if (val is bool && (bool)val)
+                            {
+                                rowDismissible = true;
+                                break;
+                            }
+                        }
+
+                        if (!rowDismissible) continue;
+                        rowCount++;
+                        for (int j = 0; j < entryNotifs.Count; j++)
+                        {
+                            AddUniqueRef(toDismiss, entryNotifs[j]);
+                        }
+                    }
+                }
+            }
+
+            IList nsNotifs = (nsInst != null && fiNsNotifs != null) ? (fiNsNotifs.GetValue(nsInst) as IList) : null;
+            IList nsPending = (nsInst != null && fiNsPending != null) ? (fiNsPending.GetValue(nsInst) as IList) : null;
+            IList nmNotifs = (nmInst != null && fiNmNotifs != null) ? (fiNmNotifs.GetValue(nmInst) as IList) : null;
+            IList nmPending = (nmInst != null && fiNmPending != null) ? (fiNmPending.GetValue(nmInst) as IList) : null;
+
+            IList[] scanLists = new IList[] { nsNotifs, nsPending, nmNotifs, nmPending };
+            for (int li = 0; li < scanLists.Length; li++)
+            {
+                IList list = scanLists[li];
+                if (list == null) continue;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    object n = list[i];
+                    if (n == null) continue;
+                    object val = fiShowDismiss.GetValue(n);
+                    if (val is bool && (bool)val)
+                        AddUniqueRef(toDismiss, n);
+                }
+            }
+
+            int cleared = 0;
+            for (int i = toDismiss.Count - 1; i >= 0; i--)
+            {
+                object n = toDismiss[i];
+                if (n == null) continue;
+                try
+                {
+                    if (tMsgNotif != null && fiMsgOnNotif != null && tMsgNotif.IsInstanceOfType(n))
+                    {
+                        object msg = fiMsgOnNotif.GetValue(n);
+                        if (msg != null && messengerInst != null && miRemoveMessage != null)
+                        {
+                            try { miRemoveMessage.Invoke(messengerInst, new object[] { msg }); } catch { }
+                        }
+                    }
+
+                    miClear.Invoke(n, null);
+
+                    if (nsInst != null && miNsRemove != null && nsNotifs != null && nsNotifs.Contains(n))
+                    {
+                        try { miNsRemove.Invoke(nsInst, new object[] { n }); } catch { }
+                    }
+                    if (nsInst != null && miNsRemovePending != null && nsPending != null && nsPending.Contains(n))
+                    {
+                        try { miNsRemovePending.Invoke(nsInst, new object[] { n }); } catch { }
+                    }
+                    cleared++;
+                }
+                catch { }
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "OK cleared:{0}|rows:{1}", cleared, rowCount);
         }
 
         static string CmdSaveInfo()
@@ -13177,9 +14965,9 @@ namespace ONIPreviewHelper
                     }
                 }
                 catch { }
-                if (usedTeleport && usedSpawn) methodLabel = "瞬补+直充";
-                else if (usedSpawn) methodLabel = "免料直充";
-                else methodLabel = "实料瞬补";
+                if (usedTeleport && usedSpawn) methodLabel = "传送+生成";
+                else if (usedSpawn) methodLabel = "直接生成";
+                else methodLabel = "库存传送";
             }
             return added > 0f ? added : 0f;
         }
@@ -14296,6 +16084,8 @@ namespace ONIPreviewHelper
                 s_fScsMedBtn = s_tScs.GetField("mediumButton", ALL);
                 s_fScsFastBtn = s_tScs.GetField("fastButton", ALL);
                 s_fScsSpeed = s_tScs.GetField("speed", ALL);
+                s_fScsPauseCount = s_tScs.GetField("pauseCount", ALL);
+                s_tPauseScreen = s_asmCs != null ? s_asmCs.GetType("PauseScreen", false) : null;
                 Type tTime = ResolveUnityType("UnityEngine.Time");
                 if (tTime != null) s_pTimeScale = tTime.GetProperty("timeScale", ALL);
                 return true;
@@ -14318,8 +16108,62 @@ namespace ONIPreviewHelper
             catch { return null; }
         }
 
+        static float CustomSlotSpeed(int slot)
+        {
+            if (slot == 0) return s_customSlot0Speed;
+            if (slot == 1) return s_customSlot1Speed;
+            return s_customSlot2Speed;
+        }
+
+        static float ClampSlotSpeedValue(float val)
+        {
+            if (val <= 0.05f) return 0f;
+            if (val < 1f) return 1f;
+            if (val > 12f) return 12f;
+            return val;
+        }
+
+        static int ReadScsPauseCount(object scsInst)
+        {
+            if (scsInst != null && s_fScsPauseCount != null)
+            {
+                try { return Convert.ToInt32(s_fScsPauseCount.GetValue(scsInst)); }
+                catch { }
+            }
+            return ReadScsPaused(scsInst) ? 1 : 0;
+        }
+
+        static bool IsModalPauseActive(object scsInst)
+        {
+            if (ReadScsPauseCount(scsInst) >= 2) return true;
+            if (s_tPauseScreen != null)
+            {
+                try
+                {
+                    object psInst = GetStaticSingleton(s_tPauseScreen);
+                    if (IsUnityAlive(psInst))
+                    {
+                        PropertyInfo piGo = psInst.GetType().GetProperty("gameObject", ALL);
+                        object go = piGo != null ? piGo.GetValue(psInst, null) : null;
+                        if (IsUnityAlive(go))
+                        {
+                            PropertyInfo piActive = go.GetType().GetProperty("activeInHierarchy", ALL);
+                            if (piActive != null)
+                            {
+                                object av = piActive.GetValue(go, null);
+                                if (av is bool && (bool)av) return true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            return false;
+        }
+
         static float DefaultSlotSpeed(int slot)
         {
+            if (s_customSlotsEnabled) return CustomSlotSpeed(slot);
             if (slot == 0) return s_origNormSpd > 0.05f ? s_origNormSpd : 1f;
             if (slot == 1) return s_origFastSpd > 0.05f ? s_origFastSpd : 2f;
             return s_origUltraSpd > 0.05f ? s_origUltraSpd : 3f;
@@ -14364,7 +16208,14 @@ namespace ONIPreviewHelper
                 if (f != null)
                 {
                     float v = Convert.ToSingle(f.GetValue(scsInst));
-                    if (v > 0.01f) return v;
+                    if (s_customSlotsEnabled)
+                    {
+                        if (v >= 0f) return v;
+                    }
+                    else
+                    {
+                        if (v > 0.01f) return v;
+                    }
                 }
             }
             catch { }
@@ -14485,6 +16336,12 @@ namespace ONIPreviewHelper
                 if (s_fScsUltra != null) { float v = Convert.ToSingle(s_fScsUltra.GetValue(scsInst)); if (v > 0.05f) s_origUltraSpd = v; }
             }
             catch { }
+            if (s_customSlotsEnabled)
+            {
+                WriteSlotFieldSpeed(scsInst, 0, s_customSlot0Speed);
+                WriteSlotFieldSpeed(scsInst, 1, s_customSlot1Speed);
+                WriteSlotFieldSpeed(scsInst, 2, s_customSlot2Speed);
+            }
             try
             {
                 s_lastKnownSpeedSlot = ReadScsSlot(scsInst);
@@ -14528,6 +16385,43 @@ namespace ONIPreviewHelper
                 {
                     s_lastKnownSpeedSlot = curSlot;
                 }
+                if (s_customSlotsEnabled)
+                {
+                    for (int sl = 0; sl < 3; sl++)
+                    {
+                        if (s_trainerSpeedOverride && sl == s_trainerTargetSlot) continue;
+                        float wantField = CustomSlotSpeed(sl);
+                        if (Math.Abs(ReadSlotFieldSpeed(inst, sl) - wantField) > 0.05f)
+                            WriteSlotFieldSpeed(inst, sl, wantField);
+                    }
+                    bool paused = ReadScsPaused(inst);
+                    if (paused)
+                    {
+                        float ts = ReadUnityTimeScale();
+                        if (s_customPauseSpeed > 0.05f && !IsModalPauseActive(inst))
+                        {
+                            if (Math.Abs(ts - s_customPauseSpeed) > 0.05f)
+                                WriteUnityTimeScale(s_customPauseSpeed);
+                        }
+                        else if (ts > 0.01f)
+                        {
+                            WriteUnityTimeScale(0f);
+                        }
+                    }
+                    else if (!s_trainerSpeedOverride)
+                    {
+                        float want = CustomSlotSpeed(curSlot);
+                        float ts = ReadUnityTimeScale();
+                        if (want <= 0.01f)
+                        {
+                            if (ts > 0.01f) WriteUnityTimeScale(0f);
+                        }
+                        else if (Math.Abs(ts - want) > 0.05f)
+                        {
+                            WriteUnityTimeScale(want);
+                        }
+                    }
+                }
                 else if (s_trainerSpeedOverride && curSlot == s_trainerTargetSlot)
                 {
                     if (!ReadScsPaused(inst))
@@ -14539,6 +16433,15 @@ namespace ONIPreviewHelper
                         if (ts > 0.01f && Math.Abs(ts - s_trainerTargetSpeed) > 0.05f)
                             WriteUnityTimeScale(s_trainerTargetSpeed);
                     }
+                }
+                if (s_customSlotsEnabled && s_trainerSpeedOverride && curSlot == s_trainerTargetSlot && !ReadScsPaused(inst))
+                {
+                    float fSpd = ReadSlotFieldSpeed(inst, curSlot);
+                    float ts = ReadUnityTimeScale();
+                    if (Math.Abs(fSpd - s_trainerTargetSpeed) > 0.05f)
+                        WriteSlotFieldSpeed(inst, curSlot, s_trainerTargetSpeed);
+                    if (ts > 0.01f && Math.Abs(ts - s_trainerTargetSpeed) > 0.05f)
+                        WriteUnityTimeScale(s_trainerTargetSpeed);
                 }
             }
             catch { }
@@ -14555,14 +16458,25 @@ namespace ONIPreviewHelper
             float fieldSpd = ReadSlotFieldSpeed(scsInst, slot);
             if (!paused)
             {
-                float ts = ReadUnityTimeScale();
-                activeSpd = ts > 0.05f ? ts : fieldSpd;
+                if (!s_trainerSpeedOverride && s_customSlotsEnabled && CustomSlotSpeed(slot) <= 0.01f)
+                {
+                    activeSpd = 0f;
+                }
+                else
+                {
+                    float ts = ReadUnityTimeScale();
+                    activeSpd = ts > 0.05f ? ts : fieldSpd;
+                    if (activeSpd <= 0.01f && (!s_customSlotsEnabled || CustomSlotSpeed(slot) > 0.01f))
+                        activeSpd = DefaultSlotSpeed(slot);
+                }
             }
             else
             {
-                activeSpd = (s_trainerSpeedOverride && slot == s_trainerTargetSlot) ? s_trainerTargetSpeed : fieldSpd;
+                if (s_customSlotsEnabled && s_customPauseSpeed > 0.05f && !IsModalPauseActive(scsInst))
+                    activeSpd = s_customPauseSpeed;
+                else
+                    activeSpd = (s_trainerSpeedOverride && slot == s_trainerTargetSlot) ? s_trainerTargetSpeed : fieldSpd;
             }
-            if (activeSpd <= 0.01f) activeSpd = DefaultSlotSpeed(slot);
         }
 
         static void ApplyManagedGameSpeed(float speed)
@@ -14576,6 +16490,12 @@ namespace ONIPreviewHelper
                 EnsureSpeedControlHooked(inst);
                 RestoreTrainerSpeedOverride(inst);
                 int slot = speed <= 1.25f ? 0 : (speed <= 2.50f ? 1 : 2);
+                if (s_customSlotsEnabled)
+                {
+                    if (Math.Abs(s_customSlot0Speed - speed) < 0.01f) slot = 0;
+                    else if (Math.Abs(s_customSlot1Speed - speed) < 0.01f) slot = 1;
+                    else if (Math.Abs(s_customSlot2Speed - speed) < 0.01f) slot = 2;
+                }
                 float slotBase = ReadSlotFieldSpeed(inst, slot);
                 if (Math.Abs(speed - slotBase) > 0.01f)
                 {
@@ -14623,6 +16543,51 @@ namespace ONIPreviewHelper
             catch { }
         }
 
+        static void ApplyCustomSpeedSlots(object scsInst, bool enabled, float pauseSpd, float s0, float s1, float s2)
+        {
+            pauseSpd = ClampSlotSpeedValue(pauseSpd);
+            s0 = ClampSlotSpeedValue(s0);
+            s1 = ClampSlotSpeedValue(s1);
+            s2 = ClampSlotSpeedValue(s2);
+            if (scsInst != null)
+            {
+                EnsureSpeedControlHooked(scsInst);
+                RestoreTrainerSpeedOverride(scsInst);
+            }
+            s_customSlotsEnabled = enabled;
+            if (!enabled)
+            {
+                s_customPauseSpeed = 0f;
+                s_customSlot0Speed = 1f;
+                s_customSlot1Speed = 2f;
+                s_customSlot2Speed = 3f;
+                if (scsInst != null)
+                {
+                    WriteSlotFieldSpeed(scsInst, 0, s_origNormSpd > 0.05f ? s_origNormSpd : 1f);
+                    WriteSlotFieldSpeed(scsInst, 1, s_origFastSpd > 0.05f ? s_origFastSpd : 2f);
+                    WriteSlotFieldSpeed(scsInst, 2, s_origUltraSpd > 0.05f ? s_origUltraSpd : 3f);
+                }
+            }
+            else
+            {
+                s_customPauseSpeed = pauseSpd;
+                s_customSlot0Speed = s0;
+                s_customSlot1Speed = s1;
+                s_customSlot2Speed = s2;
+                if (scsInst != null)
+                {
+                    WriteSlotFieldSpeed(scsInst, 0, s0);
+                    WriteSlotFieldSpeed(scsInst, 1, s1);
+                    WriteSlotFieldSpeed(scsInst, 2, s2);
+                }
+            }
+            if (scsInst != null)
+            {
+                try { if (s_mScsOnChanged != null) s_mScsOnChanged.Invoke(scsInst, null); } catch { }
+            }
+            SyncSpeedControlFrame();
+        }
+
         static string CmdSpeedCtl(string arg)
         {
             SyncSpeedControlFrame();
@@ -14651,7 +16616,7 @@ namespace ONIPreviewHelper
             {
                 bool p0; int curSlot; float curSpd;
                 ReadSpeedControlState(inst, out p0, out curSlot, out curSpd);
-                int nextSlot = (Math.Abs(curSpd - 1f) > 0.05f && curSpd < 1f) ? 0 : ((curSlot + 1) % 3);
+                int nextSlot = (!s_customSlotsEnabled && Math.Abs(curSpd - 1f) > 0.05f && curSpd < 1f) ? 0 : ((curSlot + 1) % 3);
                 RestoreTrainerSpeedOverride(inst);
                 s_lastKnownSpeedSlot = nextSlot;
                 try { if (s_mScsPlaySound != null) s_mScsPlaySound.Invoke(inst, new object[] { (float)(nextSlot + 1) }); } catch { }
@@ -14674,6 +16639,19 @@ namespace ONIPreviewHelper
                 if (!float.TryParse(sub.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out spd))
                     return "ERR bad-speed";
                 ApplyManagedGameSpeed(spd);
+            }
+            else if (sub.StartsWith("slots:", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] segs = sub.Substring(6).Trim().Split('|');
+                if (segs.Length < 5) return "ERR bad-slots";
+                int en = 0;
+                float pSpd = 0f, s0 = 1f, s1 = 2f, s2 = 3f;
+                int.TryParse(segs[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out en);
+                float.TryParse(segs[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out pSpd);
+                float.TryParse(segs[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out s0);
+                float.TryParse(segs[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out s1);
+                float.TryParse(segs[4].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out s2);
+                ApplyCustomSpeedSlots(inst, en != 0, pSpd, s0, s1, s2);
             }
 
             bool paused; int slot; float activeSpd;
@@ -14969,7 +16947,7 @@ namespace ONIPreviewHelper
                 object pObj = ReadGridObjectAt(cell, s_layerPlant);
                 if (IsUnityAlive(pObj)) ents.Add("植物:" + SanitizeFieldToken(ReadBuildingDisplayName(pObj, ReadPrefabName(pObj))));
                 object pkHead = ReadGridObjectAt(cell, s_layerPickupables);
-                if (IsUnityAlive(pkHead)) ents.Add("杂物:" + SanitizeFieldToken(ReadBuildingDisplayName(pkHead, ReadPrefabName(pkHead))));
+                if (IsUnityAlive(pkHead)) ents.Add("碎片:" + SanitizeFieldToken(ReadBuildingDisplayName(pkHead, ReadPrefabName(pkHead))));
                 entitiesStr = string.Join("^", ents.ToArray());
             }
             catch { }
@@ -16283,6 +18261,515 @@ namespace ONIPreviewHelper
                 Console.Error.WriteLine("FATAL: " + inner.GetType().Name + ": " + inner.Message);
                 return 11;
             }
+        }
+
+        // ==================== Mod 管理器与 Steam 更新（双运行时纯反射） ====================
+
+        static object GetKModManager()
+        {
+            try
+            {
+                string _eaErr;
+                if (s_asmCs == null) InitAssemblies(out _eaErr);
+                if (s_asmCs == null) return null;
+                Type tGlobal = s_asmCs.GetType("Global", false);
+                if (tGlobal == null) return null;
+                PropertyInfo pInst = tGlobal.GetProperty("Instance", ALL);
+                FieldInfo fInst = tGlobal.GetField("Instance", ALL);
+                object g = pInst != null ? pInst.GetValue(null, null) : (fInst != null ? fInst.GetValue(null) : null);
+                if (g == null) return null;
+                FieldInfo fMgr = tGlobal.GetField("modManager", ALL);
+                if (fMgr != null) return fMgr.GetValue(g);
+                PropertyInfo pMgr = tGlobal.GetProperty("modManager", ALL);
+                return pMgr != null ? pMgr.GetValue(g, null) : null;
+            }
+            catch { return null; }
+        }
+
+        static string GetKModsDirectory()
+        {
+            try
+            {
+                string _eaErr;
+                if (s_asmCs == null) InitAssemblies(out _eaErr);
+                Type tMgr = s_asmCs != null ? s_asmCs.GetType("KMod.Manager", false) : null;
+                if (tMgr != null)
+                {
+                    MethodInfo mDir = tMgr.GetMethod("GetDirectory", ALL, null, Type.EmptyTypes, null);
+                    if (mDir != null)
+                    {
+                        string d = mDir.Invoke(null, null) as string;
+                        if (!string.IsNullOrEmpty(d)) return d;
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        static bool IsSelfTrainerMod(string id, string staticId)
+        {
+            return string.Equals(staticId, "ONITrainerMod", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "3858103753", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "ONITrainer", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static void ResolveSteamUgcApi(out Type tSteamUgc, out ConstructorInfo cPubId, out MethodInfo mGetState, out MethodInfo mGetInstall, out MethodInfo mDownload)
+        {
+            tSteamUgc = null;
+            cPubId = null;
+            mGetState = null;
+            mGetInstall = null;
+            mDownload = null;
+            try
+            {
+                Assembly[] asms = AppDomain.CurrentDomain.GetAssemblies();
+                Type tPubId = null;
+                for (int i = 0; i < asms.Length; i++)
+                {
+                    if (tSteamUgc == null) tSteamUgc = asms[i].GetType("Steamworks.SteamUGC", false);
+                    if (tPubId == null) tPubId = asms[i].GetType("Steamworks.PublishedFileId_t", false);
+                    if (tSteamUgc != null && tPubId != null) break;
+                }
+                if (tSteamUgc == null || tPubId == null) return;
+                cPubId = tPubId.GetConstructor(new Type[] { typeof(ulong) });
+                mGetState = tSteamUgc.GetMethod("GetItemState", ALL, null, new Type[] { tPubId }, null);
+                mDownload = tSteamUgc.GetMethod("DownloadItem", ALL, null, new Type[] { tPubId, typeof(bool) }, null);
+                MethodInfo[] ms = tSteamUgc.GetMethods(ALL);
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    if (ms[i].Name == "GetItemInstallInfo" && ms[i].GetParameters().Length == 5)
+                    {
+                        mGetInstall = ms[i];
+                        break;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static string CmdModList()
+        {
+            object mgr = GetKModManager();
+            if (mgr == null) return "ERR no-mod-manager";
+            Type tMgr = mgr.GetType();
+            FieldInfo fMods = tMgr.GetField("mods", ALL);
+            FieldInfo fDirty = tMgr.GetField("dirty", ALL);
+            IList mods = fMods != null ? (fMods.GetValue(mgr) as IList) : null;
+            if (mods == null) return "ERR no-mods-list";
+            bool dirty = false;
+            try { if (fDirty != null) dirty = Convert.ToBoolean(fDirty.GetValue(mgr), CultureInfo.InvariantCulture); } catch { }
+
+            Type tSteamUgc; ConstructorInfo cPubId; MethodInfo mGetState, mGetInstall, mDownload;
+            ResolveSteamUgcApi(out tSteamUgc, out cPubId, out mGetState, out mGetInstall, out mDownload);
+            bool steamReady = (tSteamUgc != null && cPubId != null && mGetState != null);
+
+            StringBuilder sb = new StringBuilder(4096);
+            sb.Append("OK dirty:").Append(dirty ? "1" : "0")
+              .Append("|steamReady:").Append(steamReady ? "1" : "0")
+              .Append("|dir:").Append(GetKModsDirectory().Replace('|', '/'));
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                object mod = mods[i];
+                if (mod == null) continue;
+                Type tm = mod.GetType();
+                FieldInfo fLabel = tm.GetField("label", ALL);
+                object label = fLabel != null ? fLabel.GetValue(mod) : null;
+                if (label == null) continue;
+                Type tl = label.GetType();
+
+                FieldInfo fPlat = tl.GetField("distribution_platform", ALL);
+                FieldInfo fId = tl.GetField("id", ALL);
+                FieldInfo fTitle = tl.GetField("title", ALL);
+                FieldInfo fVer = tl.GetField("version", ALL);
+                PropertyInfo pPath = tl.GetProperty("install_path", ALL);
+
+                string plat = fPlat != null ? (fPlat.GetValue(label) != null ? fPlat.GetValue(label).ToString() : "Local") : "Local";
+                string id = fId != null ? (fId.GetValue(label) as string ?? "") : "";
+                string title = fTitle != null ? (fTitle.GetValue(label) as string ?? id) : id;
+                long instTs = 0;
+                try { if (fVer != null) instTs = Convert.ToInt64(fVer.GetValue(label), CultureInfo.InvariantCulture); } catch { }
+                string installPath = "";
+                try { if (pPath != null) installPath = pPath.GetValue(label, null) as string ?? ""; } catch { }
+
+                PropertyInfo pStatic = tm.GetProperty("staticID", ALL);
+                FieldInfo fStatic = tm.GetField("<staticID>k__BackingField", ALL);
+                string staticId = pStatic != null ? (pStatic.GetValue(mod, null) as string ?? "") : (fStatic != null ? (fStatic.GetValue(mod) as string ?? "") : "");
+
+                bool enabled = false;
+                try
+                {
+                    MethodInfo mIsEn = tm.GetMethod("IsEnabledForActiveDlc", ALL, null, Type.EmptyTypes, null);
+                    if (mIsEn != null) enabled = (bool)mIsEn.Invoke(mod, null);
+                    else
+                    {
+                        FieldInfo fEn = tm.GetField("enabled", ALL);
+                        if (fEn != null) enabled = Convert.ToBoolean(fEn.GetValue(mod), CultureInfo.InvariantCulture);
+                    }
+                }
+                catch { }
+                bool active = false;
+                try
+                {
+                    MethodInfo mAct = tm.GetMethod("IsActive", ALL, null, Type.EmptyTypes, null);
+                    if (mAct != null) active = (bool)mAct.Invoke(mod, null);
+                }
+                catch { }
+
+                string status = "ok";
+                try
+                {
+                    FieldInfo fSt = tm.GetField("status", ALL);
+                    if (fSt != null && fSt.GetValue(mod) != null) status = fSt.GetValue(mod).ToString();
+                }
+                catch { }
+                string compat = "OK";
+                try
+                {
+                    FieldInfo fCp = tm.GetField("contentCompatability", ALL);
+                    if (fCp != null && fCp.GetValue(mod) != null) compat = fCp.GetValue(mod).ToString();
+                }
+                catch { }
+                int crashes = 0;
+                try
+                {
+                    FieldInfo fCr = tm.GetField("crash_count", ALL);
+                    if (fCr != null) crashes = Convert.ToInt32(fCr.GetValue(mod), CultureInfo.InvariantCulture);
+                }
+                catch { }
+                string verStr = "";
+                try
+                {
+                    FieldInfo fPmi = tm.GetField("packagedModInfo", ALL);
+                    object pmi = fPmi != null ? fPmi.GetValue(mod) : null;
+                    if (pmi != null)
+                    {
+                        PropertyInfo pv = pmi.GetType().GetProperty("version", ALL);
+                        if (pv != null) verStr = pv.GetValue(pmi, null) as string ?? "";
+                    }
+                }
+                catch { }
+
+                long steamTs = 0;
+                string updState = string.Equals(plat, "Steam", StringComparison.OrdinalIgnoreCase) ? "ok" : "local";
+                ulong pubIdVal;
+                if (steamReady && string.Equals(plat, "Steam", StringComparison.OrdinalIgnoreCase) && ulong.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out pubIdVal))
+                {
+                    try
+                    {
+                        object pubId = cPubId.Invoke(new object[] { pubIdVal });
+                        uint itemState = Convert.ToUInt32(mGetState.Invoke(null, new object[] { pubId }), CultureInfo.InvariantCulture);
+                        if ((itemState & 48u) != 0u) updState = "downloading";
+                        else if ((itemState & 8u) != 0u) updState = "outdated";
+
+                        if (mGetInstall != null)
+                        {
+                            object[] args = new object[] { pubId, (ulong)0, "", (uint)1024, (uint)0 };
+                            bool ok = (bool)mGetInstall.Invoke(null, args);
+                            if (ok) steamTs = Convert.ToInt64(args[4], CultureInfo.InvariantCulture);
+                        }
+                        if (updState == "ok" && steamTs > 0 && instTs > 1000000000L && steamTs > instTs)
+                            updState = "outdated";
+                    }
+                    catch { }
+                }
+
+                title = title.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                installPath = installPath.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                verStr = verStr.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+
+                sb.Append('\n')
+                  .Append(i.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(plat).Append('\t')
+                  .Append(id).Append('\t')
+                  .Append(staticId).Append('\t')
+                  .Append(enabled ? "1" : "0").Append('\t')
+                  .Append(active ? "1" : "0").Append('\t')
+                  .Append(status).Append('\t')
+                  .Append(compat).Append('\t')
+                  .Append(crashes.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(verStr).Append('\t')
+                  .Append(instTs.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(steamTs.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                  .Append(updState).Append('\t')
+                  .Append(installPath).Append('\t')
+                  .Append(title);
+            }
+            return sb.ToString();
+        }
+
+        static void SetModEnabledHelper(object mgr, object mod, object label, bool enable)
+        {
+            Type tMgr = mgr.GetType();
+            MethodInfo mEn = null;
+            MethodInfo[] ms = tMgr.GetMethods(ALL);
+            for (int i = 0; i < ms.Length; i++)
+            {
+                if (ms[i].Name == "EnableMod" && ms[i].GetParameters().Length == 3)
+                {
+                    mEn = ms[i];
+                    break;
+                }
+            }
+            if (mEn != null)
+            {
+                mEn.Invoke(mgr, new object[] { label, enable, null });
+                return;
+            }
+            MethodInfo mSet = mod.GetType().GetMethod("SetEnabledForActiveDlc", ALL, null, new Type[] { typeof(bool) }, null);
+            if (mSet != null) mSet.Invoke(mod, new object[] { enable });
+        }
+
+        static void MarkDirtyAndSave(object mgr)
+        {
+            Type tMgr = mgr.GetType();
+            FieldInfo fDirty = tMgr.GetField("dirty", ALL);
+            if (fDirty != null) { try { fDirty.SetValue(mgr, true); } catch { } }
+            MethodInfo mSave = tMgr.GetMethod("Save", ALL, null, Type.EmptyTypes, null);
+            if (mSave != null) { try { mSave.Invoke(mgr, null); } catch { } }
+        }
+
+        static string CmdModToggle(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            if (ps.Length < 3) return "ERR args";
+            string targetPlat = ps[0].Trim();
+            string targetId = ps[1].Trim();
+            bool enable = ps[2].Trim() == "1";
+
+            object mgr = GetKModManager();
+            if (mgr == null) return "ERR no-mod-manager";
+            IList mods = mgr.GetType().GetField("mods", ALL).GetValue(mgr) as IList;
+            if (mods == null) return "ERR no-mods-list";
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                object mod = mods[i];
+                if (mod == null) continue;
+                object label = mod.GetType().GetField("label", ALL).GetValue(mod);
+                if (label == null) continue;
+                string id = label.GetType().GetField("id", ALL).GetValue(label) as string ?? "";
+                string plat = label.GetType().GetField("distribution_platform", ALL).GetValue(label).ToString();
+                if (string.Equals(id, targetId, StringComparison.OrdinalIgnoreCase) &&
+                    (targetPlat.Length == 0 || string.Equals(plat, targetPlat, StringComparison.OrdinalIgnoreCase)))
+                {
+                    SetModEnabledHelper(mgr, mod, label, enable);
+                    MarkDirtyAndSave(mgr);
+                    return "OK enabled:" + (enable ? "1" : "0");
+                }
+            }
+            return "ERR not-found";
+        }
+
+        static string CmdModEnableAll(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            bool enable = ps.Length >= 1 && ps[0].Trim() == "1";
+            bool keepSelf = ps.Length < 2 || ps[1].Trim() != "0";
+
+            object mgr = GetKModManager();
+            if (mgr == null) return "ERR no-mod-manager";
+            IList mods = mgr.GetType().GetField("mods", ALL).GetValue(mgr) as IList;
+            if (mods == null) return "ERR no-mods-list";
+
+            int changed = 0;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                object mod = mods[i];
+                if (mod == null) continue;
+                Type tm = mod.GetType();
+                object label = tm.GetField("label", ALL).GetValue(mod);
+                if (label == null) continue;
+                string id = label.GetType().GetField("id", ALL).GetValue(label) as string ?? "";
+                PropertyInfo pStatic = tm.GetProperty("staticID", ALL);
+                string staticId = pStatic != null ? (pStatic.GetValue(mod, null) as string ?? "") : "";
+                if (!enable && keepSelf && IsSelfTrainerMod(id, staticId)) continue;
+                SetModEnabledHelper(mgr, mod, label, enable);
+                changed++;
+            }
+            MarkDirtyAndSave(mgr);
+            return "OK changed:" + changed.ToString(CultureInfo.InvariantCulture);
+        }
+
+        static string CmdModMove(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            int fromIdx, toIdx;
+            if (ps.Length < 2 || !int.TryParse(ps[0].Trim(), out fromIdx) || !int.TryParse(ps[1].Trim(), out toIdx))
+                return "ERR args";
+
+            object mgr = GetKModManager();
+            if (mgr == null) return "ERR no-mod-manager";
+            MethodInfo mReinsert = null;
+            MethodInfo[] ms = mgr.GetType().GetMethods(ALL);
+            for (int i = 0; i < ms.Length; i++)
+            {
+                if (ms[i].Name == "Reinsert" && ms[i].GetParameters().Length == 4)
+                {
+                    mReinsert = ms[i];
+                    break;
+                }
+            }
+            if (mReinsert == null) return "ERR no-reinsert";
+            mReinsert.Invoke(mgr, new object[] { fromIdx, toIdx, false, null });
+            MarkDirtyAndSave(mgr);
+            return "OK moved";
+        }
+
+        static void CopyDirRecursiveSafe(string srcDir, string dstDir)
+        {
+            if (!Directory.Exists(srcDir)) return;
+            Directory.CreateDirectory(dstDir);
+            string[] files = Directory.GetFiles(srcDir);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string dst = Path.Combine(dstDir, Path.GetFileName(files[i]));
+                try { File.Copy(files[i], dst, true); }
+                catch { }
+            }
+            string[] dirs = Directory.GetDirectories(srcDir);
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                CopyDirRecursiveSafe(dirs[i], Path.Combine(dstDir, Path.GetFileName(dirs[i])));
+            }
+        }
+
+        static string CmdModUpdate(string arg)
+        {
+            string mode = (arg ?? "").Trim();
+            if (mode.Length == 0) mode = "outdated";
+
+            object mgr = GetKModManager();
+            if (mgr == null) return "ERR no-mod-manager";
+            IList mods = mgr.GetType().GetField("mods", ALL).GetValue(mgr) as IList;
+            if (mods == null) return "ERR no-mods-list";
+
+            Type tSteamUgc; ConstructorInfo cPubId; MethodInfo mGetState, mGetInstall, mDownload;
+            ResolveSteamUgcApi(out tSteamUgc, out cPubId, out mGetState, out mGetInstall, out mDownload);
+            if (tSteamUgc == null || cPubId == null || mGetState == null)
+                return "ERR steam-unavailable";
+
+            MethodInfo mReinstall = mgr.GetType().GetMethod("Reinstall", ALL);
+            int requested = 0, synced = 0, downloading = 0;
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                object mod = mods[i];
+                if (mod == null) continue;
+                Type tm = mod.GetType();
+                object label = tm.GetField("label", ALL).GetValue(mod);
+                if (label == null) continue;
+                Type tl = label.GetType();
+                string plat = tl.GetField("distribution_platform", ALL).GetValue(label).ToString();
+                if (!string.Equals(plat, "Steam", StringComparison.OrdinalIgnoreCase)) continue;
+                string id = tl.GetField("id", ALL).GetValue(label) as string ?? "";
+                ulong pubIdVal;
+                if (!ulong.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out pubIdVal)) continue;
+
+                bool singleMatch = string.Equals(id, mode, StringComparison.OrdinalIgnoreCase);
+                if (!singleMatch && !string.Equals(mode, "all", StringComparison.OrdinalIgnoreCase) && !string.Equals(mode, "outdated", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                object pubId = cPubId.Invoke(new object[] { pubIdVal });
+                uint state = 0u;
+                try { state = Convert.ToUInt32(mGetState.Invoke(null, new object[] { pubId }), CultureInfo.InvariantCulture); } catch { }
+                long instTs = 0;
+                try { instTs = Convert.ToInt64(tl.GetField("version", ALL).GetValue(label), CultureInfo.InvariantCulture); } catch { }
+                long steamTs = 0;
+                string steamFolder = "";
+                if (mGetInstall != null)
+                {
+                    try
+                    {
+                        object[] args = new object[] { pubId, (ulong)0, "", (uint)1024, (uint)0 };
+                        if ((bool)mGetInstall.Invoke(null, args))
+                        {
+                            steamFolder = args[2] as string ?? "";
+                            steamTs = Convert.ToInt64(args[4], CultureInfo.InvariantCulture);
+                        }
+                    }
+                    catch { }
+                }
+
+                bool isOutdated = ((state & 8u) != 0u) || (steamTs > 0 && instTs > 1000000000L && steamTs > instTs);
+                if (string.Equals(mode, "outdated", StringComparison.OrdinalIgnoreCase) && !isOutdated) continue;
+
+                if (mDownload != null)
+                {
+                    try
+                    {
+                        mDownload.Invoke(null, new object[] { pubId, true });
+                        requested++;
+                    }
+                    catch { }
+                }
+
+                uint stateAfter = state;
+                try { stateAfter = Convert.ToUInt32(mGetState.Invoke(null, new object[] { pubId }), CultureInfo.InvariantCulture); } catch { }
+                if ((stateAfter & 48u) != 0u) downloading++;
+
+                if (!string.IsNullOrEmpty(steamFolder) && Directory.Exists(steamFolder) && (singleMatch || isOutdated || steamTs > instTs))
+                {
+                    try
+                    {
+                        PropertyInfo pPath = tl.GetProperty("install_path", ALL);
+                        string dstPath = pPath != null ? (pPath.GetValue(label, null) as string ?? "") : "";
+                        if (!string.IsNullOrEmpty(dstPath))
+                        {
+                            CopyDirRecursiveSafe(steamFolder, dstPath);
+                            FieldInfo fVer = tl.GetField("version", ALL);
+                            if (fVer != null && steamTs > 0) fVer.SetValue(label, steamTs);
+                            tm.GetField("label", ALL).SetValue(mod, label);
+                            synced++;
+                        }
+                    }
+                    catch
+                    {
+                        if (mReinstall != null) { try { mReinstall.Invoke(mgr, new object[] { mod }); } catch { } }
+                    }
+                }
+            }
+
+            if (synced > 0) MarkDirtyAndSave(mgr);
+            bool dirty = false;
+            try { dirty = Convert.ToBoolean(mgr.GetType().GetField("dirty", ALL).GetValue(mgr), CultureInfo.InvariantCulture); } catch { }
+            return string.Format(CultureInfo.InvariantCulture, "OK requested:{0}|synced:{1}|downloading:{2}|dirty:{3}",
+                requested, synced, downloading, dirty ? "1" : "0");
+        }
+
+        static string CmdModPresetApply(string arg)
+        {
+            string[] ps = (arg ?? "").Split('|');
+            if (ps.Length < 2) return "ERR args";
+            bool keepSelf = ps[0].Trim() != "0";
+            string[] rawKeys = ps[1].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            HashSet<string> keySet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < rawKeys.Length; i++) keySet.Add(rawKeys[i].Trim());
+
+            object mgr = GetKModManager();
+            if (mgr == null) return "ERR no-mod-manager";
+            IList mods = mgr.GetType().GetField("mods", ALL).GetValue(mgr) as IList;
+            if (mods == null) return "ERR no-mods-list";
+
+            int enCount = 0, disCount = 0;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                object mod = mods[i];
+                if (mod == null) continue;
+                Type tm = mod.GetType();
+                object label = tm.GetField("label", ALL).GetValue(mod);
+                if (label == null) continue;
+                string id = label.GetType().GetField("id", ALL).GetValue(label) as string ?? "";
+                PropertyInfo pStatic = tm.GetProperty("staticID", ALL);
+                string staticId = pStatic != null ? (pStatic.GetValue(mod, null) as string ?? "") : "";
+                bool want = keySet.Contains(id) || (!string.IsNullOrEmpty(staticId) && keySet.Contains(staticId));
+                if (!want && keepSelf && IsSelfTrainerMod(id, staticId)) want = true;
+                SetModEnabledHelper(mgr, mod, label, want);
+                if (want) enCount++; else disCount++;
+            }
+            MarkDirtyAndSave(mgr);
+            return string.Format(CultureInfo.InvariantCulture, "OK enabled:{0}|disabled:{1}", enCount, disCount);
         }
     }
 }

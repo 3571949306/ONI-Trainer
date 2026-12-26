@@ -392,7 +392,7 @@ namespace ONITrainer.Features
             if (!string.Equals(_lastPollErr, msg, StringComparison.Ordinal))
             {
                 _lastPollErr = msg;
-                if (_log != null) _log("[工坊] 全图覆盖层采样失败：" + msg);
+                if (_log != null) _log("[工坊] 实时元素地图浮窗采样失败：" + msg);
             }
         }
 

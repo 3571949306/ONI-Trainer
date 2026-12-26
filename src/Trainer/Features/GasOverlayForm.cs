@@ -58,7 +58,7 @@ namespace ONITrainer.Features
             _log = log;
             _getGamePid = getGamePid;
 
-            Text = "气体覆盖层 · 只读压力与温度（工坊功能）";
+            Text = "气体分布浮窗 · 只读压力与温度（工坊功能）";
             ClientSize = new Size(920, 648);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
@@ -79,7 +79,7 @@ namespace ONITrainer.Features
             if (_bridge != null)
             {
                 _timer = new System.Threading.Timer(Poll, null, 150, 400);
-                if (_log != null) _log("[工坊] 气体覆盖层已打开（2.5 Hz 只读采样）");
+                if (_log != null) _log("[工坊] 气体分布浮窗已打开（2.5 Hz 只读采样）");
             }
         }
 
@@ -93,7 +93,7 @@ namespace ONITrainer.Features
             Panel dot = new Panel { Location = new Point(12, 10), Size = new Size(8, 8), BackColor = C(ACC), Cursor = Cursors.SizeAll };
             Label hdrTitle = new Label
             {
-                Text = "气体覆盖层 · 压力与温度",
+                Text = "气体分布浮窗 · 压力与温度",
                 ForeColor = C(0xDCE4EE),
                 BackColor = Color.Transparent,
                 Font = _fontSmall,
@@ -456,7 +456,7 @@ namespace ONITrainer.Features
             if (!string.Equals(_lastPollErr, msg, StringComparison.Ordinal))
             {
                 _lastPollErr = msg;
-                if (_log != null) _log("[工坊] 气体覆盖层采样失败：" + msg);
+                if (_log != null) _log("[工坊] 气体分布浮窗采样失败：" + msg);
             }
         }
 

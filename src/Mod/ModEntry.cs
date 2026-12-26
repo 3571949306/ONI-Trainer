@@ -9,7 +9,7 @@ namespace ONITrainerMod
 {
     public sealed class ModEntry : UserMod2
     {
-        const string ModVersion = "2.7.3";
+        const string ModVersion = "2.8.0";
         const string ModStaticId = "ONITrainerMod";
         const string WorkshopItemId = "3858103753";
 
@@ -17,6 +17,7 @@ namespace ONITrainerMod
         public static bool IsMoonoRuntime;
         public static bool KInputPatched;
         public static bool VirtualInputPatched;
+        public static bool HotkeyBlockPatched;
         public static bool ModDiffPatched;
         public static bool SaveFootprintPatched;
 
@@ -147,6 +148,20 @@ namespace ONITrainerMod
                 catch (Exception ex)
                 {
                     Debug.LogWarning("[ONITrainerMod] Input patch 3 skipped: " + ex.Message);
+                }
+
+                try
+                {
+                    MethodInfo mQueueBtn = AccessTools.Method(
+                        typeof(KInputController),
+                        "QueueButtonEvent",
+                        new Type[] { typeof(KInputController.KeyDef), typeof(bool) });
+                    if (mQueueBtn != null && harmony.Patch(mQueueBtn, prefix: new HarmonyMethod(typeof(ModEntry), "QueueButtonEventPrefix")) != null)
+                        HotkeyBlockPatched = true;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[ONITrainerMod] Hotkey block patch skipped: " + ex.Message);
                 }
 
                 try
@@ -337,6 +352,20 @@ namespace ONITrainerMod
         static void SyncInputPostfix()
         {
             ModHost.SyncInputIsolationFromPatch();
+        }
+
+        static bool QueueButtonEventPrefix(KInputController.KeyDef key_def, bool is_down)
+        {
+            try
+            {
+                if (!is_down || key_def == null || key_def.mModifier != Modifier.None)
+                    return true;
+                return !ModHost.ShouldBlockConflictingGameKey(key_def.mKeyCode);
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         static bool DetectMoonoRuntime()

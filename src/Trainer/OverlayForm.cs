@@ -47,6 +47,8 @@ namespace ONITrainer
         public Action MergeDebrisQuick { get; set; }
         public Action<FeatureId> ToggleWorkshopFeature { get; set; }
         public Action CloseAllWorkshopOverlays { get; set; }
+        public Action ClearDismissibleNotifications { get; set; }
+        public Action OpenSpeedSettings { get; set; }
         public Action OpenImmigrantsReroll { get; set; }
         public Action OpenDupeEditor { get; set; }
         public Action OpenResearchQueue { get; set; }
@@ -64,6 +66,7 @@ namespace ONITrainer
         readonly Font _fontChip = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold);
         readonly Timer _refreshTimer;
         readonly OverlayTopMostGuard _topGuard;
+        readonly ToolTip _tip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 300, ShowAlways = true };
 
         Panel _capsuleRoot;
         Panel _capsuleDot;
@@ -383,7 +386,7 @@ namespace ONITrainer
 
         void BuildTabDupe(Panel page)
         {
-            string[] row1 = { "不饿/满电", "不困", "不内急" };
+            string[] row1 = { "不饿/满电", "不困", "不涨膀胱" };
             for (int i = 0; i < 3; i++)
             {
                 int bit = i;
@@ -470,7 +473,7 @@ namespace ONITrainer
             bStudy.Click += (s, e) => RunAction(_ctx.StudyAllGeysers);
             page.Controls.Add(bStudy);
 
-            OverlayChipButton bMerge = MakeChip("合并散落物", 132, 68, 126, 26);
+            OverlayChipButton bMerge = MakeChip("合并碎片", 132, 68, 126, 26);
             bMerge.Click += (s, e) => RunAction(_ctx.MergeDebrisQuick);
             page.Controls.Add(bMerge);
 
@@ -502,9 +505,12 @@ namespace ONITrainer
             bQueue.Click += (s, e) => RunAction(_ctx.OpenResearchQueue, false);
             page.Controls.Add(bQueue);
 
-            OverlayChipButton bCloseAll = MakeChip("关全浮层", 97, 68, 82, 26);
-            bCloseAll.Click += (s, e) => RunAction(_ctx.CloseAllWorkshopOverlays, false);
-            page.Controls.Add(bCloseAll);
+            OverlayChipButton bClearMsg = MakeChip("清理消息", 97, 68, 82, 26);
+            bClearMsg.Click += (s, e) => RunAction(_ctx.ClearDismissibleNotifications, false);
+            _tip.SetToolTip(bClearMsg, TrainerL10n.T(
+                "清理游戏左侧带 × 的可关闭消息（不影响无 × 的实时警告）",
+                "Clears dismissible left-side notifications (× items only)"));
+            page.Controls.Add(bClearMsg);
 
             OverlayChipButton bMain = MakeChip("主窗口", 182, 68, 76, 26);
             bMain.Click += (s, e) => RunAction(_ctx.ShowMainWindow, false);
@@ -591,6 +597,14 @@ namespace ONITrainer
             ToolStripMenuItem miDockTop = new ToolStripMenuItem("停靠到顶部居中");
             miDockTop.Click += (s, e) => DockTopCenter(true);
             _ctxMenu.Items.Add(miDockTop);
+
+            ToolStripMenuItem miSpeedCfg = new ToolStripMenuItem("速度设置…");
+            miSpeedCfg.Click += (s, e) => { if (_ctx.OpenSpeedSettings != null) _ctx.OpenSpeedSettings(); };
+            _ctxMenu.Items.Add(miSpeedCfg);
+
+            ToolStripMenuItem miCloseAllOv = new ToolStripMenuItem("关闭全部辅助浮窗");
+            miCloseAllOv.Click += (s, e) => { if (_ctx.CloseAllWorkshopOverlays != null) _ctx.CloseAllWorkshopOverlays(); };
+            _ctxMenu.Items.Add(miCloseAllOv);
 
             ToolStripMenuItem miShowMain = new ToolStripMenuItem("打开修改器主窗口");
             miShowMain.Click += (s, e) => { if (_ctx.ShowMainWindow != null) _ctx.ShowMainWindow(); };
