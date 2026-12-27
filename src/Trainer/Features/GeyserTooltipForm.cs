@@ -58,7 +58,7 @@ namespace ONITrainer.Features
             _getGamePid = getGamePid;
 
             Text = "喷泉周期提示 · 工坊功能";
-            ClientSize = new Size(348, 232);
+            ClientSize = new Size(376, 234);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
@@ -108,7 +108,7 @@ namespace ONITrainer.Features
             Panel header = new Panel
             {
                 Location = new Point(0, 0),
-                Size = new Size(348, 26),
+                Size = new Size(376, 26),
                 BackColor = C(CARD),
                 Cursor = Cursors.SizeAll
             };
@@ -120,7 +120,7 @@ namespace ONITrainer.Features
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Bold),
                 Location = new Point(10, 3),
-                Size = new Size(216, 20),
+                Size = new Size(244, 20),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Cursor = Cursors.SizeAll
             };
@@ -129,7 +129,7 @@ namespace ONITrainer.Features
             _btnAlpha = new OverlayChipButton
             {
                 Text = "透62%",
-                Location = new Point(236, 3),
+                Location = new Point(264, 3),
                 Size = new Size(42, 20),
                 Font = new Font("Microsoft YaHei UI", 7.75F, FontStyle.Bold)
             };
@@ -139,7 +139,7 @@ namespace ONITrainer.Features
             _btnRefresh = new OverlayChipButton
             {
                 Text = "刷新",
-                Location = new Point(281, 3),
+                Location = new Point(309, 3),
                 Size = new Size(38, 20),
                 Font = new Font("Microsoft YaHei UI", 7.75F, FontStyle.Bold)
             };
@@ -149,7 +149,7 @@ namespace ONITrainer.Features
             _btnClose = new OverlayChipButton
             {
                 Text = "×",
-                Location = new Point(322, 3),
+                Location = new Point(350, 3),
                 Size = new Size(20, 20),
                 Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold)
             };
@@ -176,14 +176,14 @@ namespace ONITrainer.Features
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 8.25F),
                 Location = new Point(54, 33),
-                Size = new Size(206, 20),
+                Size = new Size(234, 20),
                 AutoEllipsis = true
             });
 
             _btnFocus = new OverlayChipButton
             {
                 Text = "定位镜头",
-                Location = new Point(264, 31),
+                Location = new Point(292, 31),
                 Size = new Size(74, 22),
                 Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold)
             };
@@ -193,7 +193,7 @@ namespace ONITrainer.Features
             _cboGeyser = new ComboBox
             {
                 Location = new Point(10, 57),
-                Size = new Size(328, 23),
+                Size = new Size(356, 23),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = C(CARD),
                 ForeColor = C(TXT),
@@ -207,15 +207,15 @@ namespace ONITrainer.Features
             Panel info = new Panel
             {
                 Location = new Point(10, 85),
-                Size = new Size(328, 116),
+                Size = new Size(356, 116),
                 BackColor = C(CARD)
             };
             Controls.Add(info);
 
-            _lblName = InfoLabel("等待喷泉数据…", 8, 5, 312, 20, TXT, true);
-            _lblYield = InfoLabel("均产 — · 喷发 — · 温度 —", 8, 27, 312, 19, SUB, false);
-            _lblCycle = InfoLabel("喷发 — / 间歇 — · 活跃 — 周期 / 休眠 — 周期", 8, 48, 312, 19, SUB, false);
-            _lblPhase = InfoLabel("当前阶段：—", 8, 71, 206, 20, ACC, true);
+            _lblName = InfoLabel("等待喷泉数据…", 8, 5, 340, 20, TXT, true);
+            _lblYield = InfoLabel("均产 — · 喷发 — · 温度 —", 8, 27, 340, 19, SUB, false);
+            _lblCycle = InfoLabel("喷发 — / 间歇 — · 活跃 — 周期 / 休眠 — 周期", 8, 48, 340, 19, SUB, false);
+            _lblPhase = InfoLabel("当前阶段：—", 8, 71, 234, 20, ACC, true);
             _badgePhase = new UiBadge
             {
                 Text = "等待中",
@@ -223,7 +223,7 @@ namespace ONITrainer.Features
                 BackColor = C(0x252B36),
                 BorderColor = C(BORDER),
                 Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold),
-                Location = new Point(220, 69),
+                Location = new Point(248, 69),
                 Size = new Size(100, 22)
             };
             info.Controls.Add(_lblName);
@@ -231,7 +231,7 @@ namespace ONITrainer.Features
             info.Controls.Add(_lblCycle);
             info.Controls.Add(_lblPhase);
             info.Controls.Add(_badgePhase);
-            _lblPos = InfoLabel("位置：—", 8, 94, 312, 18, SUB, false);
+            _lblPos = InfoLabel("位置：—", 8, 94, 340, 18, SUB, false);
             info.Controls.Add(_lblPos);
 
             _lblStatus = new Label
@@ -243,7 +243,7 @@ namespace ONITrainer.Features
                 TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(6, 0, 4, 0),
                 Location = new Point(10, 206),
-                Size = new Size(328, 20),
+                Size = new Size(356, 20),
                 AutoEllipsis = true
             };
             Controls.Add(_lblStatus);

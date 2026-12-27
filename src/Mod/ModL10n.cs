@@ -170,6 +170,9 @@ namespace ONITrainerMod
             string low = s.ToLowerInvariant();
             if (low.Contains("not-in-save") || low.Contains("not in save"))
                 return T("请先加载一个存档后再试。", "Please load a colony save first.");
+            if (low.Contains("in-save-disabled"))
+                return T("当前位于存档内：高清地图预览、太空星图与喷泉地形筛选需回到游戏主菜单执行（防止干扰当前存档）；分星球特质筛种可直接在存档内全速使用。",
+                    "Unavailable inside a loaded save: HD Map Preview, Starmap, and POI terrain screening require returning to the Main Menu (to protect your live save). Per-planet trait search runs at full speed in-save.");
             if (low.Contains("no-selected-cell"))
                 return T("未选中游戏地图格：请先在游戏地图上左键点击一格（出现白色虚线框），再点生成。",
                     "No map tile selected. Left-click an open tile in-game (white dashed box) before spawning.");

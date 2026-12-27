@@ -34,7 +34,7 @@ namespace ONITrainer.Features
             _log = log;
 
             Text = TrainerL10n.T("模组管理器与统一更新", "Mod Manager & Updater");
-            Size = new Size(940, 640);
+            ClientSize = new Size(940, 640);
             MinimumSize = new Size(800, 520);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = C(BG);
@@ -70,9 +70,9 @@ namespace ONITrainer.Features
 
         void BuildUi()
         {
-            Panel top = new Panel { Dock = DockStyle.Top, Height = 108, BackColor = C(CARD), Padding = new Padding(12) };
+            Panel top = new Panel { Dock = DockStyle.Top, Width = 940, Height = 108, BackColor = C(CARD), Padding = new Padding(12) };
             _lblMode = new Label { Location = new Point(12, 10), Size = new Size(260, 22), ForeColor = C(ACC), Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold) };
-            _lblSummary = new Label { Location = new Point(280, 12), Size = new Size(620, 20), ForeColor = C(SUB), TextAlign = ContentAlignment.MiddleRight, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _lblSummary = new Label { Location = new Point(280, 12), Size = new Size(646, 20), ForeColor = C(SUB), TextAlign = ContentAlignment.MiddleRight, Anchor = AnchorStyles.Top | AnchorStyles.Right, AutoEllipsis = true };
             top.Controls.AddRange(new Control[] { _lblMode, _lblSummary });
 
             Button bRefresh = MakeBtn(TrainerL10n.T("刷新列表", "Refresh"), 12, 38, 86, 28, false);
@@ -107,23 +107,23 @@ namespace ONITrainer.Features
             Controls.Add(top);
 
             // Column header
-            Panel hdr = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = C(0x162426) };
-            hdr.Controls.Add(new Label { Text = "#", Location = new Point(8, 4), Size = new Size(28, 18), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = "启用", Location = new Point(40, 4), Size = new Size(44, 18), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = "来源", Location = new Point(90, 4), Size = new Size(64, 18), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = "模组名称", Location = new Point(160, 4), Size = new Size(340, 18), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = "版本", Location = new Point(510, 4), Size = new Size(92, 18), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = "状态", Location = new Point(612, 4), Size = new Size(260, 18), ForeColor = C(SUB) });
+            Panel hdr = new Panel { Dock = DockStyle.Top, Width = 940, Height = 26, BackColor = C(0x162426) };
+            hdr.Controls.Add(new Label { Text = "#", Location = new Point(8, 4), Size = new Size(28, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = "启用", Location = new Point(40, 4), Size = new Size(44, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = "来源", Location = new Point(90, 4), Size = new Size(64, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = "模组名称", Location = new Point(160, 4), Size = new Size(340, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = "版本", Location = new Point(510, 4), Size = new Size(92, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = "状态", Location = new Point(612, 4), Size = new Size(260, 20), ForeColor = C(SUB) });
             Controls.Add(hdr);
             hdr.BringToFront();
 
             // Footer presets & detail
-            Panel bot = new Panel { Dock = DockStyle.Bottom, Height = 82, BackColor = C(CARD) };
+            Panel bot = new Panel { Dock = DockStyle.Bottom, Width = 940, Height = 82, BackColor = C(CARD) };
             _lblDetail = new Label { Location = new Point(12, 8), Size = new Size(660, 20), ForeColor = C(SUB), AutoEllipsis = true };
-            Button bWs = MakeBtn(TrainerL10n.T("打开工坊页", "Workshop"), 684, 5, 108, 26, false);
+            Button bWs = MakeBtn(TrainerL10n.T("打开工坊页", "Workshop"), 700, 5, 110, 26, false);
             bWs.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             bWs.Click += (s, e) => { ModEntryRow r = SelectedRow(); if (r != null && r.Platform == "Steam") { try { Process.Start("https://steamcommunity.com/sharedfiles/filedetails/?id=" + r.Id); } catch { } } };
-            Button bModDir = MakeBtn(TrainerL10n.T("打开目录", "Folder"), 800, 5, 108, 26, false);
+            Button bModDir = MakeBtn(TrainerL10n.T("打开目录", "Folder"), 818, 5, 110, 26, false);
             bModDir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             bModDir.Click += (s, e) => { ModEntryRow r = SelectedRow(); if (r != null) OpenDir(r.InstallPath); };
             bot.Controls.AddRange(new Control[] { _lblDetail, bWs, bModDir });
@@ -212,24 +212,31 @@ namespace ONITrainer.Features
                 : (!string.Equals(r.Compat, "OK", StringComparison.OrdinalIgnoreCase) ? r.Compat
                 : (r.Active ? "运行中" : (r.Enabled ? "已启用" : "已禁用")))));
             Font f = e.Font ?? Font;
-            using (SolidBrush fg = new SolidBrush(sel ? Color.White : C(TXT)))
-            using (SolidBrush sb = new SolidBrush(C(SUB)))
-            using (SolidBrush ac = new SolidBrush(C(r.Enabled ? ACC : SUB)))
-            using (SolidBrush wn = new SolidBrush(C(r.UpdState == "outdated" ? WARN : SUB)))
-            {
-                e.Graphics.DrawString((r.Index + 1).ToString(), f, sb, new RectangleF(e.Bounds.X + 8, e.Bounds.Y + 4, 28, 20));
-                e.Graphics.DrawString(r.Enabled ? "☑" : "☐", f, ac, new RectangleF(e.Bounds.X + 44, e.Bounds.Y + 4, 34, 20));
-                e.Graphics.DrawString(r.Platform, f, sb, new RectangleF(e.Bounds.X + 90, e.Bounds.Y + 4, 64, 20));
-                e.Graphics.DrawString(r.Title, f, fg, new RectangleF(e.Bounds.X + 160, e.Bounds.Y + 4, 340, 20));
-                e.Graphics.DrawString(string.IsNullOrEmpty(r.VerStr) ? "—" : r.VerStr, f, sb, new RectangleF(e.Bounds.X + 510, e.Bounds.Y + 4, 92, 20));
-                e.Graphics.DrawString(st, f, wn, new RectangleF(e.Bounds.X + 612, e.Bounds.Y + 4, 260, 20));
-            }
+            float s = DpiHelper.GetDpiScale(this);
+            int ty = e.Bounds.Y;
+            int th = e.Bounds.Height;
+            TextFormatFlags tff = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+            TextRenderer.DrawText(e.Graphics, (r.Index + 1).ToString(), f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(8 * s), ty, (int)Math.Round(28 * s), th), C(SUB), tff);
+            TextRenderer.DrawText(e.Graphics, r.Enabled ? "☑" : "☐", f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(44 * s), ty, (int)Math.Round(34 * s), th), C(r.Enabled ? ACC : SUB), tff);
+            TextRenderer.DrawText(e.Graphics, r.Platform, f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(90 * s), ty, (int)Math.Round(64 * s), th), C(SUB), tff);
+            TextRenderer.DrawText(e.Graphics, r.Title, f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(160 * s), ty, (int)Math.Round(340 * s), th), sel ? Color.White : C(TXT), tff);
+            TextRenderer.DrawText(e.Graphics, string.IsNullOrEmpty(r.VerStr) ? "—" : r.VerStr, f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(510 * s), ty, (int)Math.Round(92 * s), th), C(SUB), tff);
+            TextRenderer.DrawText(e.Graphics, st, f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(612 * s), ty, (int)Math.Round(260 * s), th), C(r.UpdState == "outdated" ? WARN : SUB), tff);
         }
 
         void UpdateDetail()
         {
             ModEntryRow r = SelectedRow();
-            _lblDetail.Text = r == null ? "" : ("ID: " + r.Id + "  ·  StaticID: " + r.StaticId + "  ·  " + r.InstallPath);
+            if (r == null) { _lblDetail.Text = ""; return; }
+            string dir = r.InstallPath ?? "";
+            if (dir.Length > 48) dir = "…" + dir.Substring(dir.Length - 46);
+            _lblDetail.Text = "ID: " + r.Id + "  ·  " + r.StaticId + "  ·  " + dir;
         }
 
         void ToggleSelected()

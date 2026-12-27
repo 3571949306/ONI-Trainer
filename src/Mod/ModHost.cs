@@ -36,6 +36,7 @@ namespace ONITrainerMod
         const int WIN_CREATURESPAWN = 26023;
         const int WIN_QUICKBAR = 26024;
         const int WIN_MODMGR = 26025;
+        const int WIN_DLCMGR = 26026;
 
         bool _showMain;
         bool _showSpeedCfg;
@@ -70,6 +71,8 @@ namespace ONITrainerMod
         bool _quickBarShaded;
         bool _showModMgr;
         bool _modMgrShaded;
+        bool _showDlcMgr;
+        bool _dlcMgrShaded;
 
         bool _infoShaded;
         bool _geyserShaded;
@@ -163,6 +166,7 @@ namespace ONITrainerMod
         Rect _creatureSpawnRect;
         Rect _quickBarRect;
         Rect _modMgrRect;
+        Rect _dlcMgrRect;
 
         readonly List<string> _logs = new List<string>();
         Vector2 _logScroll;
@@ -276,7 +280,7 @@ namespace ONITrainerMod
             _dupeSkillRect = new Rect(ModStorage.DupeSkillX, ModStorage.DupeSkillY, 480f, 420f);
             _geyserEditRect = new Rect(ModStorage.GeyserEditX, ModStorage.GeyserEditY, 900f, 580f);
             _diagRect = new Rect(ModStorage.DiagX, ModStorage.DiagY, 900f, 540f);
-            _seedRect = new Rect(ModStorage.SeedX, ModStorage.SeedY, 940f, 620f);
+            _seedRect = new Rect(ModStorage.SeedX, ModStorage.SeedY, Math.Min(1020f, Math.Max(860f, vw - 24f)), Math.Min(680f, Math.Max(540f, vh - 24f)));
             float epw = Math.Min(840f, Math.Max(700f, vw - 40f));
             float eph = Math.Min(600f, Math.Max(460f, vh - 40f));
             _elemPickerRect = new Rect(ModStorage.ElemPickX, ModStorage.ElemPickY, epw, eph);
@@ -287,6 +291,7 @@ namespace ONITrainerMod
             float mmw = Math.Min(880f, Math.Max(720f, vw - 40f));
             float mmh = Math.Min(580f, Math.Max(460f, vh - 40f));
             _modMgrRect = new Rect(ModStorage.ModMgrX, ModStorage.ModMgrY, mmw, mmh);
+            _dlcMgrRect = new Rect(ModStorage.DlcMgrX, ModStorage.DlcMgrY, Math.Min(680f, Math.Max(600f, vw - 40f)), Math.Min(430f, Math.Max(360f, vh - 60f)));
             InitGuideRect(vw, vh);
         }
 
@@ -354,7 +359,7 @@ namespace ONITrainerMod
                     break;
                 case WIN_SEED:
                     _showSeed = true; _seedShaded = false;
-                    EnsureClustersLoaded();
+                    EnsureSeedCatalogReady();
                     break;
                 case WIN_ELEMPICKER:
                     _showElemPicker = true; _elemPickerShaded = false;
@@ -377,6 +382,10 @@ namespace ONITrainerMod
                 case WIN_MODMGR:
                     _showModMgr = true; _modMgrShaded = false;
                     RefreshModList();
+                    break;
+                case WIN_DLCMGR:
+                    _showDlcMgr = true; _dlcMgrShaded = false;
+                    RefreshDlcList();
                     break;
             }
         }
@@ -482,7 +491,7 @@ namespace ONITrainerMod
                         TryRunSelfTestTrigger();
                 }
 
-                if (_seedSearchActive)
+                if (_seedSearchActive || _seedTraitSearch != null || _seedClusterScanActive)
                     StepSeedSearchFrame();
 
                 HandleGlobalHotkeys();
@@ -539,6 +548,7 @@ namespace ONITrainerMod
                 RefreshAchievementHeader();
                 RefreshUndoStatus();
                 SyncLogisticsToGame(false);
+                StopSeedPoiAndScanOnEnterSave();
                 Log(ModL10n.T("[状态] 已进入殖民地存档 · 功能就绪", "[Ready] Entered colony save · All tools active"), true);
             }
             else
@@ -1238,6 +1248,7 @@ namespace ONITrainerMod
             if (_showCreatureSpawn && EffectiveWindowRect(_creatureSpawnRect, _creatureSpawnShaded).Contains(virtPt)) return true;
             if (_showQuickBar && EffectiveWindowRect(_quickBarRect, _quickBarShaded).Contains(virtPt)) return true;
             if (_showModMgr && EffectiveWindowRect(_modMgrRect, _modMgrShaded).Contains(virtPt)) return true;
+            if (_showDlcMgr && EffectiveWindowRect(_dlcMgrRect, _dlcMgrShaded).Contains(virtPt)) return true;
             if (_inSave)
             {
                 if (ModStorage.ShowInfoCard && EffectiveWindowRect(_infoRect, _infoShaded).Contains(virtPt)) return true;
@@ -1289,6 +1300,7 @@ namespace ONITrainerMod
             if (_showCreatureSpawn && !_creatureSpawnShaded) return true;
             if (_showQuickBar && !_quickBarShaded) return true;
             if (_showModMgr && !_modMgrShaded) return true;
+            if (_showDlcMgr && !_dlcMgrShaded) return true;
             return false;
         }
 
@@ -1711,6 +1723,10 @@ namespace ONITrainerMod
                 ModUiTheme.WindowStyle,
                 delegate(Rect r) { ModStorage.ModMgrX = r.x; ModStorage.ModMgrY = r.y; }, vw, vh);
 
+            DrawManagedWindow(WIN_DLCMGR, _showDlcMgr, ref _dlcMgrRect, _dlcMgrShaded, DrawDlcMgrWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.DlcMgrX = r.x; ModStorage.DlcMgrY = r.y; }, vw, vh);
+
             // 5. Live In-Save Overlays
             if (_inSave)
             {
@@ -2119,6 +2135,8 @@ namespace ONITrainerMod
             ModStorage.QuickBarY = _quickBarRect.y;
             ModStorage.ModMgrX = _modMgrRect.x;
             ModStorage.ModMgrY = _modMgrRect.y;
+            ModStorage.DlcMgrX = _dlcMgrRect.x;
+            ModStorage.DlcMgrY = _dlcMgrRect.y;
             ModStorage.GuideX = _guideRect.x;
             ModStorage.GuideY = _guideRect.y;
             _rectsDirty = false;
@@ -2159,6 +2177,7 @@ namespace ONITrainerMod
                 try { ONIPreviewHelper.Entry.ModExec("CLEANUP 1 1 1 1"); } catch { }
             }
             FlushDirtyRectsIfNeeded(true);
+            StopSeedSearch();
             ModStorage.Save();
         }
 

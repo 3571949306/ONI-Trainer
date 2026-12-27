@@ -144,7 +144,7 @@ namespace ONITrainer
                 Font = _fontReg,
                 AutoEllipsis = true,
                 Location = new Point(18, 32),
-                Size = new Size(520, 20)
+                Size = new Size(524, 20)
             };
             top.Controls.Add(_lblRepoInfo);
 
@@ -211,10 +211,21 @@ namespace ONITrainer
             btnQuery.Click += (s, e) => ReloadList();
             filterBar.Controls.Add(btnQuery);
 
+            Label lblMixNote = new Label
+            {
+                Text = "提示：社区库为无混搭（-0-0-0）种子；粘贴完整坐标会关闭非专属星群的寒霜/史前/水生生态混搭，需保留混搭请点「读取游戏设置」后本地筛选。",
+                ForeColor = C(WARN),
+                Font = _fontReg,
+                AutoEllipsis = true,
+                Location = new Point(16, 102),
+                Size = new Size(868, 20)
+            };
+            Controls.Add(lblMixNote);
+
             _lv = new ListView
             {
-                Location = new Point(16, 102),
-                Size = new Size(868, 400),
+                Location = new Point(16, 126),
+                Size = new Size(868, 376),
                 View = View.Details,
                 FullRowSelect = true,
                 GridLines = true,
@@ -234,12 +245,12 @@ namespace ONITrainer
 
             _lblStatus = new Label
             {
-                Text = "本地快速索引已就绪（开始筛选时会自动秒级检索）",
+                Text = "本地索引就绪（筛选时自动检索）",
                 ForeColor = C(SUB),
                 Font = _fontReg,
                 AutoEllipsis = true,
                 Location = new Point(16, 518),
-                Size = new Size(338, 22)
+                Size = new Size(342, 22)
             };
             Controls.Add(_lblStatus);
 
@@ -290,7 +301,7 @@ namespace ONITrainer
             int pend = CommunitySeedDb.GetPendingUploadCount();
             DateTime? last = CommunitySeedDb.GetLastSyncUtc();
             string lastStr = last.HasValue ? last.Value.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture) : "尚未同步";
-            _lblRepoInfo.Text = string.Format("仓库：{0} · 本地总索引 {1} 条 · 待上传 {2} 条 · 同步：{3}",
+            _lblRepoInfo.Text = string.Format("仓库：{0} · 索引 {1} · 待传 {2} · {3}",
                 TrainerSettings.SeedDbRepo, total, pend, lastStr);
         }
 
@@ -337,7 +348,7 @@ namespace ONITrainer
 
             int clusterCached = _cluster != null ? CommunitySeedDb.LoadClusterSeeds(_cluster.CoordinatePrefix).Count : 0;
             _lblStatus.Text = clusterCached == 0
-                ? "当前星群暂无索引数据：开始筛选会自动记录全部已筛种子，也可点击上方同步社区库。"
+                ? "当前星群暂无索引：筛选时自动记录，或点上方同步。"
                 : string.Format("当前星群已索引 {0} 条 · 匹配 {1} 条（主界面点「开始后台筛选」会直接毫秒级命中）", clusterCached, found.Count);
             _lblStatus.ForeColor = clusterCached == 0 ? C(WARN) : C(ACC);
         }

@@ -85,7 +85,7 @@ namespace ONITrainer.Ui
                 // 不再额外加高矩形，避免压到卡片首行控件。
                 float s = DpiHelper.GetDpiScale();
                 int padX = (int)Math.Round(14 * s);
-                int top = (int)Math.Round(6 * s);
+                int top = (int)Math.Round(5 * s);
                 int h = (int)Math.Round(20 * s);
                 Rectangle tr = new Rectangle(padX, top, Math.Max(10, Width - padX * 2), h);
                 TextRenderer.DrawText(g, Text, Font, tr, ForeColor,

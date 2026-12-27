@@ -589,7 +589,7 @@ namespace ONITrainer.Ui
             A("解锁后自动刷新建造菜单，无需重进；也可按研究计划自动研发", "Build menu refreshes automatically; or auto-research via Research Planner");
             A("打印舱方案…", "Pod Presets...");
             A("无限刷选（持续保持就绪）", "Keep Printing Pod ready");
-            A("工作效率 +", "Work Speed +");
+            A("工作效率 +", "Work +");
             A("不影响成就", "Achievement safe");
             A("5锁全开", "All 5 On");
             A("全关", "None");
@@ -608,7 +608,7 @@ namespace ONITrainer.Ui
             A("一键清理消息", "Clear Notices");
             A("清理消息", "Clear Msgs");
             A("关闭全部辅助浮窗", "Close All Overlays");
-            A("速度设置 · 原版速度替换", "Speed Settings · Native Slot Mapping");
+            A("速度设置 · 原版速度替换", "Speed Settings · Slot Map");
             A("替换游戏左上角 暂停 / 1× / 2× / 3×", "Remap HUD Pause / 1× / 2× / 3×");
             A("替换开关与快捷预设", "Toggle & Quick Presets");
             A("启用游戏原版速度替换（同步生效于左上角按钮、空格 / Tab 切速）", "Enable native speed replacement (HUD buttons & Space / Tab)");
@@ -648,7 +648,7 @@ namespace ONITrainer.Ui
             A("关闭", "Off");
             A("士气加成", "Morale Bonus");
             A("点（普通 / 仿生人均支持）", "pts (Standard & Bionic Dupes)");
-            A("士气需求上限", "Morale Need Cap");
+            A("士气需求上限", "Morale Need");
             A("点（0 = 无需求，不写存档）", "pts (0 = no need, non-persistent)");
             A("工作效率与复制人保护", "Work Speed & Duplicant Protection");
             A("工作效率", "Work Speed");
@@ -659,7 +659,7 @@ namespace ONITrainer.Ui
             A("防死救援", "Anti-Death");
             A("防活埋脱困", "Anti-Burial");
             A("防淹死/窒息", "Anti-Drown");
-            A("防困死回城", "Anti-Trapped");
+            A("防困死回城", "Anti-Trap");
             A("防烫冻/免死", "Anti-Hazard");
             A("一键防死", "Protect All");
             A("立即解救", "Rescue Now");
@@ -668,10 +668,10 @@ namespace ONITrainer.Ui
             A("生存持续锁", "Vital Locks");
             A("开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）", "Enable Anti-Death to auto-rescue dupes from burial, drowning, getting trapped, or thermal death (Bionic supported; keeps normal needs intact)");
             A("不饿/满电", "No Hunger");
-            A("不困", "No Sleep");
+            A("不困", "Rest");
             A("不涨膀胱/无污", "No Bladder");
-            A("不窒息", "No Breath");
-            A("满血/抗辐", "Full HP/Rad");
+            A("不窒息", "Breath");
+            A("满血/抗辐", "HP / Rad");
             A("立即补满全员", "Heal All Now");
             A("深度属性与特质编辑", "Advanced Attributes & Traits");
             A("打开属性与特质编辑器…", "Open Attribute & Trait Editor...");
@@ -728,7 +728,7 @@ namespace ONITrainer.Ui
             A("殖民地诊断与开局规划", "Colony Diagnostics & World Planning");
             A("殖民地卡顿诊断与无损清理…", "Colony Lag Diagnostics & Safe Cleanup...");
             A("开局种子筛选与地图预览…", "World Seed Finder & Map Preview...");
-            A("同格合并碎片、飞行定位与开局规划", "Same-cell debris merge, camera jump & world planning");
+            A("同格合并碎片、飞行定位与开局规划", "Merge debris, jump & world plan");
 
             // Tab 5: Utility Suite (FeaturePage)
             A("进入存档后自动探测可用辅助功能 · 无需安装 Mod · 不修改游戏文件", "Colony utility tools auto-enabled inside a save · No Mod · Game files untouched");
@@ -929,7 +929,7 @@ namespace ONITrainer.Ui
             A("全部类别", "All Types");
             A("水泉/液泉", "Water / Liquid");
             A("气体喷口", "Gas Vents");
-            A("金属火山", "Metal Volcanoes");
+            A("金属火山", "Metal Volc.");
             A("定位镜头", "Focus Camera");
             A("一键全部分析", "Analyze All");
             A("读取存档喷孔中…", "Loading geysers...");
@@ -1026,7 +1026,7 @@ namespace ONITrainer.Ui
             A("筛选控制与结果坐标（粘贴进游戏「坐标」框即可应用）", "Filter Controls & Result Coordinate");
             A("开始后台筛选", "Start Search");
             A("换下一个种子", "Next Seed");
-            A("目的地坐标", "Destination Coordinate");
+            A("目的地坐标", "Coordinate");
             A("复制坐标", "Copy Coord");
             A("复制种子", "Copy Seed");
             A("预览地图", "Preview Map");
@@ -1049,7 +1049,7 @@ namespace ONITrainer.Ui
             A("并行进程", "Workers");
             A("眼冒金星！", "Spaced Out!");
             A("寒霜行星包", "Frosty Planet");
-            A("仿生增幅包", "Bionic Booster");
+            A("仿生增幅包", "Bionic");
             A("史前行星包", "Prehistoric");
             A("汪洋行星包", "Water Planet");
 
@@ -1168,12 +1168,12 @@ namespace ONITrainer.Ui
             A("初始化…", "Initializing...");
 
             A("禁止人力运送 · 自动清扫器优先（工坊功能）", "No Manual Delivery · Sweeper Priority");
-            A("规则模式", "Rule Mode");
+            A("规则模式", "Mode");
             A("按建筑列表禁止（推荐）", "Block Listed Buildings (Recommended)");
             A("全建筑禁止，仅白名单放行", "Block All Except Whitelist");
             A("停用并恢复", "Disable & Restore");
-            A("仅清扫器覆盖到的建筑才禁止手搬", "Only block manual errands when in Auto-Sweeper range");
-            A("紧急/建造/维修/医疗/喂食始终放行", "Always allow Emergency/Build/Repair/Med/Ranch");
+            A("仅清扫器覆盖到的建筑才禁止手搬", "Block only within Sweeper range");
+            A("紧急/建造/维修/医疗/喂食始终放行", "Allow Urgent/Build/Repair/Med/Ranch");
             A("开启时立即中止已在手搬的小人", "Cancel active manual deliveries immediately");
             A("建筑规则（白名单优先级最高）", "Building Rules (Whitelist Highest Priority)");
             A("刷新存档建筑", "Refresh Buildings");
@@ -1303,8 +1303,8 @@ namespace ONITrainer.Ui
             A("全图缺料雷达 · 实时监控", "Shortage Radar · Live Monitor");
             A("设备储量扩容", "Machine Cap");
             A("复制人搬运负重", "Dupe Carry");
-            A("自动清扫器", "Auto-Sweeper");
-            A("快断料自动插队", "Urgent Jump-Queue");
+            A("自动清扫器", "Sweeper");
+            A("快断料自动插队", "Urgent Boost");
             A("仅插队关键设备（发电 / 供氧 / 净水 / 食物 / 畜牧）", "Critical only (Power / O2 / Water / Food / Ranch)");
             A("合并同一台机器的重复待领单（减少小人白跑）", "Merge duplicate idle fetch chores");
             A("每次补货尽量一趟补满（治好小人零碎送一点）", "Fill to full capacity on each delivery");
@@ -1384,6 +1384,25 @@ namespace ONITrainer.Ui
             A("保存当前为方案", "Save Preset");
             A("应用方案", "Apply");
             A("删除方案", "Delete");
+            A("DLC 管理器", "DLC Manager");
+            A("管理与更新", "Management & Updates");
+            A("DLC 管理", "DLC Manager");
+            A("DLC 管理器（扩展与装扮包）", "DLC Manager (Expansions & Cosmetics)");
+            A("识别全部 7 个官方扩展与装扮包，支持一键启用/关闭并重启生效", "Manage all 7 official expansions & cosmetic packs");
+            A("中子装扮包", "Neutronium Cosmetics Pack");
+            A("经典小动物装扮包", "Classic Critter Cosmetics Pack");
+            A("玩法扩展", "Expansion");
+            A("装扮包", "Cosmetic");
+            A("刷新状态", "Refresh");
+            A("全部启用已购", "Enable Owned");
+            A("仅本体(全关)", "Base Only");
+            A("打开配置目录", "Config Dir");
+            A("保存并重启游戏", "Restart Game");
+            A("启用 / 禁用选中", "Toggle Selected");
+            A("启用选中 DLC", "Enable Selected");
+            A("禁用选中 DLC", "Disable Selected");
+            A("选择特质后点「开始后台筛选」；留空后缀默认 -0-0-0（可粘贴游戏坐标）", "Pick traits then click Start Search; empty suffix defaults to -0-0-0");
+            A("本地索引就绪（筛选时自动检索）", "Local index ready (auto-searched during filter)");
         }
     }
 }

@@ -566,6 +566,28 @@ namespace ONITrainerMod
                 return Grade == 4 ? "C" : "-";
             }
         }
+
+        public string FormatYieldShort()
+        {
+            if (!HasGeyserStats) return "";
+            if (AvgYieldGps >= 1000f)
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.##}kg/s", AvgYieldGps / 1000f);
+            return string.Format(CultureInfo.InvariantCulture, "{0:0}g/s", AvgYieldGps);
+        }
+
+        public string FormatDetailLine()
+        {
+            if (!HasGeyserStats)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "({0},{1}) · {2} {3}",
+                    X, Y, ModL10n.T("距起点", "Dist"), DistFromStart);
+            }
+            string g = Grade > 0 ? string.Format(CultureInfo.InvariantCulture, "[{0} {1:0}%] ", GradeText, Percentile) : "";
+            return string.Format(CultureInfo.InvariantCulture,
+                "{0}{1} {2:0.#}g/s · {3:0.#}℃ · {4} {5}",
+                g, ModL10n.T("均产", "Avg"), AvgYieldGps, OutputTempC,
+                ModL10n.T("距", "D"), DistFromStart);
+        }
     }
 
     public sealed class ModMapPreviewData
@@ -583,24 +605,91 @@ namespace ONITrainerMod
         public byte[] ZoneType = new byte[0];
         public readonly List<ModPreviewPoi> Pois = new List<ModPreviewPoi>();
 
-        static readonly Color32[] s_zonePalette = new Color32[]
+        static readonly int[] s_zoneColors = new int[]
         {
-            new Color32(95, 210, 125, 255),   // 0 Temperate / Sandstone
-            new Color32(215, 145, 70, 255),   // 1 HotMarsh
-            new Color32(150, 95, 195, 255),   // 2 Swamp / Marsh
-            new Color32(180, 120, 75, 255),   // 3 Wasteland
-            new Color32(85, 155, 235, 255),   // 4 Frozen
-            new Color32(235, 95, 70, 255),    // 5 Magma
-            new Color32(115, 175, 105, 255),  // 6 Forest
-            new Color32(215, 185, 85, 255),   // 7 Sedimentary / Rust
-            new Color32(75, 195, 200, 255),   // 8 Ocean
-            new Color32(235, 175, 110, 255),  // 9 OilField
-            new Color32(145, 155, 175, 255),  // 10 Space
-            new Color32(175, 230, 110, 255),  // 11 Radioactive
-            new Color32(125, 195, 225, 255),  // 12 Cool / Ice
-            new Color32(190, 130, 210, 255),  // 13 Moo / Metallic
-            new Color32(130, 200, 170, 255),  // 14
+            0x6AB4DF, // 0 FrozenWastes
+            0x9B72CF, // 1 CrystalCaverns
+            0x5E7A45, // 2 BoggyMarsh
+            0xC8A86C, // 3 Sandstone
+            0x8E4B7C, // 4 ToxicJungle
+            0xD4492A, // 5 MagmaCore
+            0x363646, // 6 OilField
+            0x181B24, // 7 Space
+            0x347E9E, // 8 Ocean
+            0xA8603C, // 9 Rust
+            0x4A9658, // 10 Forest
+            0x5CC93C, // 11 Radioactive
+            0x628E6E, // 12 Swamp
+            0xB8824B, // 13 Wasteland
+            0x464B58, // 14 RocketInterior
+            0x9A8D5E, // 15 Metallic
+            0x847A70, // 16 Barren
+            0x6E8058, // 17 Moo
+            0x79C2E6, // 18 IceCaves
+            0x578696, // 19 CarrotQuarry
+            0xC4748E, // 20 SugarWoods
+            0x5BA362, // 21 PrehistoricGarden
+            0x6E8B98, // 22 PrehistoricRaptor
+            0x4F7D5C, // 23 PrehistoricWetlands
+            0x2D7A6E, // 24 KelpForest
+            0x2E8EB0, // 25 Reef
+            0x1F2E4D, // 26 Abyss
+            0xD9C28B  // 27 Beach
         };
+
+        static readonly string[] s_zoneNamesZh = new string[]
+        {
+            "苔原生态", "水晶生态", "湿地生态", "砂岩生态", "丛林生态", "岩浆生态", "油质生态",
+            "太空生态", "海洋生态", "铁锈生态", "森林生态", "辐射生态", "沼泽生态", "荒地生态",
+            "火箭内部", "金属生态", "岩漠生态", "海牛生态", "冰窟生态", "冷池生态", "花蜜生态",
+            "花园生态", "寒羽生态", "险沼生态", "藻林生态", "珊瑚生态", "深渊生态", "沙滩生态"
+        };
+
+        static readonly string[] s_zoneNamesEn = new string[]
+        {
+            "Tundra", "Crystal", "Marsh", "Sandstone", "Jungle", "Magma", "Oil",
+            "Space", "Ocean", "Rust", "Forest", "Radioactive", "Swamp", "Wasteland",
+            "Rocket", "Metallic", "Barren", "Moo", "Ice Caves", "Cool Pool", "Nectar",
+            "Garden", "Raptor", "Wetlands", "Kelp Forest", "Reef", "Abyss", "Beach"
+        };
+
+        public static string GetZoneName(byte z)
+        {
+            if (ModL10n.IsEnglish)
+                return z < s_zoneNamesEn.Length ? s_zoneNamesEn[z] : "Unknown";
+            return z < s_zoneNamesZh.Length ? s_zoneNamesZh[z] : "未知生态";
+        }
+
+        public int CountMatchingPoiRule(string prefabId, int maxDist, float minYieldGps, byte minGrade)
+        {
+            if (string.IsNullOrEmpty(prefabId)) return 0;
+            bool isWild = prefabId.StartsWith("@", StringComparison.Ordinal);
+            string wildCat = isWild ? prefabId.Substring(1) : null;
+            int cnt = 0;
+            for (int i = 0; i < Pois.Count; i++)
+            {
+                ModPreviewPoi p = Pois[i];
+                if (isWild)
+                {
+                    if (!string.Equals(p.Category, wildCat, StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                else
+                {
+                    if (!string.Equals(p.PrefabId, prefabId, StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                if (maxDist > 0 && p.DistFromStart > maxDist) continue;
+                if (minYieldGps > 0f && (!p.HasGeyserStats || p.AvgYieldGps < minYieldGps)) continue;
+                if (minGrade > 0 && (!p.HasGeyserStats || p.Grade == 0 || p.Grade > minGrade)) continue;
+                cnt++;
+            }
+            return cnt;
+        }
+
+        public bool MatchesPoiRule(string prefabId, bool compareAtMost, int minCount, int maxDist, float minYieldGps, byte minGrade)
+        {
+            int cnt = CountMatchingPoiRule(prefabId, maxDist, minYieldGps, minGrade);
+            return compareAtMost ? (cnt <= minCount) : (cnt >= minCount);
+        }
 
         public static ModMapPreviewData Read(string path)
         {
@@ -712,39 +801,122 @@ namespace ONITrainerMod
         public void RenderToTexture(ModPreviewViewMode mode, ref Texture2D tex)
         {
             if (IsPoiOnly || Width <= 0 || Height <= 0 || ElemIdx.Length != Width * Height) return;
-            tex = ModTextureHelper.EnsureTexture(tex, Width, Height);
-            Color32[] px = new Color32[Width * Height];
-            for (int i = 0; i < px.Length; i++)
+            int w = Width, h = Height;
+            tex = ModTextureHelper.EnsureTexture(tex, w, h);
+            Color32[] px = new Color32[w * h];
+            int elemLen = Elements != null ? Elements.Length : 0;
+            bool hasZone = ZoneType != null && ZoneType.Length == w * h;
+
+            for (int y = 0; y < h; y++)
             {
-                if (mode == ModPreviewViewMode.Temperature)
+                int row = y * w;
+                for (int x = 0; x < w; x++)
                 {
-                    float tc = TempDeciC[i] * 0.1f;
-                    px[i] = ModOverlayScales.EvalColor32(ModOverlayScales.Temperature, tc);
-                }
-                else if (mode == ModPreviewViewMode.ZoneBiome)
-                {
-                    byte z = ZoneType[i];
-                    px[i] = s_zonePalette[z % s_zonePalette.Length];
-                }
-                else
-                {
-                    ushort ei = ElemIdx[i];
-                    if (ei < Elements.Length)
+                    int i = row + x;
+                    if (mode == ModPreviewViewMode.Temperature)
                     {
-                        ModPreviewElement e = Elements[ei];
-                        px[i] = new Color32(e.R, e.G, e.B, 255);
+                        float tc = TempDeciC[i] * 0.1f;
+                        ushort eidx = ElemIdx[i];
+                        byte st = eidx < elemLen ? Elements[eidx].State : (byte)0;
+                        px[i] = st == 0 ? new Color32(22, 24, 32, 255) : ModOverlayScales.EvalColor32(ModOverlayScales.Temperature, tc);
                     }
-                    else px[i] = new Color32(20, 22, 28, 255);
+                    else
+                    {
+                        ushort ei = ElemIdx[i];
+                        byte er = 26, eg = 29, eb = 38, st = 0;
+                        if (ei < elemLen)
+                        {
+                            ModPreviewElement e = Elements[ei];
+                            er = e.R; eg = e.G; eb = e.B; st = e.State;
+                        }
+
+                        if (mode == ModPreviewViewMode.ElementColor)
+                        {
+                            if (st == 0) px[i] = new Color32(16, 18, 26, 255);
+                            else if (st == 1) px[i] = new Color32((byte)((er * 75 + 20 * 25) / 100), (byte)((eg * 75 + 24 * 25) / 100), (byte)((eb * 75 + 34 * 25) / 100), 255);
+                            else if (st == 2) px[i] = new Color32((byte)Math.Min(255, er + 18), (byte)Math.Min(255, eg + 18), (byte)Math.Min(255, eb + 18), 255);
+                            else px[i] = new Color32(er, eg, eb, 255);
+                        }
+                        else
+                        {
+                            byte z = hasZone ? ZoneType[i] : (byte)3;
+                            int zcol = z < s_zoneColors.Length ? s_zoneColors[z] : 0x262B38;
+                            byte zr = (byte)((zcol >> 16) & 0xFF);
+                            byte zg = (byte)((zcol >> 8) & 0xFF);
+                            byte zb = (byte)(zcol & 0xFF);
+                            byte rr, gg, bb;
+                            if (st == 0)
+                            {
+                                rr = (byte)((zr * 45 + 14 * 55) / 100);
+                                gg = (byte)((zg * 45 + 16 * 55) / 100);
+                                bb = (byte)((zb * 45 + 22 * 55) / 100);
+                            }
+                            else if (st == 1)
+                            {
+                                rr = (byte)((er * 45 + zr * 55) / 100);
+                                gg = (byte)((eg * 45 + zg * 55) / 100);
+                                bb = (byte)((eb * 45 + zb * 55) / 100);
+                            }
+                            else if (st == 2)
+                            {
+                                rr = (byte)((er * 82 + zr * 18) / 100);
+                                gg = (byte)((eg * 82 + zg * 18) / 100);
+                                bb = (byte)((eb * 82 + zb * 18) / 100);
+                            }
+                            else
+                            {
+                                rr = (byte)((er * 65 + zr * 35) / 100);
+                                gg = (byte)((eg * 65 + zg * 35) / 100);
+                                bb = (byte)((eb * 65 + zb * 35) / 100);
+                            }
+
+                            bool biomeEdge = hasZone && ((y + 1 < h && ZoneType[(y + 1) * w + x] != z) || (x > 0 && ZoneType[i - 1] != z));
+                            if (biomeEdge)
+                            {
+                                rr = (byte)((rr * 80) / 100);
+                                gg = (byte)((gg * 80) / 100);
+                                bb = (byte)((bb * 80) / 100);
+                            }
+                            else if (st == 3)
+                            {
+                                ushort ti = y + 1 < h ? ElemIdx[(y + 1) * w + x] : ei;
+                                ushort li = x > 0 ? ElemIdx[i - 1] : ei;
+                                ushort bi = y > 0 ? ElemIdx[(y - 1) * w + x] : ei;
+                                ushort ri = x + 1 < w ? ElemIdx[i + 1] : ei;
+                                byte ts = ti < elemLen ? Elements[ti].State : (byte)0;
+                                byte ls = li < elemLen ? Elements[li].State : (byte)0;
+                                byte bs = bi < elemLen ? Elements[bi].State : (byte)0;
+                                byte rs = ri < elemLen ? Elements[ri].State : (byte)0;
+                                if (ts != 3 || ls != 3)
+                                {
+                                    rr = (byte)Math.Min(255, rr + 14);
+                                    gg = (byte)Math.Min(255, gg + 14);
+                                    bb = (byte)Math.Min(255, bb + 14);
+                                }
+                                else if (bs != 3 || rs != 3)
+                                {
+                                    rr = (byte)((rr * 86) / 100);
+                                    gg = (byte)((gg * 86) / 100);
+                                    bb = (byte)((bb * 86) / 100);
+                                }
+                            }
+                            px[i] = new Color32(rr, gg, bb, 255);
+                        }
+                    }
                 }
             }
             for (int i = 0; i < Pois.Count; i++)
             {
                 ModPreviewPoi p = Pois[i];
-                Color32 mc = p.Grade == 1 ? new Color32(54, 214, 164, 255) : new Color32(242, 196, 91, 255);
-                ModTextureHelper.PlotMarker(px, Width, Height, p.X, p.Y, 2, mc, new Color32(0, 0, 0, 255));
+                Color32 mc = p.Grade == 1 ? new Color32(54, 214, 164, 255)
+                    : (p.Category == "metal_volcano" ? new Color32(255, 160, 72, 255)
+                    : (p.Category == "water_geyser" ? new Color32(90, 200, 255, 255)
+                    : (p.Category == "gas_geyser" ? new Color32(190, 140, 255, 255)
+                    : new Color32(242, 196, 91, 255))));
+                ModTextureHelper.PlotMarker(px, w, h, p.X, p.Y, 2, mc, new Color32(0, 0, 0, 255));
             }
             if (BaseStartX > 0 && BaseStartY > 0)
-                ModTextureHelper.PlotMarker(px, Width, Height, BaseStartX, BaseStartY, 3, new Color32(255, 255, 255, 255), new Color32(0, 0, 0, 255));
+                ModTextureHelper.PlotMarker(px, w, h, BaseStartX, BaseStartY, 3, new Color32(255, 255, 255, 255), new Color32(0, 0, 0, 255));
             tex.SetPixels32(px);
             tex.Apply(false, false);
         }
@@ -752,36 +924,39 @@ namespace ONITrainerMod
         public string ComputeLedgerSummary()
         {
             double waterKgS = 0, powerW = 0, metalGS = 0;
-            int waterCnt = 0, powerCnt = 0, metalCnt = 0;
+            int waterCnt = 0, gasCnt = 0, metalCnt = 0, oilCnt = 0;
             for (int i = 0; i < Pois.Count; i++)
             {
                 ModPreviewPoi p = Pois[i];
+                if (string.Equals(p.Category, "oil", StringComparison.OrdinalIgnoreCase)) { oilCnt++; continue; }
                 if (!p.HasGeyserStats || p.AvgYieldGps <= 0f) continue;
                 string pid = (p.PrefabId ?? "").ToLowerInvariant();
-                if (pid.Contains("water") || pid.Contains("steam") || pid.Contains("slush") || pid.Contains("brine"))
+                if (string.Equals(p.Category, "water_geyser", StringComparison.OrdinalIgnoreCase) &&
+                    !pid.Contains("sulfur") && !pid.Contains("oil_drip"))
                 {
                     waterKgS += p.AvgYieldGps * 0.001;
                     waterCnt++;
                 }
-                else if (pid.Contains("natural_gas") || pid.Contains("methane") || pid.Contains("hot_hydrogen"))
+                else if (string.Equals(p.Category, "gas_geyser", StringComparison.OrdinalIgnoreCase))
                 {
-                    double g = p.AvgYieldGps;
-                    powerW += pid.Contains("hydrogen") ? (g / 100.0) * 800.0 : (g / 90.0) * 800.0;
-                    powerCnt++;
+                    gasCnt++;
+                    if (pid.Contains("methane") || pid.Contains("natural_gas"))
+                        powerW += (p.AvgYieldGps / 90.0) * 800.0;
+                    else if (pid.Contains("hydrogen"))
+                        powerW += (p.AvgYieldGps / 100.0) * 800.0;
                 }
-                else if (pid.Contains("copper") || pid.Contains("iron") || pid.Contains("gold") || pid.Contains("aluminum") || pid.Contains("cobalt") || pid.Contains("tungsten") || pid.Contains("niobium"))
+                else if (string.Equals(p.Category, "metal_volcano", StringComparison.OrdinalIgnoreCase))
                 {
                     metalGS += p.AvgYieldGps;
                     metalCnt++;
                 }
             }
-            // Electrolyzer: 1 kg/s water -> ~888 g/s O2 -> supports ~8.88 standard dupes (reserve 85% conservative -> ~7.5)
             int consDupes = (int)Math.Floor((waterKgS * 888.0 * 0.85) / 100.0);
             int maxDupes = (int)Math.Floor((waterKgS * 888.0) / 100.0);
             return ModL10n.F(
-                "总账：数据源={0}个 · 等效供水 {1:0.##} kg/s（约养 {2}~{3} 名标准复制人）· 气泉发电 {4:0} W（{5}个）· 金属火山 {6:0.##} g/s（{7}座）",
-                "Ledger: {0} Sources · Water {1:0.##} kg/s (~{2}-{3} Dupes) · Gas Power {4:0} W ({5}) · Metal {6:0.##} g/s ({7})",
-                Pois.Count, waterKgS, consDupes, maxDupes, powerW, powerCnt, metalGS, metalCnt);
+                "总账：数据源 {0} · 供水 {1:0.##} kg/s（{2}座，约养 {3}~{4} 人）· 气泉 {5}（发电 {6:0}W）· 金属火山 {7}（{8:0.#} g/s）· 油井 {9}",
+                "Ledger: {0} POIs · Water {1:0.##} kg/s ({2}, ~{3}-{4} Dupes) · Gas {5} ({6:0}W) · Metal {7} ({8:0.#} g/s) · Oil {9}",
+                Pois.Count, waterKgS, waterCnt, consDupes, maxDupes, gasCnt, powerW, metalCnt, metalGS, oilCnt);
         }
     }
 

@@ -105,9 +105,9 @@ namespace ONITrainerMod
             GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
             GUILayout.Label(ModL10n.T("实用辅助", "Utility Suite"), ModUiTheme.BrandTitleStyle, GUILayout.Width(130f));
-            GUILayout.Label(ModL10n.T("全套 11 项工具 · 独立悬浮窗 · 双运行时兼容", "All 11 tools · Independent floating windows · Dual-runtime safe"),
+            GUILayout.Label(ModL10n.T("全套 12 项工具 · 独立悬浮窗 · 双运行时兼容", "All 12 tools · Independent floating windows · Dual-runtime safe"),
                 ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-            ModUiTheme.DrawBadge(ModL10n.T("可用 11 / 11", "Ready 11 / 11"), 1, GUILayout.Width(116f));
+            ModUiTheme.DrawBadge(ModL10n.T("可用 12 / 12", "Ready 12 / 12"), 1, GUILayout.Width(116f));
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
@@ -249,8 +249,8 @@ namespace ONITrainerMod
                 delegate { OpenFloatingWindow(WIN_AUTO); }, _inSave);
             ModUiTheme.EndCard();
 
-            // 5. 模组管理与更新
-            ModUiTheme.BeginCard(ModL10n.T("模组管理与更新", "Mod Manager & Updater"));
+            // 5. 管理与更新
+            ModUiTheme.BeginCard(ModL10n.T("管理与更新", "Management & Updates"));
             int mmOut = 0, mmEn = 0;
             for (int mi = 0; mi < _modMgrRows.Count; mi++)
             {
@@ -267,6 +267,26 @@ namespace ONITrainerMod
                 ModL10n.T("统一管理已安装模组、启停排序、预设方案与 Steam 创意工坊更新", "Enable/disable, reorder, presets & Steam Workshop updates"),
                 mmBadge, mmOut > 0 ? 2 : (_showModMgr ? 1 : 0),
                 delegate { OpenFloatingWindow(WIN_MODMGR); }, true);
+
+            int dlcInst = 0, dlcEn = 0;
+            for (int di = 0; di < _dlcMgrRows.Count; di++)
+            {
+                if (_dlcMgrRows[di].Installed)
+                {
+                    dlcInst++;
+                    if (_dlcMgrRows[di].Configured) dlcEn++;
+                }
+            }
+            string dlcBadge = _dlcMgrRows.Count == 0
+                ? ModL10n.T("可用", "Ready")
+                : (_dlcMgrDirty ? ModL10n.T("待重启", "Restart") : ModL10n.F("已启 {0}/{1}", "{0}/{1} on", dlcEn, dlcInst));
+            DrawFeatureRow(
+                _showDlcMgr,
+                delegate(bool v) { if (v) OpenFloatingWindow(WIN_DLCMGR); else _showDlcMgr = false; },
+                ModL10n.T("DLC 管理器", "DLC Manager"),
+                ModL10n.T("识别全部 7 个官方扩展与装扮包，支持一键启用/关闭并重启生效", "Manage all 7 official expansions & cosmetic packs"),
+                dlcBadge, _dlcMgrDirty ? 2 : (_showDlcMgr ? 1 : 0),
+                delegate { OpenFloatingWindow(WIN_DLCMGR); }, true);
             ModUiTheme.EndCard();
 
             GUILayout.EndScrollView();

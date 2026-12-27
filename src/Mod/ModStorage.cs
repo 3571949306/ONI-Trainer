@@ -98,6 +98,26 @@ namespace ONITrainerMod
         public int Seed;
         public string Note = "";
         public string TraitsSummary = "";
+        public string Coordinate = "";
+        public string DlcFlags = "";
+        public string StoryCode = "";
+        public string MixingCode = "";
+        public string PoiSummary = "";
+    }
+
+    public sealed class ModSeedFilterPreset
+    {
+        public string Name = "";
+        public string DlcMode = "REQUIRED_ONLY";
+        public string StyleKey = "";
+        public string ClusterPath = "";
+        public string EnabledDlcIds = "";
+        public string OtherCode = "";
+        public string StoryCode = "";
+        public string MixingCode = "";
+        public string CoordinateSuffix = "";
+        public string PlanetRulesSpec = "";
+        public string PoiRulesSpec = "";
     }
 
     public sealed class ModSavePlanBinding
@@ -372,6 +392,8 @@ namespace ONITrainerMod
         public static float QuickBarY = 96f;
         public static float ModMgrX = 110f;
         public static float ModMgrY = 56f;
+        public static float DlcMgrX = 140f;
+        public static float DlcMgrY = 76f;
         public static bool ElemBrowserGuideDismissed;
 
         public sealed class ModManagerPreset
@@ -543,6 +565,18 @@ namespace ONITrainerMod
         public static readonly List<ModDupeProfile> Profiles = new List<ModDupeProfile>();
         public static string DefaultProfileName = "";
         public static readonly List<ModFavoriteSeed> FavoriteSeeds = new List<ModFavoriteSeed>();
+        public static readonly List<ModSeedFilterPreset> SeedPresets = new List<ModSeedFilterPreset>();
+        public static string LastSeedCoord = "";
+
+        public static string FavPreviewsDir
+        {
+            get
+            {
+                string dir = Path.Combine(CacheDir, "fav_previews");
+                try { if (!Directory.Exists(dir)) Directory.CreateDirectory(dir); } catch { }
+                return dir;
+            }
+        }
 
         static void ResetDefaults()
         {
@@ -562,6 +596,9 @@ namespace ONITrainerMod
             for (int i = 0; i < defElems.Length; i++) FavoriteElements.Add(defElems[i]);
             ResetDefaultQuickSlots();
 
+            FavoriteSeeds.Clear();
+            SeedPresets.Clear();
+            LastSeedCoord = "";
             Profiles.Clear();
             ModDupeProfile p1 = new ModDupeProfile { Name = "全能主力 (10全属性)", Model = "standard" };
             for (int i = 0; i < DupeAttrDefs.GetLength(0); i++) p1.Attrs[DupeAttrDefs[i, 0]] = 10;
@@ -941,6 +978,8 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "QuickBarY", StringComparison.OrdinalIgnoreCase)) QuickBarY = ParseFloat(v, QuickBarY, -2000f, 10000f);
                     else if (string.Equals(k, "ModMgrX", StringComparison.OrdinalIgnoreCase)) ModMgrX = ParseFloat(v, ModMgrX, -2000f, 10000f);
                     else if (string.Equals(k, "ModMgrY", StringComparison.OrdinalIgnoreCase)) ModMgrY = ParseFloat(v, ModMgrY, -2000f, 10000f);
+                    else if (string.Equals(k, "DlcMgrX", StringComparison.OrdinalIgnoreCase)) DlcMgrX = ParseFloat(v, DlcMgrX, -2000f, 10000f);
+                    else if (string.Equals(k, "DlcMgrY", StringComparison.OrdinalIgnoreCase)) DlcMgrY = ParseFloat(v, DlcMgrY, -2000f, 10000f);
                     else if (string.Equals(k, "ModPresetsB64", StringComparison.OrdinalIgnoreCase)) LoadModPresetsB64(v);
                     else if (string.Equals(k, "ElemBrowserGuideDismissed", StringComparison.OrdinalIgnoreCase)) ElemBrowserGuideDismissed = v == "1";
                     else if (string.Equals(k, "QuickSlotsB64", StringComparison.OrdinalIgnoreCase)) LoadQuickSlotsB64(v);
@@ -997,6 +1036,8 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "DefaultProfileName", StringComparison.OrdinalIgnoreCase)) DefaultProfileName = FromB64(v);
                     else if (string.Equals(k, "ProfilesB64", StringComparison.OrdinalIgnoreCase)) LoadProfilesB64(v);
                     else if (string.Equals(k, "FavoriteSeedsB64", StringComparison.OrdinalIgnoreCase)) LoadSeedsB64(v);
+                    else if (string.Equals(k, "SeedPresetsB64", StringComparison.OrdinalIgnoreCase)) LoadSeedPresetsB64(v);
+                    else if (string.Equals(k, "LastSeedCoord", StringComparison.OrdinalIgnoreCase)) LastSeedCoord = FromB64(v);
                 }
             }
             catch { }
@@ -1072,6 +1113,8 @@ namespace ONITrainerMod
                 sb.AppendLine("QuickBarY=" + QuickBarY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("ModMgrX=" + ModMgrX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("ModMgrY=" + ModMgrY.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DlcMgrX=" + DlcMgrX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("DlcMgrY=" + DlcMgrY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("ModPresetsB64=" + SaveModPresetsB64());
                 sb.AppendLine("ElemBrowserGuideDismissed=" + (ElemBrowserGuideDismissed ? "1" : "0"));
                 sb.AppendLine("QuickSlotsB64=" + SaveQuickSlotsB64());
@@ -1130,6 +1173,8 @@ namespace ONITrainerMod
                 sb.AppendLine("DefaultProfileName=" + ToB64(DefaultProfileName ?? ""));
                 sb.AppendLine("ProfilesB64=" + SaveProfilesB64());
                 sb.AppendLine("FavoriteSeedsB64=" + SaveSeedsB64());
+                sb.AppendLine("SeedPresetsB64=" + SaveSeedPresetsB64());
+                sb.AppendLine("LastSeedCoord=" + ToB64(LastSeedCoord ?? ""));
 
                 string tmp = path + ".tmp";
                 string bak = path + ".bak";
@@ -1605,7 +1650,10 @@ namespace ONITrainerMod
             }
             if (parsed.Count > 0)
             {
-                Profiles.Clear();
+                FavoriteSeeds.Clear();
+            SeedPresets.Clear();
+            LastSeedCoord = "";
+            Profiles.Clear();
                 Profiles.AddRange(parsed);
             }
         }
@@ -1617,11 +1665,17 @@ namespace ONITrainerMod
             {
                 ModFavoriteSeed s = FavoriteSeeds[i];
                 if (s == null || s.Seed <= 0) continue;
-                sb.AppendLine((s.ClusterPath ?? "").Replace('|', '/') + "|" +
+                sb.AppendLine(
+                    (s.ClusterPath ?? "").Replace('|', '/') + "|" +
                     (s.ClusterName ?? "").Replace('|', '/') + "|" +
                     s.Seed.ToString(CultureInfo.InvariantCulture) + "|" +
                     (s.Note ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
-                    (s.TraitsSummary ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' '));
+                    (s.TraitsSummary ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    (s.Coordinate ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    (s.DlcFlags ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    (s.StoryCode ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    (s.MixingCode ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ') + "|" +
+                    (s.PoiSummary ?? "").Replace('|', '/').Replace('\r', ' ').Replace('\n', ' '));
             }
             return ToB64(sb.ToString());
         }
@@ -1644,7 +1698,64 @@ namespace ONITrainerMod
                     ClusterName = cols[1].Trim(),
                     Seed = seed,
                     Note = cols.Length > 3 ? cols[3].Trim() : "",
-                    TraitsSummary = cols.Length > 4 ? cols[4].Trim() : ""
+                    TraitsSummary = cols.Length > 4 ? cols[4].Trim() : "",
+                    Coordinate = cols.Length > 5 ? cols[5].Trim() : "",
+                    DlcFlags = cols.Length > 6 ? cols[6].Trim() : "",
+                    StoryCode = cols.Length > 7 ? cols[7].Trim() : "",
+                    MixingCode = cols.Length > 8 ? cols[8].Trim() : "",
+                    PoiSummary = cols.Length > 9 ? cols[9].Trim() : ""
+                });
+            }
+        }
+
+        static string SaveSeedPresetsB64()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < SeedPresets.Count; i++)
+            {
+                ModSeedFilterPreset p = SeedPresets[i];
+                if (p == null || string.IsNullOrEmpty(p.Name)) continue;
+                sb.AppendLine(
+                    ToB64(p.Name) + "|" +
+                    ToB64(p.DlcMode ?? "REQUIRED_ONLY") + "|" +
+                    ToB64(p.StyleKey ?? "") + "|" +
+                    ToB64(p.ClusterPath ?? "") + "|" +
+                    ToB64(p.EnabledDlcIds ?? "") + "|" +
+                    ToB64(p.OtherCode ?? "") + "|" +
+                    ToB64(p.StoryCode ?? "") + "|" +
+                    ToB64(p.MixingCode ?? "") + "|" +
+                    ToB64(p.CoordinateSuffix ?? "") + "|" +
+                    ToB64(p.PlanetRulesSpec ?? "") + "|" +
+                    ToB64(p.PoiRulesSpec ?? ""));
+            }
+            return ToB64(sb.ToString());
+        }
+
+        static void LoadSeedPresetsB64(string b64)
+        {
+            string raw = FromB64(b64);
+            if (string.IsNullOrEmpty(raw)) return;
+            SeedPresets.Clear();
+            string[] lines = raw.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string[] cols = lines[i].Split('|');
+                if (cols.Length < 4) continue;
+                string nm = FromB64(cols[0]);
+                if (string.IsNullOrEmpty(nm)) continue;
+                SeedPresets.Add(new ModSeedFilterPreset
+                {
+                    Name = nm,
+                    DlcMode = cols.Length > 1 ? FromB64(cols[1]) : "REQUIRED_ONLY",
+                    StyleKey = cols.Length > 2 ? FromB64(cols[2]) : "",
+                    ClusterPath = cols.Length > 3 ? FromB64(cols[3]) : "",
+                    EnabledDlcIds = cols.Length > 4 ? FromB64(cols[4]) : "",
+                    OtherCode = cols.Length > 5 ? FromB64(cols[5]) : "",
+                    StoryCode = cols.Length > 6 ? FromB64(cols[6]) : "",
+                    MixingCode = cols.Length > 7 ? FromB64(cols[7]) : "",
+                    CoordinateSuffix = cols.Length > 8 ? FromB64(cols[8]) : "",
+                    PlanetRulesSpec = cols.Length > 9 ? FromB64(cols[9]) : "",
+                    PoiRulesSpec = cols.Length > 10 ? FromB64(cols[10]) : ""
                 });
             }
         }

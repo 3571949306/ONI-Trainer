@@ -357,7 +357,7 @@ namespace ONITrainer
         public MainForm()
         {
             Text = "ONI 修改器  ·  Oxygen Not Included";
-            ClientSize = new Size(840, 646);
+            ClientSize = new Size(884, 654);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = C(BG);
@@ -475,7 +475,7 @@ namespace ONITrainer
         void BuildUI()
         {
             // ---- Top header ----
-            Panel top = new Panel { Dock = DockStyle.Top, Size = new Size(840, 60), BackColor = C(CARD) };
+            Panel top = new Panel { Dock = DockStyle.Top, Width = 884, Height = 66, BackColor = C(CARD) };
             Panel brandLine = new Panel { Dock = DockStyle.Left, Width = 4, BackColor = C(ACC) };
             top.Controls.Add(brandLine);
             top.Controls.Add(new Label
@@ -484,8 +484,8 @@ namespace ONITrainer
                 Font = new Font("Microsoft YaHei UI", 16F, FontStyle.Bold),
                 ForeColor = C(ACC),
                 BackColor = Color.Transparent,
-                Location = new Point(18, 5),
-                Size = new Size(160, 26)
+                Location = new Point(18, 4),
+                Size = new Size(210, 32)
             });
 
             _lblGameState = new Label
@@ -494,29 +494,29 @@ namespace ONITrainer
                 Font = new Font("Microsoft YaHei UI", 8.5F),
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
-                Location = new Point(20, 34),
-                Size = new Size(460, 18),
+                Location = new Point(18, 41),
+                Size = new Size(850, 20),
                 AutoEllipsis = true
             };
             top.Controls.Add(_lblGameState);
 
-            Button btnSeed = B("开局种子筛选", 278, 14, 112, 30, true);
+            Button btnSeed = B("开局种子筛选", 288, 7, 118, 28, true);
             btnSeed.Click += (s, e) => OpenSeedFinder();
             top.Controls.Add(btnSeed);
 
-            _btnOverlayToggle = B("浮窗", 396, 14, 58, 30, false);
+            _btnOverlayToggle = B("浮窗", 412, 7, 64, 28, false);
             _btnOverlayToggle.Click += (s, e) => ToggleOverlayButton();
             top.Controls.Add(_btnOverlayToggle);
 
-            Button btnSettings = B("设置", 460, 14, 72, 30, false);
+            Button btnSettings = B("设置", 482, 7, 74, 28, false);
             btnSettings.Click += (s, e) => OpenSettings();
             top.Controls.Add(btnSettings);
 
-            Button btnHelp = B("?", 538, 14, 30, 30, false);
+            Button btnHelp = B("?", 562, 7, 30, 28, false);
             btnHelp.Click += (s, e) => ShowFirstRunGuide(true, false);
             top.Controls.Add(btnHelp);
 
-            Panel badge = new Panel { Location = new Point(574, 12), Size = new Size(254, 34), BackColor = C(INPUT) };
+            Panel badge = new Panel { Location = new Point(600, 5), Size = new Size(270, 32), BackColor = C(INPUT) };
             _status = new Label
             {
                 Text = "● 等待启动游戏…",
@@ -526,20 +526,20 @@ namespace ONITrainer
                 Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Location = new Point(4, 2),
-                Size = new Size(246, 30)
+                Size = new Size(262, 28)
             };
             badge.Controls.Add(_status);
             top.Controls.Add(badge);
 
             // ---- Bottom persistent compact log bar ----
-            Panel bottomLog = new Panel { Dock = DockStyle.Bottom, Size = new Size(840, 108), BackColor = C(CARD) };
+            Panel bottomLog = new Panel { Dock = DockStyle.Bottom, Width = 884, Height = 100, BackColor = C(CARD) };
             _lblLogHdr = new Label
             {
                 Text = "执行记录",
                 ForeColor = C(ACC),
                 Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold),
                 Location = new Point(16, 4),
-                Size = new Size(92, 18)
+                Size = new Size(92, 20)
             };
             bottomLog.Controls.Add(_lblLogHdr);
             bottomLog.Controls.Add(new Label
@@ -548,9 +548,9 @@ namespace ONITrainer
                 ForeColor = C(SUB),
                 Font = new Font("Microsoft YaHei UI", 8.25F),
                 Location = new Point(112, 4),
-                Size = new Size(520, 18)
+                Size = new Size(560, 20)
             });
-            _btnClearLog = B("清空记录", 740, 2, 86, 22, false);
+            _btnClearLog = B("清空记录", 782, 3, 86, 22, false);
             _btnClearLog.Font = new Font("Microsoft YaHei UI", 8.25F);
             _btnClearLog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnClearLog.Click += (s, e) => ClearLogConfirmed();
@@ -564,7 +564,7 @@ namespace ONITrainer
                 ScrollBars = RichTextBoxScrollBars.Vertical,
                 BorderStyle = BorderStyle.FixedSingle,
                 Location = new Point(14, 26),
-                Size = new Size(812, 74),
+                Size = new Size(856, 68),
                 BackColor = C(BG),
                 ForeColor = C(TXT),
                 Font = new Font("Consolas", 8.75F),
@@ -591,7 +591,7 @@ namespace ONITrainer
                 Font = _fontBold,
                 DrawMode = TabDrawMode.OwnerDrawFixed,
                 SizeMode = TabSizeMode.Fixed,
-                ItemSize = new Size(164, 34),
+                ItemSize = new Size(172, 32),
                 BackColor = C(BG),
                 ForeColor = C(TXT)
             };
@@ -613,24 +613,24 @@ namespace ONITrainer
             body.Controls.Add(_tabs);
 
             // ================= TAB 1: 常用基础 =================
-            GroupBox gTechSpeed = Card("科技解锁与游戏倍速", 16, 8, 800, 174);
-            _btnTech = B("全部科技解锁  [F5]", 16, 24, 248, 30, true);
+            GroupBox gTechSpeed = Card("科技解锁与游戏倍速", 16, 8, 844, 180);
+            _btnTech = B("全部科技解锁  [F5]", 16, 30, 262, 30, true);
             _btnTech.Click += (s, e) => TechAll();
-            _btnTechPath = B("选中科技路径  [F9]", 276, 24, 248, 30, false);
+            _btnTechPath = B("选中科技路径  [F9]", 290, 30, 262, 30, false);
             _btnTechPath.Click += (s, e) => TechPath();
-            Button btnTechPlan = B("研究计划 / 科技树…", 536, 24, 248, 30, false);
+            Button btnTechPlan = B("研究计划 / 科技树…", 564, 30, 262, 30, false);
             btnTechPlan.Click += (s, e) => OpenResearchQueue();
             gTechSpeed.Controls.Add(_btnTech);
             gTechSpeed.Controls.Add(_btnTechPath);
             gTechSpeed.Controls.Add(btnTechPlan);
-            gTechSpeed.Controls.Add(Lbl("解锁后自动刷新建造菜单，无需重进；也可按研究计划自动研发", 16, 58, 520, SUB));
-            _lblSpeedState = StateLbl(550, 56, 234, "当前：1x（空格暂停 / Tab切速）");
+            gTechSpeed.Controls.Add(Lbl("解锁后自动刷新建造菜单，无需重进；也可按研究计划自动研发", 16, 64, 548, SUB));
+            _lblSpeedState = StateLbl(572, 62, 256, "当前：1x（空格暂停 / Tab切速）");
             gTechSpeed.Controls.Add(_lblSpeedState);
 
             _sldSpeed = new UiStepSlider
             {
-                Location = new Point(16, 80),
-                Size = new Size(768, 50),
+                Location = new Point(16, 86),
+                Size = new Size(812, 50),
                 BackColor = C(CARD),
                 ForeColor = C(TXT)
             };
@@ -644,12 +644,12 @@ namespace ONITrainer
             gTechSpeed.Controls.Add(_sldSpeed);
 
             Font speedChipFont = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Bold);
-            _btnPause = B("⏸ 暂停", 16, 134, 68, 26, false);
+            _btnPause = B("⏸ 暂停", 16, 140, 72, 26, false);
             _btnPause.Font = speedChipFont;
             _btnPause.Click += (s, e) => TogglePauseFromUi();
             gTechSpeed.Controls.Add(_btnPause);
 
-            _btnTabSpeed = B("Tab 切速", 87, 134, 66, 26, false);
+            _btnTabSpeed = B("Tab 切速", 92, 140, 70, 26, false);
             _btnTabSpeed.Font = speedChipFont;
             _btnTabSpeed.Click += (s, e) => CycleSpeedFromUi();
             gTechSpeed.Controls.Add(_btnTabSpeed);
@@ -657,22 +657,22 @@ namespace ONITrainer
             for (int i = 0; i < SpeedStops.Length; i++)
             {
                 float spd = SpeedStops[i];
-                Button bs = B(spd.ToString("0.##", CultureInfo.InvariantCulture) + "×", 156 + i * 44, 134, 42, 26, false);
+                Button bs = B(spd.ToString("0.##", CultureInfo.InvariantCulture) + "×", 166 + i * 46, 140, 44, 26, false);
                 bs.Font = speedChipFont;
                 bs.Click += (s, e) => ApplySpeed(spd);
                 _btnSpeedStops[i] = bs;
                 gTechSpeed.Controls.Add(bs);
             }
 
-            _btnSpeedCfg = B("速度设置", 686, 134, 98, 26, false);
+            _btnSpeedCfg = B("速度设置", 722, 140, 106, 26, false);
             _btnSpeedCfg.Font = speedChipFont;
             _btnSpeedCfg.Click += (s, e) => OpenSpeedConfigForm();
             gTechSpeed.Controls.Add(_btnSpeedCfg);
 
-            GroupBox gBasicDupePod = Card("复制人技能与打印舱", 16, 190, 800, 110);
-            _btnSkillAdd = B("全体技能点 +1  [F6]", 16, 24, 248, 30, false);
-            _btnSkillAll = B("全体技能学满  [F7]", 276, 24, 248, 30, true);
-            _btnDupe = B("按名字指定技能点…  [F10]", 536, 24, 248, 30, false);
+            GroupBox gBasicDupePod = Card("复制人技能与打印舱", 16, 196, 844, 116);
+            _btnSkillAdd = B("全体技能点 +1  [F6]", 16, 30, 262, 30, false);
+            _btnSkillAll = B("全体技能学满  [F7]", 290, 30, 262, 30, true);
+            _btnDupe = B("按名字指定技能点…  [F10]", 564, 30, 262, 30, false);
             _btnSkillAdd.Click += (s, e) => Skill(false);
             _btnSkillAll.Click += (s, e) => Skill(true);
             _btnDupe.Click += (s, e) => OpenDupeSkillForm();
@@ -680,7 +680,7 @@ namespace ONITrainer
             gBasicDupePod.Controls.Add(_btnSkillAll);
             gBasicDupePod.Controls.Add(_btnDupe);
 
-            Button bPrintNow = B("立即激活打印舱", 16, 64, 134, 30, true);
+            Button bPrintNow = B("立即激活打印舱", 16, 70, 138, 30, true);
             bPrintNow.Click += (s, e) => PrintPodNow();
             _chkPrintPod = new UiCheck
             {
@@ -688,27 +688,27 @@ namespace ONITrainer
                 ForeColor = C(TXT),
                 BackColor = C(CARD),
                 Font = _fontReg,
-                Location = new Point(158, 68),
-                Size = new Size(224, 22)
+                Location = new Point(162, 74),
+                Size = new Size(232, 22)
             };
             _chkPrintPod.CheckedChanged += (s, e) => SetPrintPodLock(_chkPrintPod.Checked);
-            Button bImmigrantsReroll = B("移民重抽…", 388, 64, 102, 30, false);
+            Button bImmigrantsReroll = B("移民重抽…", 402, 70, 106, 30, false);
             bImmigrantsReroll.Click += (s, e) => OpenImmigrantsReroll();
-            Button bPodPresets = B("打印舱方案…", 496, 64, 114, 30, false);
+            Button bPodPresets = B("打印舱方案…", 514, 70, 118, 30, false);
             bPodPresets.Click += (s, e) => OpenDupeProfiles();
-            _lblPrintPodState = StateLbl(616, 68, 168, "未开启");
+            _lblPrintPodState = StateLbl(638, 74, 190, "未开启");
             gBasicDupePod.Controls.Add(bPrintNow);
             gBasicDupePod.Controls.Add(_chkPrintPod);
             gBasicDupePod.Controls.Add(bImmigrantsReroll);
             gBasicDupePod.Controls.Add(bPodPresets);
             gBasicDupePod.Controls.Add(_lblPrintPodState);
 
-            GroupBox gBasicMap = Card("地图视野与喷泉分析", 16, 308, 800, 76);
-            _btnReveal = B("揭开全图迷雾（含遗迹与间歇泉）", 16, 26, 266, 32, true);
+            GroupBox gBasicMap = Card("地图视野与喷泉分析", 16, 320, 844, 78);
+            _btnReveal = B("揭开全图迷雾（含遗迹与间歇泉）", 16, 32, 278, 32, true);
             _btnReveal.Click += (s, e) => RevealAll();
-            _btnStudyAll = B("分析全部间歇泉 / 火山", 294, 26, 232, 32, false);
+            _btnStudyAll = B("分析全部间歇泉 / 火山", 306, 32, 244, 32, false);
             _btnStudyAll.Click += (s, e) => StudyAllGeysers();
-            Button bOpenGeyserQuick = B("间歇泉 / 火山编辑器…", 538, 26, 246, 32, false);
+            Button bOpenGeyserQuick = B("间歇泉 / 火山编辑器…", 562, 32, 266, 32, false);
             bOpenGeyserQuick.Click += (s, e) => OpenGeyserEditor();
             gBasicMap.Controls.Add(_btnReveal);
             gBasicMap.Controls.Add(_btnStudyAll);
@@ -719,49 +719,49 @@ namespace ONITrainer
             pBasic.Controls.Add(gBasicMap);
 
             // ================= TAB 2: 复制人 =================
-            GroupBox gDupeStat = Card("压力与士气调节", 16, 10, 800, 136);
-            gDupeStat.Controls.Add(Lbl("压力上限", 16, 26, 96, TXT));
-            _numStress = Num(118, 23, 68, 0M, 100M, TrainerSettings.DupeStressCapValue, 0, 1M);
+            GroupBox gDupeStat = Card("压力与士气调节", 16, 6, 844, 134);
+            gDupeStat.Controls.Add(Lbl("压力上限", 16, 32, 96, TXT));
+            _numStress = Num(118, 29, 68, 0M, 100M, TrainerSettings.DupeStressCapValue, 0, 1M);
             gDupeStat.Controls.Add(_numStress);
-            gDupeStat.Controls.Add(Lbl("%（0 = 无压力，持续校准）", 194, 26, 206, SUB));
-            Button bStrOn = B("应用", 408, 22, 76, 28, true); bStrOn.Click += (s, e) => ApplyStress();
-            Button bStrOff = B("关闭", 492, 22, 76, 28, false); bStrOff.Click += (s, e) => OffStress();
-            _lblStressState = StateLbl(582, 25, 202, "未开启");
+            gDupeStat.Controls.Add(Lbl("%（0 = 无压力，持续校准）", 194, 32, 214, SUB));
+            Button bStrOn = B("应用", 422, 30, 80, 26, true); bStrOn.Click += (s, e) => ApplyStress();
+            Button bStrOff = B("关闭", 510, 30, 80, 26, false); bStrOff.Click += (s, e) => OffStress();
+            _lblStressState = StateLbl(608, 32, 220, "未开启");
             gDupeStat.Controls.Add(bStrOn); gDupeStat.Controls.Add(bStrOff); gDupeStat.Controls.Add(_lblStressState);
 
-            gDupeStat.Controls.Add(Lbl("士气加成", 16, 62, 96, TXT));
-            _numMorale = Num(118, 59, 68, 0M, 90M, TrainerSettings.DupeMoraleValue, 0, 1M);
+            gDupeStat.Controls.Add(Lbl("士气加成", 16, 66, 96, TXT));
+            _numMorale = Num(118, 63, 68, 0M, 90M, TrainerSettings.DupeMoraleValue, 0, 1M);
             gDupeStat.Controls.Add(_numMorale);
-            gDupeStat.Controls.Add(Lbl("点（普通 / 仿生人均支持）", 194, 62, 206, SUB));
-            Button bMorOn = B("应用", 408, 58, 76, 28, true); bMorOn.Click += (s, e) => ApplyMorale();
-            Button bMorOff = B("关闭", 492, 58, 76, 28, false); bMorOff.Click += (s, e) => OffMorale();
-            _lblMoraleState = StateLbl(582, 61, 202, "未开启");
+            gDupeStat.Controls.Add(Lbl("点（普通 / 仿生人均支持）", 194, 66, 214, SUB));
+            Button bMorOn = B("应用", 422, 64, 80, 26, true); bMorOn.Click += (s, e) => ApplyMorale();
+            Button bMorOff = B("关闭", 510, 64, 80, 26, false); bMorOff.Click += (s, e) => OffMorale();
+            _lblMoraleState = StateLbl(608, 66, 220, "未开启");
             gDupeStat.Controls.Add(bMorOn); gDupeStat.Controls.Add(bMorOff); gDupeStat.Controls.Add(_lblMoraleState);
 
-            gDupeStat.Controls.Add(Lbl("士气需求上限", 16, 98, 96, TXT));
-            _numMoraleExp = Num(118, 95, 68, 0M, 100M, TrainerSettings.DupeMoraleExpValue, 0, 1M);
+            gDupeStat.Controls.Add(Lbl("士气需求上限", 16, 100, 96, TXT));
+            _numMoraleExp = Num(118, 97, 68, 0M, 100M, TrainerSettings.DupeMoraleExpValue, 0, 1M);
             gDupeStat.Controls.Add(_numMoraleExp);
-            gDupeStat.Controls.Add(Lbl("点（0 = 无需求，不写存档）", 194, 98, 206, SUB));
-            Button bExpOn = B("应用", 408, 94, 76, 28, true); bExpOn.Click += (s, e) => ApplyMoraleExp();
-            Button bExpOff = B("关闭", 492, 94, 76, 28, false); bExpOff.Click += (s, e) => OffMoraleExp();
-            _lblMoraleExpState = StateLbl(582, 97, 202, "未开启");
+            gDupeStat.Controls.Add(Lbl("点（0 = 无需求，不写存档）", 194, 100, 214, SUB));
+            Button bExpOn = B("应用", 422, 98, 80, 26, true); bExpOn.Click += (s, e) => ApplyMoraleExp();
+            Button bExpOff = B("关闭", 510, 98, 80, 26, false); bExpOff.Click += (s, e) => OffMoraleExp();
+            _lblMoraleExpState = StateLbl(608, 100, 220, "未开启");
             gDupeStat.Controls.Add(bExpOn); gDupeStat.Controls.Add(bExpOff); gDupeStat.Controls.Add(_lblMoraleExpState);
 
-            GroupBox gDupeSurv = Card("工作效率与复制人保护", 16, 156, 800, 188);
-            gDupeSurv.Controls.Add(Lbl("工作效率 +", 16, 26, 78, TXT));
-            _numWorkSpeed = Num(96, 23, 62, 0M, 500M, TrainerSettings.DupeWorkSpeedBonus > 0 ? TrainerSettings.DupeWorkSpeedBonus : 50, 0, 25M);
-            Button bWorkApply = B("应用", 164, 22, 58, 28, true); bWorkApply.Click += (s, e) => SetWorkSpeed((int)_numWorkSpeed.Value);
-            Button bWork50 = B("建造挖掘 +50", 228, 22, 112, 28, false); bWork50.Click += (s, e) => { _numWorkSpeed.Value = 50; SetWorkSpeed(50); };
-            Button bWork200 = B("极速 +200", 346, 22, 92, 28, false); bWork200.Click += (s, e) => { _numWorkSpeed.Value = 200; SetWorkSpeed(200); };
-            Button bWork0 = B("恢复", 444, 22, 62, 28, false); bWork0.Click += (s, e) => SetWorkSpeed(0);
-            _lblWorkState = StateLbl(514, 25, 134, "未开启");
+            GroupBox gDupeSurv = Card("工作效率与复制人保护", 16, 148, 844, 178);
+            gDupeSurv.Controls.Add(Lbl("工作效率 +", 16, 33, 78, TXT));
+            _numWorkSpeed = Num(96, 30, 62, 0M, 500M, TrainerSettings.DupeWorkSpeedBonus > 0 ? TrainerSettings.DupeWorkSpeedBonus : 50, 0, 25M);
+            Button bWorkApply = B("应用", 164, 30, 58, 26, true); bWorkApply.Click += (s, e) => SetWorkSpeed((int)_numWorkSpeed.Value);
+            Button bWork50 = B("建造挖掘 +50", 228, 30, 112, 26, false); bWork50.Click += (s, e) => { _numWorkSpeed.Value = 50; SetWorkSpeed(50); };
+            Button bWork200 = B("极速 +200", 346, 30, 92, 26, false); bWork200.Click += (s, e) => { _numWorkSpeed.Value = 200; SetWorkSpeed(200); };
+            Button bWork0 = B("恢复", 444, 30, 64, 26, false); bWork0.Click += (s, e) => SetWorkSpeed(0);
+            _lblWorkState = StateLbl(516, 32, 148, "未开启");
             gDupeSurv.Controls.Add(_numWorkSpeed);
             gDupeSurv.Controls.Add(bWorkApply);
             gDupeSurv.Controls.Add(bWork50);
             gDupeSurv.Controls.Add(bWork200);
             gDupeSurv.Controls.Add(bWork0);
             gDupeSurv.Controls.Add(_lblWorkState);
-            gDupeSurv.Controls.Add(Lbl("不影响成就", 656, 27, 128, SUB));
+            gDupeSurv.Controls.Add(Lbl("不影响成就", 672, 33, 156, SUB));
 
             gDupeSurv.Controls.Add(Lbl("防死救援", 16, 66, 74, TXT));
             string[] protLabels = { "防活埋脱困", "防淹死/窒息", "防困死回城", "防烫冻/免死" };
@@ -772,8 +772,8 @@ namespace ONITrainer
                 "复制人长期无法寻路返回打印舱/床铺等安全点时，自动拉回主基地锚点",
                 "发生烫伤、冻伤、倒地流血或残血濒危时，撤离到安全温度区并急拉生命值"
             };
-            int[] protWidths = { 96, 100, 96, 100 };
-            int px = 94;
+            int[] protWidths = { 98, 110, 98, 110 };
+            int px = 92;
             for (int i = 0; i < 4; i++)
             {
                 CheckBox cb = new UiCheck
@@ -791,21 +791,21 @@ namespace ONITrainer
                 gDupeSurv.Controls.Add(cb);
                 px += protWidths[i] + 4;
             }
-            Button bProtAll = B("一键防死", 502, 62, 82, 28, true);
+            Button bProtAll = B("一键防死", 530, 62, 86, 26, true);
             bProtAll.Click += (s, e) => ToggleRescueProtection();
             _uiTip.SetToolTip(bProtAll, "一键开启或关闭全部 4 项智能防死救援，不影响下方状态持续锁");
-            Button bRescueNow = B("立即解救", 590, 62, 84, 28, false);
+            Button bRescueNow = B("立即解救", 622, 62, 86, 26, false);
             bRescueNow.Click += (s, e) => RescueNow();
             _uiTip.SetToolTip(bRescueNow, "立即扫描全体复制人并执行一次防活埋/防淹死/防困死/免死解救");
-            _lblProtectState = StateLbl(680, 66, 106, "未开启");
+            _lblProtectState = StateLbl(714, 64, 114, "未开启");
             gDupeSurv.Controls.Add(bProtAll);
             gDupeSurv.Controls.Add(bRescueNow);
             gDupeSurv.Controls.Add(_lblProtectState);
 
-            gDupeSurv.Controls.Add(Lbl("状态持续锁", 16, 106, 76, TXT));
+            gDupeSurv.Controls.Add(Lbl("状态持续锁", 16, 101, 74, TXT));
             string[] survLabels = { "不饿/满电", "不困", "不涨膀胱/无污", "不窒息", "满血/抗辐" };
-            int[] survWidths = { 86, 54, 108, 70, 88 };
-            int sx = 94;
+            int[] survWidths = { 96, 66, 124, 80, 98 };
+            int sx = 92;
             for (int i = 0; i < 5; i++)
             {
                 CheckBox cb = new UiCheck
@@ -814,7 +814,7 @@ namespace ONITrainer
                     ForeColor = C(TXT),
                     BackColor = C(CARD),
                     Font = _fontReg,
-                    Location = new Point(sx, 105),
+                    Location = new Point(sx, 100),
                     Size = new Size(survWidths[i], 22)
                 };
                 cb.CheckedChanged += (s, e) => OnSurvivalCheckChanged();
@@ -822,7 +822,7 @@ namespace ONITrainer
                 gDupeSurv.Controls.Add(cb);
                 sx += survWidths[i] + 4;
             }
-            Button bSurvAll5 = B("5锁全开", 510, 102, 74, 28, false);
+            Button bSurvAll5 = B("5锁全开", 580, 97, 74, 26, false);
             bSurvAll5.Click += (s, e) =>
             {
                 _suppressSurvivalCheck = true;
@@ -830,7 +830,7 @@ namespace ONITrainer
                 _suppressSurvivalCheck = false;
                 OnSurvivalCheckChanged();
             };
-            Button bSurvNone = B("全关", 588, 102, 54, 28, false);
+            Button bSurvNone = B("全关", 658, 97, 56, 26, false);
             bSurvNone.Click += (s, e) =>
             {
                 _suppressSurvivalCheck = true;
@@ -839,34 +839,35 @@ namespace ONITrainer
                 _suppressSurvivalCheck = false;
                 OnSurvivalCheckChanged();
             };
-            Button bSurvNow = B("立即补满全员", 648, 102, 136, 28, true);
+            Button bSurvNow = B("立即补满全员", 718, 97, 110, 26, true);
             bSurvNow.Click += (s, e) => SurvivalNow();
             gDupeSurv.Controls.Add(bSurvAll5);
             gDupeSurv.Controls.Add(bSurvNone);
             gDupeSurv.Controls.Add(bSurvNow);
 
-            _lblProtectInfo = Lbl("开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）", 16, 146, 768, SUB);
+            _lblProtectInfo = Lbl("开启「防死救援」可防止复制人被活埋、淹死、困死或烫伤暴毙（兼容仿生人，不影响正常吃喝睡玩法）", 16, 136, 812, SUB);
+            _lblProtectInfo.Size = new Size(812, 34);
             gDupeSurv.Controls.Add(_lblProtectInfo);
 
-            GroupBox gDupeAdv = Card("深度属性与特质编辑", 16, 354, 800, 108);
-            Button bDupeEditPage = B("打开属性与特质编辑器…", 16, 28, 226, 32, true);
+            GroupBox gDupeAdv = Card("深度属性与特质编辑", 16, 334, 844, 102);
+            Button bDupeEditPage = B("打开属性与特质编辑器…", 16, 30, 236, 30, true);
             bDupeEditPage.Click += (s, e) => OpenDupeEditor();
-            Button bDupeSkill2 = B("按名字指定技能点…", 254, 28, 188, 32, false);
+            Button bDupeSkill2 = B("按名字指定技能点…", 264, 30, 196, 30, false);
             bDupeSkill2.Click += (s, e) => OpenDupeSkillForm();
-            Button bDupeProfiles = B("打印舱方案…", 454, 28, 152, 32, false);
+            Button bDupeProfiles = B("打印舱方案…", 472, 30, 160, 30, false);
             bDupeProfiles.Click += (s, e) => OpenDupeProfiles();
             gDupeAdv.Controls.Add(bDupeEditPage);
             gDupeAdv.Controls.Add(bDupeSkill2);
             gDupeAdv.Controls.Add(bDupeProfiles);
-            gDupeAdv.Controls.Add(Lbl("支持 12 维工作属性（含驾驶）、正负面特质、技能兴趣模板与打印舱候选套用", 16, 70, 768, SUB));
+            gDupeAdv.Controls.Add(Lbl("支持 12 维工作属性（含驾驶）、正负面特质、技能兴趣模板与打印舱候选套用", 16, 68, 812, SUB));
 
             pDupe.Controls.Add(gDupeStat);
             pDupe.Controls.Add(gDupeSurv);
             pDupe.Controls.Add(gDupeAdv);
 
             // ================= TAB 3: 物质与世界 =================
-            GroupBox gSpawn = Card("目标格写入（元素 / 小动物与蛋 / 数据磁盘）", 16, 10, 800, 152);
-            _btnPickElem = B("选择物质 / 生物…", 16, 22, 136, 28, false);
+            GroupBox gSpawn = Card("目标格写入（元素 / 小动物与蛋 / 数据磁盘）", 16, 8, 844, 160);
+            _btnPickElem = B("选择物质 / 生物…", 16, 30, 144, 28, false);
             _btnPickElem.Click += (s, e) => PickElement();
             gSpawn.Controls.Add(_btnPickElem);
             _lblElem = new Label
@@ -875,26 +876,26 @@ namespace ONITrainer
                 ForeColor = C(ACC),
                 BackColor = Color.Transparent,
                 Font = _fontBold,
-                Location = new Point(160, 25),
-                Size = new Size(294, 22),
+                Location = new Point(168, 33),
+                Size = new Size(306, 22),
                 AutoEllipsis = true
             };
             gSpawn.Controls.Add(_lblElem);
-            _lblPhaseHint = Lbl("相变边界：—", 464, 25, 320, SUB);
+            _lblPhaseHint = Lbl("相变边界：—", 482, 33, 346, SUB);
             _lblPhaseHint.AutoEllipsis = true;
             gSpawn.Controls.Add(_lblPhaseHint);
 
-            gSpawn.Controls.Add(Lbl("质量", 16, 63, 38, TXT));
-            _numMass = Num(56, 60, 86, 0.01M, 100000M, 1M, 2, 0.1M);
+            gSpawn.Controls.Add(Lbl("质量", 16, 71, 38, TXT));
+            _numMass = Num(56, 68, 86, 0.01M, 100000M, 1M, 2, 0.1M);
             gSpawn.Controls.Add(_numMass);
-            gSpawn.Controls.Add(Lbl("kg", 146, 63, 24, SUB));
+            gSpawn.Controls.Add(Lbl("kg", 146, 71, 24, SUB));
 
-            gSpawn.Controls.Add(Lbl("温度", 180, 63, 38, TXT));
-            _numTemp = Num(220, 60, 82, -273M, 9726M, 20M, 1, 1M);
+            gSpawn.Controls.Add(Lbl("温度", 180, 71, 38, TXT));
+            _numTemp = Num(220, 68, 82, -273M, 9726M, 20M, 1, 1M);
             gSpawn.Controls.Add(_numTemp);
-            gSpawn.Controls.Add(Lbl("℃", 306, 63, 22, SUB));
+            gSpawn.Controls.Add(Lbl("℃", 306, 71, 22, SUB));
 
-            _btnSpawn = B("写入目标格  [F8]", 338, 58, 172, 30, true);
+            _btnSpawn = B("写入目标格  [F8]", 338, 66, 178, 30, true);
             _btnSpawn.Click += (s, e) => Spawn();
             gSpawn.Controls.Add(_btnSpawn);
 
@@ -904,53 +905,53 @@ namespace ONITrainer
                 ForeColor = C(TXT),
                 BackColor = C(CARD),
                 Font = new Font("Microsoft YaHei UI", 8.5F),
-                Location = new Point(522, 62),
-                Size = new Size(266, 22)
+                Location = new Point(528, 70),
+                Size = new Size(300, 22)
             };
             gSpawn.Controls.Add(_chkForceSolid);
 
-            gSpawn.Controls.Add(Lbl("快捷", 16, 108, 40, SUB));
+            gSpawn.Controls.Add(Lbl("快捷", 16, 118, 40, SUB));
             _quickBarPanel = new Panel
             {
-                Location = new Point(58, 104),
-                Size = new Size(530, 28),
+                Location = new Point(58, 114),
+                Size = new Size(566, 28),
                 BackColor = C(CARD)
             };
             gSpawn.Controls.Add(_quickBarPanel);
-            _btnQuickCfg = B("自定义快捷", 594, 104, 86, 28, false);
+            _btnQuickCfg = B("自定义快捷", 630, 114, 92, 28, false);
             _btnQuickCfg.Click += (s, e) => OpenQuickBarCustomizer();
-            _btnFavNext = B("★ 收藏循环", 686, 104, 98, 28, false);
+            _btnFavNext = B("★ 收藏循环", 728, 114, 100, 28, false);
             _btnFavNext.Click += (s, e) => CycleFavoriteElement();
             gSpawn.Controls.Add(_btnQuickCfg);
             gSpawn.Controls.Add(_btnFavNext);
             RebuildQuickBarButtons();
 
-            GroupBox gCellTools = Card("格子微调、管道清杂与撤销", 16, 172, 800, 114);
-            gCellTools.Controls.Add(Lbl("调温增量℃", 16, 29, 76, TXT));
-            _numDeltaTemp = Num(94, 26, 58, 1M, 500M, 20M, 0, 5M);
-            Button bHeat = B("升温 (+Δ)", 158, 25, 92, 28, false); bHeat.Click += (s, e) => RunCellTempDelta(false);
-            Button bCool = B("降温 (-Δ)", 256, 25, 92, 28, false); bCool.Click += (s, e) => RunCellTempDelta(true);
-            Button bVac = B("单格抽真空", 354, 25, 96, 28, false); bVac.Click += (s, e) => RunCellTool("CELLVAC 0", "单格抽真空");
-            Button bVac3 = B("3×3 抽真空", 456, 25, 96, 28, false); bVac3.Click += (s, e) => RunCellTool("CELLVAC 1", "3×3 抽真空");
-            Button bVac5 = B("5×5 抽真空", 558, 25, 96, 28, false); bVac5.Click += (s, e) => RunCellTool("CELLVAC 2", "5×5 抽真空");
+            GroupBox gCellTools = Card("格子微调、管道清杂与撤销", 16, 176, 844, 118);
+            gCellTools.Controls.Add(Lbl("调温增量℃", 16, 35, 76, TXT));
+            _numDeltaTemp = Num(94, 32, 58, 1M, 500M, 20M, 0, 5M);
+            Button bHeat = B("升温 (+Δ)", 158, 32, 94, 28, false); bHeat.Click += (s, e) => RunCellTempDelta(false);
+            Button bCool = B("降温 (-Δ)", 258, 32, 94, 28, false); bCool.Click += (s, e) => RunCellTempDelta(true);
+            Button bVac = B("单格抽真空", 358, 32, 98, 28, false); bVac.Click += (s, e) => RunCellTool("CELLVAC 0", "单格抽真空");
+            Button bVac3 = B("3×3 抽真空", 462, 32, 98, 28, false); bVac3.Click += (s, e) => RunCellTool("CELLVAC 1", "3×3 抽真空");
+            Button bVac5 = B("5×5 抽真空", 566, 32, 98, 28, false); bVac5.Click += (s, e) => RunCellTool("CELLVAC 2", "5×5 抽真空");
             gCellTools.Controls.AddRange(new Control[] { _numDeltaTemp, bHeat, bCool, bVac, bVac3, bVac5 });
-            gCellTools.Controls.Add(Lbl("自动保护建筑", 660, 29, 124, SUB));
+            gCellTools.Controls.Add(Lbl("自动保护建筑", 672, 35, 156, SUB));
 
-            _btnConduitVac = B("单格管道", 16, 65, 86, 28, false); _btnConduitVac.Click += (s, e) => RunCellTool("CONDUITVAC both", "抽空单格管道");
-            _btnConduitLiq = B("清液管", 106, 65, 70, 28, false); _btnConduitLiq.Click += (s, e) => RunCellTool("CONDUITVAC liquid", "清理单格液体管道");
-            _btnConduitGas = B("清气管", 180, 65, 70, 28, false); _btnConduitGas.Click += (s, e) => RunCellTool("CONDUITVAC gas", "清理单格气体管道");
-            _btnConduitMixed = B("清理连通杂质", 254, 65, 114, 28, false); _btnConduitMixed.Click += (s, e) => RunCellTool("CONDUITVAC mixed", "清理连通段杂液/杂气");
-            _btnConduitSeg = B("抽空整段", 372, 65, 86, 28, false); _btnConduitSeg.Click += (s, e) => RunCellTool("CONDUITVAC segment", "抽空整段连通管道");
-            _btnUndo = B("撤销操作", 464, 65, 88, 28, true); _btnUndo.Click += (s, e) => UndoLastCellOperation();
-            _lblUndoState = StateLbl(558, 68, 226, "暂无可撤销操作");
+            _btnConduitVac = B("单格管道", 16, 72, 86, 28, false); _btnConduitVac.Click += (s, e) => RunCellTool("CONDUITVAC both", "抽空单格管道");
+            _btnConduitLiq = B("清液管", 106, 72, 70, 28, false); _btnConduitLiq.Click += (s, e) => RunCellTool("CONDUITVAC liquid", "清理单格液体管道");
+            _btnConduitGas = B("清气管", 180, 72, 70, 28, false); _btnConduitGas.Click += (s, e) => RunCellTool("CONDUITVAC gas", "清理单格气体管道");
+            _btnConduitMixed = B("清理连通杂质", 254, 72, 114, 28, false); _btnConduitMixed.Click += (s, e) => RunCellTool("CONDUITVAC mixed", "清理连通段杂液/杂气");
+            _btnConduitSeg = B("抽空整段", 372, 72, 86, 28, false); _btnConduitSeg.Click += (s, e) => RunCellTool("CONDUITVAC segment", "抽空整段连通管道");
+            _btnUndo = B("撤销操作", 464, 72, 92, 28, true); _btnUndo.Click += (s, e) => UndoLastCellOperation();
+            _lblUndoState = StateLbl(564, 75, 264, "暂无可撤销操作");
             gCellTools.Controls.AddRange(new Control[] { _btnConduitVac, _btnConduitLiq, _btnConduitGas, _btnConduitMixed, _btnConduitSeg, _btnUndo, _lblUndoState });
 
-            GroupBox gGeyser = Card("间歇泉与火山改造", 16, 296, 800, 76);
-            _btnGeyserEdit = B("间歇泉 / 火山编辑器…", 16, 26, 248, 32, true);
+            GroupBox gGeyser = Card("间歇泉与火山改造", 16, 302, 844, 80);
+            _btnGeyserEdit = B("间歇泉 / 火山编辑器…", 16, 32, 262, 32, true);
             _btnGeyserEdit.Click += (s, e) => OpenGeyserEditor();
-            Button bStudyAll2 = B("分析全部间歇泉 / 火山", 276, 26, 248, 32, false);
+            Button bStudyAll2 = B("分析全部间歇泉 / 火山", 290, 32, 262, 32, false);
             bStudyAll2.Click += (s, e) => StudyAllGeysers();
-            Button bGeyserHud = B("开启喷泉周期浮窗", 536, 26, 248, 32, false);
+            Button bGeyserHud = B("开启喷泉周期浮窗", 564, 32, 262, 32, false);
             bGeyserHud.Click += (s, e) => { if (_featurePage != null) _featurePage.OpenGeyserTooltipFromMain(); };
             gGeyser.Controls.AddRange(new Control[] { _btnGeyserEdit, bStudyAll2, bGeyserHud });
 
@@ -959,7 +960,7 @@ namespace ONITrainer
             pWorld.Controls.Add(gGeyser);
 
             // ================= TAB 4: 工具与存档 =================
-            GroupBox gSnapshots = Card("存档状态与磁盘持久化快照（重开修改器仍可恢复）", 16, 10, 800, 252);
+            GroupBox gSnapshots = Card("存档状态与磁盘持久化快照（重开修改器仍可恢复）", 16, 8, 844, 260);
             _lblSaveHeader = new Label
             {
                 Text = "存档头：等待连接存档…",
@@ -967,31 +968,31 @@ namespace ONITrainer
                 BackColor = C(INPUT),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Microsoft YaHei UI", 8.75F),
-                Location = new Point(16, 24),
-                Size = new Size(768, 30),
+                Location = new Point(16, 30),
+                Size = new Size(812, 30),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(8, 0, 8, 0),
                 AutoEllipsis = true
             };
             gSnapshots.Controls.Add(_lblSaveHeader);
 
-            Button bSnapNow = B("创建快照", 16, 64, 116, 30, true);
+            Button bSnapNow = B("创建快照", 16, 70, 118, 30, true);
             bSnapNow.Click += (s, e) => CreateSaveSnapshot();
-            Button bSnapRestore = B("恢复选中快照", 140, 64, 128, 30, false);
+            Button bSnapRestore = B("恢复选中快照", 142, 70, 128, 30, false);
             bSnapRestore.Click += (s, e) => RestoreSelectedSnapshot();
-            Button bSnapDelete = B("删除选中", 276, 64, 96, 30, false);
+            Button bSnapDelete = B("删除选中", 278, 70, 96, 30, false);
             bSnapDelete.Click += (s, e) => DeleteSelectedSnapshot();
-            Button bSnapOpen = B("打开存档目录", 380, 64, 120, 30, false);
+            Button bSnapOpen = B("打开存档目录", 382, 70, 120, 30, false);
             bSnapOpen.Click += (s, e) => OpenSaveDirectory();
-            Button bSnapDir = B("快照目录", 508, 64, 92, 30, false);
+            Button bSnapDir = B("快照目录", 510, 70, 98, 30, false);
             bSnapDir.Click += (s, e) => OpenSnapshotDirectory();
-            _lblSaveState = StateLbl(612, 68, 172, "尚未快照");
+            _lblSaveState = StateLbl(620, 74, 208, "尚未快照");
             gSnapshots.Controls.AddRange(new Control[] { bSnapNow, bSnapRestore, bSnapDelete, bSnapOpen, bSnapDir, _lblSaveState });
 
             _snapshotList = new ListBox
             {
-                Location = new Point(16, 104),
-                Size = new Size(768, 134),
+                Location = new Point(16, 110),
+                Size = new Size(812, 136),
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -999,14 +1000,14 @@ namespace ONITrainer
             };
             gSnapshots.Controls.Add(_snapshotList);
 
-            GroupBox gMoreTools = Card("殖民地诊断与开局规划", 16, 272, 800, 88);
-            _btnDiagnostics = B("殖民地卡顿诊断与无损清理…", 16, 28, 250, 34, true);
+            GroupBox gMoreTools = Card("殖民地诊断与开局规划", 16, 276, 844, 86);
+            _btnDiagnostics = B("殖民地卡顿诊断与无损清理…", 16, 32, 260, 34, true);
             _btnDiagnostics.Click += (s, e) => OpenDiagnostics();
-            Button bSeedPlan = B("开局种子筛选与地图预览…", 280, 28, 244, 34, false);
+            Button bSeedPlan = B("开局种子筛选与地图预览…", 288, 32, 250, 34, false);
             bSeedPlan.Click += (s, e) => OpenSeedFinder();
             gMoreTools.Controls.Add(_btnDiagnostics);
             gMoreTools.Controls.Add(bSeedPlan);
-            gMoreTools.Controls.Add(Lbl("同格合并碎片、飞行定位与开局规划", 536, 34, 250, SUB));
+            gMoreTools.Controls.Add(Lbl("同格合并碎片、飞行定位与开局规划", 550, 38, 278, SUB));
 
             pTools.Controls.Add(gSnapshots);
             pTools.Controls.Add(gMoreTools);
@@ -1275,7 +1276,7 @@ namespace ONITrainer
         {
             page.BackColor = C(BG);
             page.Padding = new Padding(0);
-            Panel content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = C(BG) };
+            Panel content = new Panel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMargin = new Size(0, 14), BackColor = C(BG) };
             page.Controls.Add(content);
             return content;
         }
@@ -1949,6 +1950,8 @@ namespace ONITrainer
                 OpenOverlayFeatureFromMain(id);
             else if (id == FeatureId.ModManager)
                 OpenModManager();
+            else if (id == FeatureId.DlcManager)
+                OpenDlcManager();
         }
 
         void OpenOverlayFeatureFromMain(FeatureId id)
@@ -2184,6 +2187,7 @@ namespace ONITrainer
                         List<DlcEntry> dlcs = GameInstallationDetector.DetectInstalledDlcs(gdir);
                         _detectedGameDir = gdir;
                         _detectedDlcs = dlcs;
+                        if (_featurePage != null) _featurePage.UpdateDlcBadge(dlcs);
                         Log("[就绪] 已识别本机 DLC：" + GameInstallationDetector.SummarizeEnabledDlcs(dlcs));
                     }
                     else
@@ -4754,6 +4758,23 @@ namespace ONITrainer
         void OpenModManager()
         {
             using (ModManagerForm f = new ModManagerForm(_bridge, Log))
+                f.ShowDialog(this);
+        }
+
+        void OpenDlcManager()
+        {
+            using (DlcManagerForm f = new DlcManagerForm(_bridge, _detectedGameDir, Log, delegate
+            {
+                try
+                {
+                    if (!string.IsNullOrEmpty(_detectedGameDir))
+                    {
+                        _detectedDlcs = GameInstallationDetector.DetectInstalledDlcs(_detectedGameDir);
+                        if (_featurePage != null) _featurePage.UpdateDlcBadge(_detectedDlcs);
+                    }
+                }
+                catch { }
+            }))
                 f.ShowDialog(this);
         }
 

@@ -1094,7 +1094,7 @@ namespace ONIPreviewHelper
                     if (string.Equals(clean, "GETDLCS", StringComparison.OrdinalIgnoreCase))
                     {
                         if (s_mDlcIsContentSettingEnabled == null) return "ERR no-dlc-api";
-                        string[] ids = { "EXPANSION1_ID", "DLC2_ID", "DLC3_ID", "DLC4_ID", "DLC5_ID" };
+                        string[] ids = { "EXPANSION1_ID", "DLC2_ID", "DLC3_ID", "DLC4_ID", "DLC5_ID", "COSMETIC1_ID", "COSMETIC2_ID" };
                         string[] values = new string[ids.Length];
                         for (int i = 0; i < ids.Length; i++)
                             values[i] = ids[i] + "=" + (Convert.ToBoolean(s_mDlcIsContentSettingEnabled.Invoke(null, new object[] { ids[i] })) ? "1" : "0");
@@ -6782,6 +6782,12 @@ namespace ONIPreviewHelper
                     return CmdModUpdate(arg);
                 if (string.Equals(verb, "MODPRESET_APPLY", StringComparison.OrdinalIgnoreCase))
                     return CmdModPresetApply(arg);
+                if (string.Equals(verb, "DLCLIST", StringComparison.OrdinalIgnoreCase))
+                    return CmdDlcList();
+                if (string.Equals(verb, "DLCSET", StringComparison.OrdinalIgnoreCase))
+                    return CmdDlcSet(arg);
+                if (string.Equals(verb, "DLCRESTART", StringComparison.OrdinalIgnoreCase))
+                    return CmdDlcRestart();
                 if (string.Equals(verb, "SPAWNENTITY", StringComparison.OrdinalIgnoreCase))
                     return CmdSpawnEntity(arg);
                 if (string.Equals(verb, "SPAWNUNDO", StringComparison.OrdinalIgnoreCase))
@@ -18770,6 +18776,301 @@ namespace ONIPreviewHelper
             }
             MarkDirtyAndSave(mgr);
             return string.Format(CultureInfo.InvariantCulture, "OK enabled:{0}|disabled:{1}", enCount, disCount);
+        }
+
+        sealed class HelperDlcMeta
+        {
+            public readonly string Id;
+            public readonly string SteamAppId;
+            public readonly bool IsCosmetic;
+            public readonly string FallbackTitle;
+            public HelperDlcMeta(string id, string appId, bool isCosmetic, string fallback)
+            {
+                Id = id;
+                SteamAppId = appId;
+                IsCosmetic = isCosmetic;
+                FallbackTitle = fallback;
+            }
+        }
+
+        static readonly HelperDlcMeta[] s_knownDlcMeta = new HelperDlcMeta[]
+        {
+            new HelperDlcMeta("EXPANSION1_ID", "1452490", false, "眼冒金星！"),
+            new HelperDlcMeta("DLC2_ID", "2952300", false, "寒霜行星包"),
+            new HelperDlcMeta("DLC3_ID", "3302470", false, "仿生增幅包"),
+            new HelperDlcMeta("DLC4_ID", "3655420", false, "史前行星包"),
+            new HelperDlcMeta("DLC5_ID", "4310080", false, "水生行星包"),
+            new HelperDlcMeta("COSMETIC1_ID", "4157740", true, "中子装扮包"),
+            new HelperDlcMeta("COSMETIC2_ID", "5315880", true, "经典小动物装扮包")
+        };
+
+        static readonly Dictionary<string, bool> s_dlcBootActive = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        static bool s_dlcBootCaptured;
+
+        static HelperDlcMeta FindDlcMeta(string id)
+        {
+            for (int i = 0; i < s_knownDlcMeta.Length; i++)
+                if (string.Equals(s_knownDlcMeta[i].Id, id, StringComparison.OrdinalIgnoreCase))
+                    return s_knownDlcMeta[i];
+            return null;
+        }
+
+        static Type ResolveDlcManagerType()
+        {
+            if (s_tDlcManager != null) return s_tDlcManager;
+            if (s_asmFp != null) s_tDlcManager = s_asmFp.GetType("DlcManager", false);
+            if (s_tDlcManager == null && s_asmCs != null) s_tDlcManager = s_asmCs.GetType("DlcManager", false);
+            return s_tDlcManager;
+        }
+
+        static Type ResolveKPlayerPrefsType()
+        {
+            if (s_asmFp != null)
+            {
+                Type t = s_asmFp.GetType("KPlayerPrefs", false);
+                if (t != null) return t;
+            }
+            if (s_asmCs != null) return s_asmCs.GetType("KPlayerPrefs", false);
+            return null;
+        }
+
+        static bool SafeInvokeDlcBool(Type tDlc, string methodName, string dlcId, bool fallback)
+        {
+            if (tDlc == null) return fallback;
+            try
+            {
+                MethodInfo m = tDlc.GetMethod(methodName, ALL, null, new Type[] { typeof(string) }, null);
+                if (m != null) return Convert.ToBoolean(m.Invoke(null, new object[] { dlcId }), CultureInfo.InvariantCulture);
+            }
+            catch { }
+            return fallback;
+        }
+
+        static bool SafeReadKppDlcEnabled(Type tKpp, string dlcId)
+        {
+            if (tKpp == null) return true;
+            try
+            {
+                MethodInfo mGet = tKpp.GetMethod("GetInt", ALL, null, new Type[] { typeof(string), typeof(int) }, null);
+                if (mGet != null)
+                {
+                    int v = Convert.ToInt32(mGet.Invoke(null, new object[] { dlcId + ".ENABLED", 1 }), CultureInfo.InvariantCulture);
+                    return v != 0;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        static void EnsureDlcBootSnapshot(Type tDlc)
+        {
+            if (s_dlcBootCaptured) return;
+            s_dlcBootCaptured = true;
+            for (int i = 0; i < s_knownDlcMeta.Length; i++)
+            {
+                string id = s_knownDlcMeta[i].Id;
+                bool active = SafeInvokeDlcBool(tDlc, "IsContentSubscribed", id, false);
+                s_dlcBootActive[id] = active;
+            }
+        }
+
+        static bool IsDlcConfigDirty(Type tDlc, Type tKpp)
+        {
+            EnsureDlcBootSnapshot(tDlc);
+            for (int i = 0; i < s_knownDlcMeta.Length; i++)
+            {
+                string id = s_knownDlcMeta[i].Id;
+                bool installed = SafeInvokeDlcBool(tDlc, "CheckPlatformSubscription", id, false);
+                if (!installed) installed = SafeInvokeDlcBool(tDlc, "CheckForDLCFileInstallation", id, false);
+                if (!installed) continue;
+                bool bootOn;
+                s_dlcBootActive.TryGetValue(id, out bootOn);
+                bool cfgOn = SafeReadKppDlcEnabled(tKpp, id);
+                if (bootOn != cfgOn) return true;
+            }
+            return false;
+        }
+
+        static string GetKppPathSafe(Type tKpp)
+        {
+            if (tKpp != null)
+            {
+                try
+                {
+                    MethodInfo m = tKpp.GetMethod("GetPath", ALL, null, Type.EmptyTypes, null);
+                    if (m != null)
+                    {
+                        string p = m.Invoke(null, null) as string;
+                        if (!string.IsNullOrEmpty(p)) return p;
+                    }
+                }
+                catch { }
+            }
+            try
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "Klei", "OxygenNotIncluded", "kplayerprefs.yaml");
+            }
+            catch { return ""; }
+        }
+
+        static bool IsInSaveSafe()
+        {
+            try
+            {
+                Type tGame = s_asmCs != null ? s_asmCs.GetType("Game", false) : null;
+                if (tGame == null) return false;
+                PropertyInfo pInst = tGame.GetProperty("Instance", ALL);
+                object gInst = pInst != null ? pInst.GetValue(null, null) : null;
+                if (gInst == null)
+                {
+                    FieldInfo fInst = tGame.GetField("Instance", ALL);
+                    gInst = fInst != null ? fInst.GetValue(null) : null;
+                }
+                return gInst != null;
+            }
+            catch { return false; }
+        }
+
+        static string CmdDlcList()
+        {
+            Type tDlc = ResolveDlcManagerType();
+            if (tDlc == null) return "ERR no-dlc-api";
+            Type tKpp = ResolveKPlayerPrefsType();
+            EnsureDlcBootSnapshot(tDlc);
+
+            bool dirty = IsDlcConfigDirty(tDlc, tKpp);
+            bool inSave = IsInSaveSafe();
+            string prefsPath = GetKppPathSafe(tKpp).Replace('|', '/');
+
+            StringBuilder sb = new StringBuilder(1024);
+            sb.Append("OK dirty:").Append(dirty ? "1" : "0")
+              .Append("|inSave:").Append(inSave ? "1" : "0")
+              .Append("|prefs:").Append(prefsPath);
+
+            MethodInfo mTitle = tDlc.GetMethod("GetDlcTitleNoFormatting", ALL, null, new Type[] { typeof(string) }, null);
+            for (int i = 0; i < s_knownDlcMeta.Length; i++)
+            {
+                HelperDlcMeta meta = s_knownDlcMeta[i];
+                bool installed = SafeInvokeDlcBool(tDlc, "CheckPlatformSubscription", meta.Id, false);
+                if (!installed) installed = SafeInvokeDlcBool(tDlc, "CheckForDLCFileInstallation", meta.Id, false);
+                bool owned = SafeInvokeDlcBool(tDlc, "IsContentOwned", meta.Id, installed);
+                bool active;
+                s_dlcBootActive.TryGetValue(meta.Id, out active);
+                bool configured = installed ? SafeReadKppDlcEnabled(tKpp, meta.Id) : false;
+
+                string title = meta.FallbackTitle;
+                if (mTitle != null)
+                {
+                    try
+                    {
+                        string t = mTitle.Invoke(null, new object[] { meta.Id }) as string;
+                        if (!string.IsNullOrEmpty(t)) title = t;
+                    }
+                    catch { }
+                }
+                title = title.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+
+                sb.Append('\n')
+                  .Append(meta.Id).Append('\t')
+                  .Append(meta.SteamAppId).Append('\t')
+                  .Append(meta.IsCosmetic ? "1" : "0").Append('\t')
+                  .Append(owned ? "1" : "0").Append('\t')
+                  .Append(installed ? "1" : "0").Append('\t')
+                  .Append(active ? "1" : "0").Append('\t')
+                  .Append(configured ? "1" : "0").Append('\t')
+                  .Append(title);
+            }
+            return sb.ToString();
+        }
+
+        static string CmdDlcSet(string arg)
+        {
+            string raw = (arg ?? "").Trim();
+            if (raw.Length == 0) return "ERR args";
+
+            Type tDlc = ResolveDlcManagerType();
+            if (tDlc == null) return "ERR no-dlc-api";
+            Type tKpp = ResolveKPlayerPrefsType();
+            if (tKpp == null) return "ERR no-kplayerprefs";
+            MethodInfo mSetInt = tKpp.GetMethod("SetInt", ALL, null, new Type[] { typeof(string), typeof(int) }, null);
+            MethodInfo mSave = tKpp.GetMethod("Save", ALL, null, Type.EmptyTypes, null);
+            if (mSetInt == null || mSave == null) return "ERR no-kplayerprefs-methods";
+
+            EnsureDlcBootSnapshot(tDlc);
+
+            // Support both single "<id>|<0|1>" and batch "<id>=<0|1>,<id>=<0|1>"
+            List<KeyValuePair<string, bool>> updates = new List<KeyValuePair<string, bool>>();
+            if (raw.IndexOf('|') >= 0 && raw.IndexOf(',') < 0 && raw.IndexOf('=') < 0)
+            {
+                string[] ps = raw.Split('|');
+                if (ps.Length < 2) return "ERR args";
+                updates.Add(new KeyValuePair<string, bool>(ps[0].Trim(), ps[1].Trim() != "0"));
+            }
+            else
+            {
+                string[] items = raw.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < items.Length; i++)
+                {
+                    int eq = items[i].IndexOf('=');
+                    if (eq <= 0) return "ERR args";
+                    string k = items[i].Substring(0, eq).Trim();
+                    string v = items[i].Substring(eq + 1).Trim();
+                    updates.Add(new KeyValuePair<string, bool>(k, v != "0"));
+                }
+            }
+            if (updates.Count == 0) return "ERR args";
+
+            List<string> applied = new List<string>();
+            for (int i = 0; i < updates.Count; i++)
+            {
+                string id = updates[i].Key;
+                bool en = updates[i].Value;
+                HelperDlcMeta meta = FindDlcMeta(id);
+                if (meta == null) return "ERR unknown-dlc " + id;
+
+                bool installed = SafeInvokeDlcBool(tDlc, "CheckPlatformSubscription", meta.Id, false);
+                if (!installed) installed = SafeInvokeDlcBool(tDlc, "CheckForDLCFileInstallation", meta.Id, false);
+                bool owned = SafeInvokeDlcBool(tDlc, "IsContentOwned", meta.Id, installed);
+                if (!installed && !owned) return "ERR not-owned " + meta.Id;
+                if (!installed) return "ERR not-installed " + meta.Id;
+
+                mSetInt.Invoke(null, new object[] { meta.Id + ".ENABLED", en ? 1 : 0 });
+                applied.Add(meta.Id + "=" + (en ? "1" : "0"));
+            }
+
+            mSave.Invoke(null, null);
+            bool dirty = IsDlcConfigDirty(tDlc, tKpp);
+            return "OK " + string.Join(",", applied.ToArray()) + "|dirty:" + (dirty ? "1" : "0");
+        }
+
+        static string CmdDlcRestart()
+        {
+            Type tKpp = ResolveKPlayerPrefsType();
+            if (tKpp != null)
+            {
+                try
+                {
+                    MethodInfo mSave = tKpp.GetMethod("Save", ALL, null, Type.EmptyTypes, null);
+                    if (mSave != null) mSave.Invoke(null, null);
+                }
+                catch { }
+            }
+
+            Type tApp = s_asmFp != null ? s_asmFp.GetType("App", false) : null;
+            if (tApp == null && s_asmCs != null) tApp = s_asmCs.GetType("App", false);
+            if (tApp == null) return "ERR no-app-restart";
+
+            FieldInfo fInst = tApp.GetField("instance", ALL);
+            object appInst = fInst != null ? fInst.GetValue(null) : null;
+            if (appInst == null) return "ERR no-app-instance";
+
+            MethodInfo mRestart = tApp.GetMethod("Restart", ALL, null, Type.EmptyTypes, null);
+            if (mRestart == null) return "ERR no-app-restart";
+
+            mRestart.Invoke(appInst, null);
+            return "OK restarting";
         }
     }
 }

@@ -60,7 +60,7 @@ namespace ONITrainer
             _showGuide = !TrainerSettings.ElemBrowserGuideDismissed;
 
             Text = TrainerL10n.T("物质与生物浏览器", "Matter & Critter Browser");
-            Size = new Size(880, 640);
+            ClientSize = new Size(880, 640);
             MinimumSize = new Size(760, 520);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = C(BG);
@@ -104,7 +104,7 @@ namespace ONITrainer
         void Build()
         {
             Panel topHost = new Panel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12, 10, 12, 4), BackColor = C(BG) };
-            _guidePanel = new Panel { Dock = DockStyle.Top, Height = 88, BackColor = C(CARD), Visible = _showGuide, Padding = new Padding(10) };
+            _guidePanel = new Panel { Dock = DockStyle.Top, Width = 856, Height = 88, BackColor = C(CARD), Visible = _showGuide, Padding = new Padding(10) };
             Label gl = new Label
             {
                 Text = TrainerL10n.T(

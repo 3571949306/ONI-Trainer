@@ -203,13 +203,13 @@ namespace ONITrainer.Features
                 ForeColor = C(TXT),
                 BackColor = Color.Transparent,
                 Font = _fontReg,
-                Location = new Point(12, 31),
+                Location = new Point(12, 33),
                 Size = new Size(42, 22)
             });
 
             _txtSearch = new TextBox
             {
-                Location = new Point(56, 28),
+                Location = new Point(56, 30),
                 Size = new Size(248, 26),
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
@@ -219,14 +219,14 @@ namespace ONITrainer.Features
             _txtSearch.TextChanged += (s, e) => RefreshBuildingList();
             gLeft.Controls.Add(_txtSearch);
 
-            _btnRefreshBlds = Btn("刷新存档建筑", 312, 27, 116, 28, false, false);
+            _btnRefreshBlds = Btn("刷新存档建筑", 312, 30, 116, 28, false, false);
             _btnRefreshBlds.Click += (s, e) => RefreshAsync(true);
             gLeft.Controls.Add(_btnRefreshBlds);
 
             _lstBuildings = new ListBox
             {
-                Location = new Point(12, 62),
-                Size = new Size(416, 298),
+                Location = new Point(12, 64),
+                Size = new Size(416, 296),
                 BackColor = C(CARD2),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -280,10 +280,10 @@ namespace ONITrainer.Features
                 Font = _fontCardTitle
             };
 
-            _statBlocked = StatBadge(12, 28, 98, "拦截 0 项");
-            _statCanceled = StatBadge(116, 28, 98, "中止 0 次");
-            _statWhite = StatBadge(220, 28, 102, "白名单 0");
-            _statArms = StatBadge(328, 28, 98, "清扫器 0 台");
+            _statBlocked = StatBadge(12, 30, 98, "拦截 0 项");
+            _statCanceled = StatBadge(116, 30, 98, "中止 0 次");
+            _statWhite = StatBadge(220, 30, 102, "白名单 0");
+            _statArms = StatBadge(328, 30, 98, "清扫器 0 台");
             gRight.Controls.Add(_statBlocked);
             gRight.Controls.Add(_statCanceled);
             gRight.Controls.Add(_statWhite);
@@ -291,8 +291,8 @@ namespace ONITrainer.Features
 
             _lstEvents = new ListBox
             {
-                Location = new Point(12, 62),
-                Size = new Size(414, 294),
+                Location = new Point(12, 64),
+                Size = new Size(414, 292),
                 BackColor = C(CARD2),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,

@@ -179,7 +179,7 @@ namespace ONITrainer
             GroupBox gCfg = Card("开局环境设置（自动识别本机 DLC，可手动调整）", 16, 8, 888, 92);
 
             gCfg.Controls.Add(Lbl("已启用 DLC", 14, 24, 80, TXT));
-            string[] dlcNames = { "眼冒金星！", "寒霜行星包", "仿生增幅包", "史前行星包", "汪洋行星包" };
+            string[] dlcNames = { "眼冒金星！", "寒霜行星包", "仿生增幅包", "史前行星包", "水生行星包" };
             int[] dlcWidths = { 96, 98, 98, 98, 98 };
             _dlcChecks = new CheckBox[5];
             int dx = 98;
@@ -334,7 +334,7 @@ namespace ONITrainer
             _btnNext.Enabled = false;
             _btnNext.Click += (s, e) => StartSearch(true);
 
-            _lblSearchStatus = Lbl("选择至少一项特质后点击「开始后台筛选」；留空后缀默认输出 -0-0-0（可在「保留坐标后缀」贴入游戏现坐标）", 350, 28, 526, SUB);
+            _lblSearchStatus = Lbl("选择特质后点「开始后台筛选」；留空后缀默认 -0-0-0（可粘贴游戏坐标）", 350, 28, 526, SUB);
             _lblSearchStatus.AutoEllipsis = true;
             gRes.Controls.Add(_btnSearch);
             gRes.Controls.Add(_btnStop);
@@ -628,11 +628,15 @@ namespace ONITrainer
             _lblGameDir.ForeColor = C(ACC);
 
             _suppressEvents = true;
-            for (int i = 0; i < _dlcChecks.Length && i < _dlcs.Count; i++)
+            int cbIdx = 0;
+            for (int i = 0; i < _dlcs.Count && cbIdx < _dlcChecks.Length; i++)
             {
-                _dlcChecks[i].Checked = _dlcs[i].Enabled;
-                _dlcChecks[i].ForeColor = _dlcs[i].Installed ? C(TXT) : C(SUB);
-                _dlcChecks[i].Text = _dlcs[i].DisplayName + (_dlcs[i].Installed ? "" : "(未装)");
+                if (_dlcs[i].IsCosmetic) continue;
+                _dlcChecks[cbIdx].Tag = i;
+                _dlcChecks[cbIdx].Checked = _dlcs[i].Enabled;
+                _dlcChecks[cbIdx].ForeColor = _dlcs[i].Installed ? C(TXT) : C(SUB);
+                _dlcChecks[cbIdx].Text = _dlcs[i].DisplayName + (_dlcs[i].Installed ? "" : "(未装)");
+                cbIdx++;
             }
             _suppressEvents = false;
 
@@ -667,9 +671,11 @@ namespace ONITrainer
 
         void OnDlcToggleChanged(int idx)
         {
-            if (_suppressEvents || _dlcs == null || idx < 0 || idx >= _dlcs.Count) return;
+            if (_suppressEvents || _dlcs == null || idx < 0 || idx >= _dlcChecks.Length) return;
+            int dlcIdx = (_dlcChecks[idx].Tag is int) ? (int)_dlcChecks[idx].Tag : idx;
+            if (dlcIdx < 0 || dlcIdx >= _dlcs.Count) return;
             StopSearch();
-            _dlcs[idx].Enabled = _dlcChecks[idx].Checked;
+            _dlcs[dlcIdx].Enabled = _dlcChecks[idx].Checked;
             string prevStyle = SelectedStyleKey();
             string prevCluster = _curCluster != null ? _curCluster.FilePath : null;
             ReloadCatalog(prevStyle, prevCluster);
@@ -2799,7 +2805,7 @@ namespace ONITrainer
             _lastResult = null;
             _lastIndexMatchedSeed = 0;
 
-            // ---- 1) 按记录还原 DLC 环境；旧记录无 DlcFlags 时只为记录星群补开其作用域 DLC ----
+            // ---- 1) 仅同步眼冒金星（EXPANSION1_ID）并补开目标星群所需 DLC；保留用户已勾选的 DLC2-DLC5 ----
             bool[] prevDlc = null;
             string prevStyle = SelectedStyleKey();
             string prevClusterPath = _curCluster != null ? _curCluster.FilePath : null;
@@ -2808,27 +2814,31 @@ namespace ONITrainer
             {
                 prevDlc = new bool[_dlcs.Count];
                 for (int i = 0; i < _dlcs.Count; i++) prevDlc[i] = _dlcs[i].Enabled;
-                HashSet<string> wanted = null;
-                if (!string.IsNullOrWhiteSpace(rec.DlcFlags))
-                {
-                    HashSet<string> parsed = ParseDlcFlagSet(rec.DlcFlags);
-                    wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    for (int i = 0; i < _dlcs.Count; i++)
-                    {
-                        string id = _dlcs[i].Id ?? "";
-                        if (!parsed.Contains(id)) continue;
-                        if (_dlcs[i].Installed) wanted.Add(id);
-                    }
-                }
+                HashSet<string> parsed = ParseDlcFlagSet(rec.DlcFlags);
+                bool hasExplicitDlcFlags = !string.IsNullOrWhiteSpace(rec.DlcFlags);
                 string scopeDlc = DlcIdForClusterScope(rec.ClusterPath);
+                bool isBaseOnlyCluster = !string.IsNullOrEmpty(rec.ClusterPath) &&
+                    (rec.ClusterPath.IndexOf("BaseGame", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     string.Equals(rec.ClusterPath, "clusters/SandstoneDefault", StringComparison.OrdinalIgnoreCase));
+
                 _suppressEvents = true;
                 for (int i = 0; i < _dlcs.Count; i++)
                 {
                     string id = _dlcs[i].Id ?? "";
                     bool want = _dlcs[i].Enabled;
-                    if (wanted != null) want = wanted.Contains(id);
-                    if (!string.IsNullOrEmpty(scopeDlc) && string.Equals(id, scopeDlc, StringComparison.OrdinalIgnoreCase) && _dlcs[i].Installed)
-                        want = true;
+                    if (string.Equals(id, "EXPANSION1_ID", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (parsed.Contains("EXPANSION1_ID") || string.Equals(scopeDlc, "EXPANSION1_ID", StringComparison.OrdinalIgnoreCase))
+                            want = _dlcs[i].Installed;
+                        else if (hasExplicitDlcFlags || isBaseOnlyCluster)
+                            want = false;
+                    }
+                    else
+                    {
+                        if (_dlcs[i].Installed &&
+                            (parsed.Contains(id) || string.Equals(id, scopeDlc, StringComparison.OrdinalIgnoreCase)))
+                            want = true;
+                    }
                     if (want == _dlcs[i].Enabled) continue;
                     _dlcs[i].Enabled = want;
                     dlcChanged = true;
@@ -2914,8 +2924,11 @@ namespace ONITrainer
             _txtPreview.Text = string.IsNullOrEmpty(rec.TraitSummary) ? finalCoord : (rec.TraitSummary + "\r\n" + rec.PoiSummary);
             _lblSearchStatus.Text = savedMaps != null && savedMaps.Count > 0
                 ? string.Format("已载入收藏记录（含 {0} 颗离线预览）：{1}", savedMaps.Count, finalCoord)
-                : ("已载入记录：" + finalCoord);
-            _lblSearchStatus.ForeColor = C(ACC);
+                : (string.Equals(recMix, "0", StringComparison.Ordinal)
+                    ? ("已载入无混搭坐标（-0-0-0）：" + finalCoord + "｜粘贴会关闭非专属星群的 DLC 混搭；保留混搭请点「读取游戏设置」后本地筛选")
+                    : ("已载入记录：" + finalCoord));
+            _lblSearchStatus.ForeColor = (savedMaps != null && savedMaps.Count > 0) || !string.Equals(recMix, "0", StringComparison.Ordinal)
+                ? C(ACC) : C(WARN);
             if (openPreview) OpenMapPreview();
         }
 

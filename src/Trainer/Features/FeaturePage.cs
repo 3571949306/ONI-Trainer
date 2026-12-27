@@ -31,6 +31,7 @@ namespace ONITrainer.Features
         UiBadge _badgeDupeProfiles;
         UiBadge _badgeNoManual;
         UiBadge _badgeEffSupply;
+        UiBadge _badgeDlcMgr;
         BridgeCapabilities _caps;
 
         bool _suppressFeatureEvents;
@@ -101,18 +102,18 @@ namespace ONITrainer.Features
 
             _badgeReady = new UiBadge
             {
-                Text = "可用 0 / 10",
+                Text = "可用 0 / 12",
                 ForeColor = C(SUB),
                 BackColor = C(INPUT),
                 BorderColor = C(BORDER),
                 Font = new Font("Microsoft YaHei UI", 8.75F, FontStyle.Bold),
-                Location = new Point(628, 14),
-                Size = new Size(188, 28)
+                Location = new Point(648, 14),
+                Size = new Size(192, 28)
             };
             canvas.Controls.Add(_badgeReady);
 
             // ---------- 游戏连接状态 ----------
-            UiCard gCaps = Card("游戏连接状态", 16, 72, 800, 84);
+            UiCard gCaps = Card("游戏连接状态", 16, 68, 824, 78);
             _lblCaps = new Label
             {
                 Text = "● 未连接（进入存档后自动探测）",
@@ -120,55 +121,56 @@ namespace ONITrainer.Features
                 BackColor = C(INPUT),
                 BorderStyle = BorderStyle.None,
                 Font = new Font("Microsoft YaHei UI", 8.75F),
-                Location = new Point(16, 26),
-                Size = new Size(514, 28),
+                Location = new Point(16, 30),
+                Size = new Size(534, 30),
                 TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(8, 0, 8, 0),
                 AutoEllipsis = true
             };
             gCaps.Controls.Add(_lblCaps);
 
-            UiButton btnClearNotices = Btn("一键清理消息", 538, 24, 118, 30, false);
+            UiButton btnClearNotices = Btn("一键清理消息", 558, 30, 120, 30, false);
             btnClearNotices.Click += (s, e) => { if (_clearNotices != null) _clearNotices(); };
             _tip.SetToolTip(btnClearNotices, TrainerL10n.T(
                 "清理游戏左侧消息列表中带 × 的可关闭消息（不影响无 × 的实时警告）",
                 "Clears dismissible left-side game notifications (× items only; keeps live alerts)"));
             gCaps.Controls.Add(btnClearNotices);
 
-            UiButton btnRefresh = Btn("重新探测", 664, 24, 120, 30, false);
+            UiButton btnRefresh = Btn("重新探测", 686, 30, 122, 30, false);
             btnRefresh.Click += (s, e) => RefreshCaps();
             gCaps.Controls.Add(btnRefresh);
             canvas.Controls.Add(gCaps);
 
             // ---------- 科研与喷泉 ----------
-            UiCard gResearch = Card("科研与元素", 16, 168, 800, 96);
-            AddRow(gResearch, 26, FeatureId.ResearchQueue);
-            AddRow(gResearch, 58, FeatureId.GeyserTooltip);
+            UiCard gResearch = Card("科研与元素", 16, 156, 824, 102);
+            AddRow(gResearch, 30, FeatureId.ResearchQueue);
+            AddRow(gResearch, 62, FeatureId.GeyserTooltip);
             canvas.Controls.Add(gResearch);
 
             // ---------- 物流与补给 ----------
-            UiCard gLogistics = Card("物流与补给", 16, 276, 800, 100);
-            AddRow(gLogistics, 26, FeatureId.NoManualDelivery);
-            AddRow(gLogistics, 58, FeatureId.EfficientSupply);
+            UiCard gLogistics = Card("物流与补给", 16, 268, 824, 102);
+            AddRow(gLogistics, 30, FeatureId.NoManualDelivery);
+            AddRow(gLogistics, 62, FeatureId.EfficientSupply);
             canvas.Controls.Add(gLogistics);
 
             // ---------- 复制人与打印舱 ----------
-            UiCard gDupe = Card("复制人与打印舱", 16, 388, 800, 100);
-            AddRow(gDupe, 26, FeatureId.DupeProfiles);
-            AddRow(gDupe, 58, FeatureId.ImmigrantsReroll);
+            UiCard gDupe = Card("复制人与打印舱", 16, 380, 824, 102);
+            AddRow(gDupe, 30, FeatureId.DupeProfiles);
+            AddRow(gDupe, 62, FeatureId.ImmigrantsReroll);
             canvas.Controls.Add(gDupe);
 
             // ---------- 只读覆盖层 ----------
-            UiCard gOverlay = Card("实时辅助浮窗", 16, 500, 800, 164);
-            AddRow(gOverlay, 26, FeatureId.BetterInfoCards);
-            AddRow(gOverlay, 58, FeatureId.GasOverlay);
-            AddRow(gOverlay, 90, FeatureId.MapOverlay);
-            AddRow(gOverlay, 122, FeatureId.AutomationOverlay);
+            UiCard gOverlay = Card("实时辅助浮窗", 16, 492, 824, 170);
+            AddRow(gOverlay, 30, FeatureId.BetterInfoCards);
+            AddRow(gOverlay, 62, FeatureId.GasOverlay);
+            AddRow(gOverlay, 94, FeatureId.MapOverlay);
+            AddRow(gOverlay, 126, FeatureId.AutomationOverlay);
             canvas.Controls.Add(gOverlay);
 
-            // ---------- 模组管理与更新 ----------
-            UiCard gModMgr = Card("模组管理与更新", 16, 676, 800, 68);
-            AddRow(gModMgr, 26, FeatureId.ModManager);
+            // ---------- 管理与更新 ----------
+            UiCard gModMgr = Card("管理与更新", 16, 672, 824, 102);
+            AddRow(gModMgr, 30, FeatureId.ModManager);
+            AddRow(gModMgr, 62, FeatureId.DlcManager);
             canvas.Controls.Add(gModMgr);
 
             RefreshReadyBadge();
@@ -246,7 +248,7 @@ namespace ONITrainer.Features
 
             UiSwitch sw = new UiSwitch
             {
-                Location = new Point(16, y + 4),
+                Location = new Point(14, y + 4),
                 Size = new Size(40, 20),
                 Enabled = def.Implemented,
                 Checked = def.Implemented && FeatureSettings.IsFeatureEnabled(def)
@@ -267,10 +269,13 @@ namespace ONITrainer.Features
                 ForeColor = C(def.Implemented ? TXT : 0xC7CEDA),
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 9.25F),
-                Location = new Point(66, y + 3),
-                Size = new Size(170, 22)
+                Location = new Point(62, y + 3),
+                Size = new Size(134, 22),
+                AutoEllipsis = true
             });
-            card.Controls.Add(Lbl(def.Description, 242, y + 3, 288, SUB));
+            Label descLbl = Lbl(def.Description, 202, y + 3, 396, SUB);
+            descLbl.AutoEllipsis = true;
+            card.Controls.Add(descLbl);
 
             UiBadge badge = new UiBadge
             {
@@ -279,8 +284,8 @@ namespace ONITrainer.Features
                 BackColor = def.Implemented ? C(0x173B33) : C(INPUT),
                 BorderColor = def.Implemented ? C(0x2A6B59) : C(BORDER),
                 Font = new Font("Microsoft YaHei UI", 8.25F, FontStyle.Bold),
-                Location = new Point(534, y + 1),
-                Size = new Size(92, 24)
+                Location = new Point(604, y + 1),
+                Size = new Size(96, 24)
             };
             card.Controls.Add(badge);
             if (id == FeatureId.ResearchQueue)
@@ -303,6 +308,10 @@ namespace ONITrainer.Features
                 _badgeEffSupply = badge;
                 RefreshLogisticsBadges();
             }
+            else if (id == FeatureId.DlcManager)
+            {
+                _badgeDlcMgr = badge;
+            }
             else if (IsOverlayFeature(id))
             {
                 _overlayBadges[id] = badge;
@@ -311,7 +320,7 @@ namespace ONITrainer.Features
 
             if (def.Implemented)
             {
-                UiButton bOpen = Btn("打开…", 640, y, 144, 26, false);
+                UiButton bOpen = Btn("打开…", 708, y, 102, 26, false);
                 bOpen.Click += (s, e) => OpenFeature(id);
                 card.Controls.Add(bOpen);
             }
@@ -471,6 +480,30 @@ namespace ONITrainer.Features
             SetFeatureSwitch(id, true, true);
             StartOverlayFeature(id);
             RefreshOverlayBadges();
+        }
+
+        public void UpdateDlcBadge(List<DlcEntry> dlcs)
+        {
+            PostUi(delegate
+            {
+                if (_badgeDlcMgr == null) return;
+                int inst = 0, en = 0;
+                if (dlcs != null)
+                {
+                    for (int i = 0; i < dlcs.Count; i++)
+                    {
+                        if (dlcs[i].Installed)
+                        {
+                            inst++;
+                            if (dlcs[i].Enabled) en++;
+                        }
+                    }
+                }
+                _badgeDlcMgr.Text = inst > 0 ? string.Format("已启 {0}/{1}", en, inst) : "可用";
+                _badgeDlcMgr.ForeColor = C(ACC);
+                _badgeDlcMgr.BackColor = C(0x173B33);
+                _badgeDlcMgr.BorderColor = C(0x2A6B59);
+            });
         }
 
         public void OpenGeyserTooltipFromMain()

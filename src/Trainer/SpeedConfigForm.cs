@@ -25,7 +25,7 @@ namespace ONITrainer
             _onApplyMapping = onApplyMapping;
 
             Text = "速度设置 · 原版速度替换";
-            ClientSize = new Size(684, 396);
+            ClientSize = new Size(684, 412);
             MinimumSize = Size;
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -67,14 +67,14 @@ namespace ONITrainer
                 TextAlign = ContentAlignment.MiddleRight
             });
 
-            UiCard gToggle = MakeCard("替换开关与快捷预设", 16, 50, 652, 92);
+            UiCard gToggle = MakeCard("替换开关与快捷预设", 16, 50, 652, 98);
             _chkEnabled = new UiCheck
             {
                 Text = "启用游戏原版速度替换（同步生效于左上角按钮、空格 / Tab 切速）",
                 ForeColor = C(TXT),
                 BackColor = C(CARD),
                 Font = _fontBold,
-                Location = new Point(14, 24),
+                Location = new Point(14, 30),
                 Size = new Size(620, 22),
                 Checked = TrainerSettings.SpeedMapEnabled
             };
@@ -92,21 +92,21 @@ namespace ONITrainer
             };
             gToggle.Controls.Add(_chkEnabled);
 
-            Button bVanilla = MakeBtn("原版默认 (停/1/2/3)", 14, 52, 168, 28, false);
+            Button bVanilla = MakeBtn("原版默认 (停/1/2/3)", 14, 58, 168, 28, false);
             bVanilla.Click += delegate { ApplyPreset(false, 0f, 1f, 2f, 3f); };
-            Button bFast = MakeBtn("常用提速 (停/1/3/6)", 192, 52, 168, 28, false);
+            Button bFast = MakeBtn("常用提速 (停/1/3/6)", 192, 58, 168, 28, false);
             bFast.Click += delegate { ApplyPreset(true, 0f, 1f, 3f, 6f); };
-            Button bTurbo = MakeBtn("极速推图 (停/2/6/12)", 370, 52, 174, 28, false);
+            Button bTurbo = MakeBtn("极速推图 (停/2/6/12)", 370, 58, 174, 28, false);
             bTurbo.Click += delegate { ApplyPreset(true, 0f, 2f, 6f, 12f); };
             gToggle.Controls.Add(bVanilla);
             gToggle.Controls.Add(bFast);
             gToggle.Controls.Add(bTurbo);
 
-            UiCard gRows = MakeCard("自定义各档位对应倍率（点击即保存并生效）", 16, 150, 652, 166);
+            UiCard gRows = MakeCard("自定义各档位对应倍率（点击即保存并生效）", 16, 156, 652, 174);
             string[] rowLabels = new string[] { "原「暂停」", "原「1 倍速」", "原「2 倍速」", "原「3 倍速」" };
             for (int r = 0; r < 4; r++)
             {
-                int y = 26 + r * 32;
+                int y = 32 + r * 32;
                 gRows.Controls.Add(new Label
                 {
                     Text = rowLabels[r],
@@ -140,14 +140,14 @@ namespace ONITrainer
                 ForeColor = C(SUB),
                 BackColor = Color.Transparent,
                 Font = new Font("Microsoft YaHei UI", 8.25F),
-                Location = new Point(16, 322),
-                Size = new Size(652, 28)
+                Location = new Point(16, 336),
+                Size = new Size(652, 30)
             };
 
-            Button bReset = MakeBtn("恢复原版默认", 16, 354, 134, 30, false);
+            Button bReset = MakeBtn("恢复原版默认", 16, 372, 134, 30, false);
             bReset.Click += delegate { ApplyPreset(false, 0f, 1f, 2f, 3f); };
 
-            Button bClose = MakeBtn("关闭", 576, 354, 92, 30, true);
+            Button bClose = MakeBtn("关闭", 576, 372, 92, 30, true);
             bClose.Click += delegate { Close(); };
 
             Controls.Add(gToggle);

@@ -6,7 +6,9 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+#if !ONI_TRAINER_MOD
 using Microsoft.Win32;
+#endif
 
 namespace ONITrainer
 {
@@ -17,6 +19,8 @@ namespace ONITrainer
         public string Folder;
         public string Scope;
         public string DisplayName;
+        public string DisplayNameEn;
+        public bool IsCosmetic;
         public bool Installed;
         public bool Enabled;
     }
@@ -70,9 +74,14 @@ namespace ONITrainer
 
         public string GroupLabel()
         {
-            if (string.Equals(LocationType, "StartWorld", StringComparison.OrdinalIgnoreCase)) return "初始";
-            if (string.Equals(LocationType, "InnerCluster", StringComparison.OrdinalIgnoreCase)) return "临近";
-            return "遥远";
+            return GroupLabel(false);
+        }
+
+        public string GroupLabel(bool preferEnglish)
+        {
+            if (string.Equals(LocationType, "StartWorld", StringComparison.OrdinalIgnoreCase)) return preferEnglish ? "Start" : "初始";
+            if (string.Equals(LocationType, "InnerCluster", StringComparison.OrdinalIgnoreCase)) return preferEnglish ? "Inner" : "临近";
+            return preferEnglish ? "Outer" : "遥远";
         }
     }
 
@@ -148,15 +157,31 @@ namespace ONITrainer
 
     public static class GameInstallationDetector
     {
+        public static DlcEntry[] GetKnownDlcs()
+        {
+            return CreateKnownDlcs();
+        }
+
+        public static string KPlayerPrefsPath
+        {
+            get
+            {
+                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                return Path.Combine(docs, "Klei", "OxygenNotIncluded", "kplayerprefs.yaml");
+            }
+        }
+
         static DlcEntry[] CreateKnownDlcs()
         {
             return new DlcEntry[]
             {
-                new DlcEntry { Id = "EXPANSION1_ID", SteamDlcAppId = "1452490", Folder = "expansion1", Scope = "expansion1::", DisplayName = "眼冒金星！" },
-                new DlcEntry { Id = "DLC2_ID", SteamDlcAppId = "2952300", Folder = "dlc2", Scope = "dlc2::", DisplayName = "寒霜行星包" },
-                new DlcEntry { Id = "DLC3_ID", SteamDlcAppId = "3302470", Folder = "dlc3", Scope = "dlc3::", DisplayName = "仿生增幅包" },
-                new DlcEntry { Id = "DLC4_ID", SteamDlcAppId = "3655420", Folder = "dlc4", Scope = "dlc4::", DisplayName = "史前行星包" },
-                new DlcEntry { Id = "DLC5_ID", SteamDlcAppId = "4310080", Folder = "dlc5", Scope = "dlc5::", DisplayName = "汪洋行星包" }
+                new DlcEntry { Id = "EXPANSION1_ID", SteamDlcAppId = "1452490", Folder = "expansion1", Scope = "expansion1::", DisplayName = "眼冒金星！", DisplayNameEn = "Spaced Out!", IsCosmetic = false },
+                new DlcEntry { Id = "DLC2_ID", SteamDlcAppId = "2952300", Folder = "dlc2", Scope = "dlc2::", DisplayName = "寒霜行星包", DisplayNameEn = "The Frosty Planet Pack", IsCosmetic = false },
+                new DlcEntry { Id = "DLC3_ID", SteamDlcAppId = "3302470", Folder = "dlc3", Scope = "dlc3::", DisplayName = "仿生增幅包", DisplayNameEn = "The Bionic Booster Pack", IsCosmetic = false },
+                new DlcEntry { Id = "DLC4_ID", SteamDlcAppId = "3655420", Folder = "dlc4", Scope = "dlc4::", DisplayName = "史前行星包", DisplayNameEn = "The Prehistoric Planet Pack", IsCosmetic = false },
+                new DlcEntry { Id = "DLC5_ID", SteamDlcAppId = "4310080", Folder = "dlc5", Scope = "dlc5::", DisplayName = "水生行星包", DisplayNameEn = "The Aquatic Planet Pack", IsCosmetic = false },
+                new DlcEntry { Id = "COSMETIC1_ID", SteamDlcAppId = "4157740", Folder = "cosmetic1", Scope = "", DisplayName = "中子装扮包", DisplayNameEn = "Neutronium Cosmetics Pack", IsCosmetic = true },
+                new DlcEntry { Id = "COSMETIC2_ID", SteamDlcAppId = "5315880", Folder = "cosmetic2", Scope = "", DisplayName = "经典小动物装扮包", DisplayNameEn = "Classic Critter Cosmetics Pack", IsCosmetic = true }
             };
         }
 
@@ -173,6 +198,18 @@ namespace ONITrainer
 
         public static string DetectGameDir()
         {
+#if ONI_TRAINER_MOD
+            try
+            {
+                string dp = UnityEngine.Application.dataPath;
+                if (!string.IsNullOrEmpty(dp))
+                {
+                    string d = Path.GetFullPath(Path.Combine(dp, ".."));
+                    if (IsValidGameDir(d)) return d;
+                }
+            }
+            catch { }
+#endif
             // 1) Running game process path
             try
             {
@@ -196,9 +233,11 @@ namespace ONITrainer
 
             // 2) Steam registry + libraryfolders.vdf
             List<string> steamRoots = new List<string>();
+#if !ONI_TRAINER_MOD
             TryAddRegPath(Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath", steamRoots);
             TryAddRegPath(Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath", steamRoots);
             TryAddRegPath(Registry.LocalMachine, @"SOFTWARE\Valve\Steam", "InstallPath", steamRoots);
+#endif
 
             List<string> libs = new List<string>();
             for (int i = 0; i < steamRoots.Count; i++)
@@ -256,6 +295,7 @@ namespace ONITrainer
             return null;
         }
 
+#if !ONI_TRAINER_MOD
         static void TryAddRegPath(RegistryKey hive, string subKey, string valName, List<string> dst)
         {
             try
@@ -270,6 +310,7 @@ namespace ONITrainer
             }
             catch { }
         }
+#endif
 
         static void AddUnique(List<string> list, string item)
         {
@@ -306,7 +347,7 @@ namespace ONITrainer
             }
             catch { }
 
-            bool? exp1Pref = ReadExpansion1Pref();
+            Dictionary<string, bool> prefs = ReadDlcEnabledPrefs();
             string sa = Path.Combine(gameDir, "OxygenNotIncluded_Data", "StreamingAssets");
             for (int i = 0; i < list.Length; i++)
             {
@@ -316,39 +357,58 @@ namespace ONITrainer
                 d.Installed = hasAcfDepots
                     ? (acfDlcApps.Contains(d.SteamDlcAppId) && filesOk)
                     : filesOk;
-                if (d.Id == "EXPANSION1_ID" && d.Installed && exp1Pref.HasValue)
-                    d.Enabled = exp1Pref.Value;
+                bool prefVal;
+                if (d.Installed)
+                {
+                    if (prefs.TryGetValue(d.Id, out prefVal))
+                        d.Enabled = prefVal;
+                    else
+                        d.Enabled = true;
+                }
                 else
-                    d.Enabled = d.Installed;
+                {
+                    d.Enabled = false;
+                }
             }
             return new List<DlcEntry>(list);
         }
 
-        static bool? ReadExpansion1Pref()
+        public static Dictionary<string, bool> ReadDlcEnabledPrefs()
         {
+            Dictionary<string, bool> map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                string kp = Path.Combine(docs, "Klei", "OxygenNotIncluded", "kplayerprefs.yaml");
-                if (!File.Exists(kp)) return null;
+                string kp = KPlayerPrefsPath;
+                if (!File.Exists(kp)) return map;
                 string txt = File.ReadAllText(kp, Encoding.UTF8);
-                Match m = Regex.Match(txt, @"EXPANSION1_ID\.ENABLED:\s*(\d+)");
-                if (m.Success) return m.Groups[1].Value != "0";
+                MatchCollection mc = Regex.Matches(txt, @"^\s*([A-Z0-9_]+_ID)\.ENABLED:\s*(\d+)", RegexOptions.Multiline);
+                foreach (Match m in mc)
+                {
+                    map[m.Groups[1].Value] = m.Groups[2].Value != "0";
+                }
             }
             catch { }
-            return null;
+            return map;
         }
 
         public static string SummarizeEnabledDlcs(List<DlcEntry> dlcs)
+        {
+            return SummarizeEnabledDlcs(dlcs, false);
+        }
+
+        public static string SummarizeEnabledDlcs(List<DlcEntry> dlcs, bool preferEnglish)
         {
             List<string> names = new List<string>();
             if (dlcs != null)
             {
                 for (int i = 0; i < dlcs.Count; i++)
-                    if (dlcs[i].Enabled) names.Add(dlcs[i].DisplayName);
+                {
+                    if (dlcs[i].Enabled)
+                        names.Add(preferEnglish && !string.IsNullOrEmpty(dlcs[i].DisplayNameEn) ? dlcs[i].DisplayNameEn : dlcs[i].DisplayName);
+                }
             }
-            if (names.Count == 0) return "仅本体（无扩展 DLC）";
-            return string.Join("、", names.ToArray());
+            if (names.Count == 0) return preferEnglish ? "Base Game Only (no DLC enabled)" : "仅本体（无扩展 DLC）";
+            return string.Join(preferEnglish ? ", " : "、", names.ToArray());
         }
     }
 
@@ -368,7 +428,9 @@ namespace ONITrainer
         public bool HasZhStrings { get; private set; }
 
         readonly Dictionary<string, string> _po = new Dictionary<string, string>(StringComparer.Ordinal);
+        readonly Dictionary<string, string> _poEn = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly Dictionary<string, WorldTraitLegalInfo> _legalCache = new Dictionary<string, WorldTraitLegalInfo>(StringComparer.Ordinal);
+        bool _preferEnglish;
 
         WorldGenCatalog()
         {
@@ -380,8 +442,14 @@ namespace ONITrainer
 
         public static WorldGenCatalog Load(string gameDir, HashSet<string> activeDlcIds)
         {
+            return Load(gameDir, activeDlcIds, false);
+        }
+
+        public static WorldGenCatalog Load(string gameDir, HashSet<string> activeDlcIds, bool preferEnglish)
+        {
             WorldGenCatalog cat = new WorldGenCatalog();
             cat.GameDir = gameDir;
+            cat._preferEnglish = preferEnglish;
             cat.ActiveDlcIds = new HashSet<string>(StringComparer.Ordinal);
             cat.ActiveDlcIds.Add("");
             if (activeDlcIds != null)
@@ -418,6 +486,15 @@ namespace ONITrainer
                         else
                             curCtx = null;
                     }
+                    else if (curCtx != null && line.StartsWith("msgid \"", StringComparison.Ordinal))
+                    {
+                        if (line.Length >= 8)
+                        {
+                            string enVal = line.Substring(7, line.Length - 8).Replace("\\\"", "\"");
+                            enVal = CleanRichText(enVal);
+                            if (enVal.Length > 0) _poEn[curCtx] = enVal;
+                        }
+                    }
                     else if (curCtx != null && line.StartsWith("msgstr \"", StringComparison.Ordinal))
                     {
                         if (line.Length >= 9)
@@ -443,8 +520,19 @@ namespace ONITrainer
         string Translate(string key, string fallback)
         {
             string v;
-            if (!string.IsNullOrEmpty(key) && _po.TryGetValue(key, out v) && v.Length > 0)
-                return v;
+            if (!string.IsNullOrEmpty(key))
+            {
+                if (_preferEnglish)
+                {
+                    if (_poEn.TryGetValue(key, out v) && v.Length > 0) return v;
+                    if (_po.TryGetValue(key, out v) && v.Length > 0) return v;
+                }
+                else
+                {
+                    if (_po.TryGetValue(key, out v) && v.Length > 0) return v;
+                    if (_poEn.TryGetValue(key, out v) && v.Length > 0) return v;
+                }
+            }
             return fallback;
         }
 
@@ -899,17 +987,22 @@ namespace ONITrainer
 
         public List<KeyValuePair<string, string>> GetStyleOptions()
         {
+            return GetStyleOptions(_preferEnglish);
+        }
+
+        public List<KeyValuePair<string, string>> GetStyleOptions(bool preferEnglish)
+        {
             List<KeyValuePair<string, string>> styles = new List<KeyValuePair<string, string>>();
             if (ActiveDlcIds.Contains("EXPANSION1_ID"))
             {
-                AddStyleIfAny(styles, "SpacedOutVanillaStyle", "经典（Spaced Out 经典风格）");
-                AddStyleIfAny(styles, "SpacedOutStyle", "眼冒金星！");
-                AddStyleIfAny(styles, "Special", "实验室");
+                AddStyleIfAny(styles, "SpacedOutVanillaStyle", preferEnglish ? "Classic (Spaced Out Classic)" : "经典（Spaced Out 经典风格）");
+                AddStyleIfAny(styles, "SpacedOutStyle", preferEnglish ? "Spaced Out!" : "眼冒金星！");
+                AddStyleIfAny(styles, "Special", preferEnglish ? "The Lab" : "实验室");
             }
             else
             {
-                AddStyleIfAny(styles, "Vanilla", "经典（本体）");
-                AddStyleIfAny(styles, "Special", "实验室");
+                AddStyleIfAny(styles, "Vanilla", preferEnglish ? "Classic (Base Game)" : "经典（本体）");
+                AddStyleIfAny(styles, "Special", preferEnglish ? "The Lab" : "实验室");
             }
             return styles;
         }
