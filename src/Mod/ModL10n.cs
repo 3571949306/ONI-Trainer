@@ -148,9 +148,10 @@ namespace ONITrainerMod
         public static string GeyserCategoryName(string cat)
         {
             if (string.Equals(cat, "water_geyser", StringComparison.OrdinalIgnoreCase)) return T("水源/液体泉", "Water & Liquid");
-            if (string.Equals(cat, "gas_vent", StringComparison.OrdinalIgnoreCase)) return T("气体喷孔", "Gas Vents");
+            if (string.Equals(cat, "gas_vent", StringComparison.OrdinalIgnoreCase) || string.Equals(cat, "gas_geyser", StringComparison.OrdinalIgnoreCase)) return T("气体喷孔", "Gas Vents");
             if (string.Equals(cat, "metal_volcano", StringComparison.OrdinalIgnoreCase)) return T("金属火山", "Metal Volcanoes");
-            if (string.Equals(cat, "magma_special", StringComparison.OrdinalIgnoreCase)) return T("岩浆与特殊", "Magma & Special");
+            if (string.Equals(cat, "volcano", StringComparison.OrdinalIgnoreCase) || string.Equals(cat, "magma_special", StringComparison.OrdinalIgnoreCase)) return T("火山/特殊", "Volcano/Special");
+            if (string.Equals(cat, "oil", StringComparison.OrdinalIgnoreCase)) return T("油井/储油石", "Oil Reservoir");
             return T("其他", "Other");
         }
 
@@ -187,8 +188,10 @@ namespace ONITrainerMod
                     "No Printing Pod or teleporter found on the active planetoid.");
             if (low.Contains("no-selection"))
                 return T("请先在游戏中点选一个目标（如科技或地块）。", "Please select a target in-game first.");
-            if (low.Contains("protected-cell") || s.Contains("受保护"))
-                return T("目标格受保护（如中子质或建筑），已自动跳过。", "Target cell is protected (e.g. neutronium or building) and was skipped.");
+            if (low.Contains("protected-cell") || low.Contains("protected") || s.Contains("受保护"))
+                return T("目标格受保护（如中子质或已有建筑），已自动跳过或拒绝操作。", "Target cell is protected (e.g. neutronium or building).");
+            if (low.Contains("out-of-bounds"))
+                return T("占地范围超出当前小行星边界，请换一个更靠内的位置。", "Footprint is outside the planetoid bounds. Pick a tile further inside.");
             if (low.Contains("no-dupes") || s.Contains("复制人"))
                 return T("当前存档中未找到可操作的复制人。", "No active Duplicant found in this colony.");
             if (low.Contains("none") || low.Contains("not found") || low.Contains("no-geyser"))

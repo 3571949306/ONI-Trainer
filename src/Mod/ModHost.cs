@@ -37,6 +37,7 @@ namespace ONITrainerMod
         const int WIN_QUICKBAR = 26024;
         const int WIN_MODMGR = 26025;
         const int WIN_DLCMGR = 26026;
+        const int WIN_ROCKET = 26027;
 
         bool _showMain;
         bool _showSpeedCfg;
@@ -73,6 +74,8 @@ namespace ONITrainerMod
         bool _modMgrShaded;
         bool _showDlcMgr;
         bool _dlcMgrShaded;
+        bool _showRocket;
+        bool _rocketShaded;
 
         bool _infoShaded;
         bool _geyserShaded;
@@ -167,6 +170,7 @@ namespace ONITrainerMod
         Rect _quickBarRect;
         Rect _modMgrRect;
         Rect _dlcMgrRect;
+        Rect _rocketRect;
 
         readonly List<string> _logs = new List<string>();
         Vector2 _logScroll;
@@ -292,6 +296,7 @@ namespace ONITrainerMod
             float mmh = Math.Min(580f, Math.Max(460f, vh - 40f));
             _modMgrRect = new Rect(ModStorage.ModMgrX, ModStorage.ModMgrY, mmw, mmh);
             _dlcMgrRect = new Rect(ModStorage.DlcMgrX, ModStorage.DlcMgrY, Math.Min(680f, Math.Max(600f, vw - 40f)), Math.Min(430f, Math.Max(360f, vh - 60f)));
+            _rocketRect = new Rect(ModStorage.RocketWinX, ModStorage.RocketWinY, Math.Min(680f, Math.Max(600f, vw - 40f)), Math.Min(420f, Math.Max(340f, vh - 60f)));
             InitGuideRect(vw, vh);
         }
 
@@ -386,6 +391,10 @@ namespace ONITrainerMod
                 case WIN_DLCMGR:
                     _showDlcMgr = true; _dlcMgrShaded = false;
                     RefreshDlcList();
+                    break;
+                case WIN_ROCKET:
+                    _showRocket = true; _rocketShaded = false;
+                    RefreshRocketList();
                     break;
             }
         }
@@ -1249,6 +1258,7 @@ namespace ONITrainerMod
             if (_showQuickBar && EffectiveWindowRect(_quickBarRect, _quickBarShaded).Contains(virtPt)) return true;
             if (_showModMgr && EffectiveWindowRect(_modMgrRect, _modMgrShaded).Contains(virtPt)) return true;
             if (_showDlcMgr && EffectiveWindowRect(_dlcMgrRect, _dlcMgrShaded).Contains(virtPt)) return true;
+            if (_showRocket && EffectiveWindowRect(_rocketRect, _rocketShaded).Contains(virtPt)) return true;
             if (_inSave)
             {
                 if (ModStorage.ShowInfoCard && EffectiveWindowRect(_infoRect, _infoShaded).Contains(virtPt)) return true;
@@ -1301,6 +1311,7 @@ namespace ONITrainerMod
             if (_showQuickBar && !_quickBarShaded) return true;
             if (_showModMgr && !_modMgrShaded) return true;
             if (_showDlcMgr && !_dlcMgrShaded) return true;
+            if (_showRocket && !_rocketShaded) return true;
             return false;
         }
 
@@ -1727,6 +1738,10 @@ namespace ONITrainerMod
                 ModUiTheme.WindowStyle,
                 delegate(Rect r) { ModStorage.DlcMgrX = r.x; ModStorage.DlcMgrY = r.y; }, vw, vh);
 
+            DrawManagedWindow(WIN_ROCKET, _showRocket, ref _rocketRect, _rocketShaded, DrawRocketWindow,
+                ModUiTheme.WindowStyle,
+                delegate(Rect r) { ModStorage.RocketWinX = r.x; ModStorage.RocketWinY = r.y; }, vw, vh);
+
             // 5. Live In-Save Overlays
             if (_inSave)
             {
@@ -1764,6 +1779,7 @@ namespace ONITrainerMod
             }
 
             GUI.matrix = prevMat;
+            ExecutePendingSeedReportExport();
             FlushDirtyRectsIfNeeded(false);
         }
 
@@ -2137,6 +2153,8 @@ namespace ONITrainerMod
             ModStorage.ModMgrY = _modMgrRect.y;
             ModStorage.DlcMgrX = _dlcMgrRect.x;
             ModStorage.DlcMgrY = _dlcMgrRect.y;
+            ModStorage.RocketWinX = _rocketRect.x;
+            ModStorage.RocketWinY = _rocketRect.y;
             ModStorage.GuideX = _guideRect.x;
             ModStorage.GuideY = _guideRect.y;
             _rectsDirty = false;

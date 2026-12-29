@@ -46,6 +46,7 @@ $srcs = @(
     "$root\src\Trainer\Features\ModManagerForm.cs",
     "$root\src\Trainer\Features\DlcManagerService.cs",
     "$root\src\Trainer\Features\DlcManagerForm.cs",
+    "$root\src\Trainer\Features\RocketAssistForm.cs",
     "$root\src\Trainer\MainForm.cs",
     "$root\src\Trainer\Mem.cs",
     "$root\src\Trainer\Bridge.cs",
@@ -89,6 +90,8 @@ $modSrcs = @(
     "$root\src\Mod\ModFloatingOverlays.cs",
     "$root\src\Mod\ModManagerWindow.cs",
     "$root\src\Mod\ModDlcManagerWindow.cs",
+    "$root\src\Mod\ModRocketWindow.cs",
+    "$root\src\Mod\ModSeedCommunityAndReport.cs",
     "$root\src\Trainer\WorldGenEngine.cs",
     "$root\src\Mod\ModSeedWindow.cs",
     "$root\src\Mod\ModTabToolsAndSeeds.cs"

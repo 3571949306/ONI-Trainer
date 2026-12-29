@@ -429,11 +429,11 @@ namespace ONITrainer
             if (_cboPoiType.Items.Count > 0) _cboPoiType.SelectedIndex = 0;
             _gPoiFilter.Controls.Add(_cboPoiType);
 
-            _gPoiFilter.Controls.Add(Lbl("数量", 630, 27, 36, TXT));
+            _gPoiFilter.Controls.Add(Lbl("数量", 622, 27, 48, TXT));
             _cboPoiOp = new ComboBox
             {
-                Location = new Point(668, 24),
-                Size = new Size(82, 26),
+                Location = new Point(672, 24),
+                Size = new Size(78, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
@@ -471,13 +471,13 @@ namespace ONITrainer
                 Font = _fontReg
             };
             _gPoiFilter.Controls.Add(_numPoiDist);
-            _gPoiFilter.Controls.Add(Lbl("格", 135, 59, 20, SUB));
+            _gPoiFilter.Controls.Add(Lbl("格", 134, 59, 34, SUB));
 
-            _gPoiFilter.Controls.Add(Lbl("均产 ≥", 162, 59, 48, TXT));
+            _gPoiFilter.Controls.Add(Lbl("均产 ≥", 170, 59, 64, TXT));
             _numPoiYield = new NumericUpDown
             {
-                Location = new Point(212, 56),
-                Size = new Size(68, 26),
+                Location = new Point(236, 56),
+                Size = new Size(62, 26),
                 Minimum = 0,
                 Maximum = 10000,
                 Increment = 100,
@@ -488,13 +488,13 @@ namespace ONITrainer
             };
             _numPoiYield.ValueChanged += (s, e) => OnPoiYieldChanged();
             _gPoiFilter.Controls.Add(_numPoiYield);
-            _gPoiFilter.Controls.Add(Lbl("g/s", 284, 59, 28, SUB));
+            _gPoiFilter.Controls.Add(Lbl("g/s", 300, 59, 28, SUB));
 
-            _gPoiFilter.Controls.Add(Lbl("评级", 322, 59, 34, TXT));
+            _gPoiFilter.Controls.Add(Lbl("评级", 332, 59, 36, TXT));
             _cboPoiGrade = new ComboBox
             {
-                Location = new Point(358, 56),
-                Size = new Size(134, 26),
+                Location = new Point(370, 56),
+                Size = new Size(124, 26),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
@@ -505,7 +505,7 @@ namespace ONITrainer
             _cboPoiGrade.SelectedIndex = 0;
             _cboPoiGrade.SelectedIndexChanged += (s, e) => OnPoiGradeChanged();
             _gPoiFilter.Controls.Add(_cboPoiGrade);
-            _gPoiFilter.Controls.Add(Lbl("（距填0不限；均产与评级二选一）", 498, 59, 232, SUB));
+            _gPoiFilter.Controls.Add(Lbl("（距填0不限；均产与评级二选一）", 500, 59, 232, SUB));
 
             _btnAddPoi = B("添加条件", 738, 55, 76, 26, true);
             _btnAddPoi.Click += (s, e) => AddPoiRule();

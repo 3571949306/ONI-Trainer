@@ -18,6 +18,8 @@ namespace ONITrainer.Features
         readonly Action _onChanged;
 
         List<DlcStatusRow> _rows = new List<DlcStatusRow>();
+        List<DlcPresetItem> _presets = new List<DlcPresetItem>();
+        DlcDependencyInfo _deps = new DlcDependencyInfo();
         bool _liveMode;
         bool _dirty;
         bool _inSave;
@@ -25,6 +27,8 @@ namespace ONITrainer.Features
 
         Label _lblMode, _lblSummary, _lblDetail, _lblNotice;
         Button _btnRestart, _btnToggleSel;
+        TextBox _txtPresetName;
+        ComboBox _cboPreset;
         ListBox _list;
 
         public DlcManagerForm(Bridge bridge, string gameDir, Action<string> log, Action onChanged)
@@ -35,8 +39,8 @@ namespace ONITrainer.Features
             _onChanged = onChanged;
 
             Text = TrainerL10n.T("DLC 管理器（扩展与装扮包）", "DLC Manager (Expansions & Cosmetics)");
-            ClientSize = new Size(860, 560);
-            MinimumSize = new Size(760, 440);
+            ClientSize = new Size(880, 608);
+            MinimumSize = new Size(780, 480);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = C(BG);
             ForeColor = C(TXT);
@@ -44,6 +48,8 @@ namespace ONITrainer.Features
 
             BuildUi();
             DpiHelper.ScaleLayout(this);
+            _presets = DlcManagerService.LoadPresets();
+            ReloadPresetsUi();
             ReloadDlcs();
         }
 
@@ -69,8 +75,7 @@ namespace ONITrainer.Features
 
         void BuildUi()
         {
-            // Explicitly set Width BEFORE adding right-anchored controls (prevents DPI right-overflow trap)
-            Panel top = new Panel { Dock = DockStyle.Top, Width = 860, Height = 96, BackColor = C(CARD) };
+            Panel top = new Panel { Dock = DockStyle.Top, Width = 880, Height = 92, BackColor = C(CARD) };
             _lblMode = new Label
             {
                 Location = new Point(14, 12),
@@ -81,7 +86,7 @@ namespace ONITrainer.Features
             _lblSummary = new Label
             {
                 Location = new Point(360, 12),
-                Size = new Size(486, 22),
+                Size = new Size(506, 22),
                 ForeColor = C(SUB),
                 TextAlign = ContentAlignment.MiddleRight,
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
@@ -90,59 +95,86 @@ namespace ONITrainer.Features
             top.Controls.Add(_lblMode);
             top.Controls.Add(_lblSummary);
 
-            Button bRefresh = MakeBtn(TrainerL10n.T("刷新状态", "Refresh"), 14, 46, 92, 30, false);
+            Button bRefresh = MakeBtn(TrainerL10n.T("刷新状态", "Refresh"), 14, 46, 82, 30, false);
             bRefresh.Click += (s, e) => ReloadDlcs();
-            Button bEnAll = MakeBtn(TrainerL10n.T("全部启用已购", "Enable Owned"), 114, 46, 118, 30, false);
-            bEnAll.Click += (s, e) => ApplyPresetAll(true);
-            Button bDisAll = MakeBtn(TrainerL10n.T("仅本体(全关)", "Base Only"), 240, 46, 118, 30, false);
-            bDisAll.Click += (s, e) => ApplyPresetAll(false);
-            Button bOpenDir = MakeBtn(TrainerL10n.T("打开配置目录", "Config Dir"), 366, 46, 118, 30, false);
+            Button bEnAll = MakeBtn(TrainerL10n.T("全部启用已购", "All Owned"), 102, 46, 108, 30, false);
+            bEnAll.Click += (s, e) => ApplyPresetMode(0);
+            Button bBaseCos = MakeBtn(TrainerL10n.T("本体+装扮", "Base+Cosmetic"), 216, 46, 114, 30, false);
+            bBaseCos.Click += (s, e) => ApplyPresetMode(1);
+            Button bExp1Only = MakeBtn(TrainerL10n.T("仅眼冒金星", "SO Only"), 336, 46, 102, 30, false);
+            bExp1Only.Click += (s, e) => ApplyPresetMode(2);
+            Button bDisAll = MakeBtn(TrainerL10n.T("仅本体(全关)", "Base Only"), 444, 46, 108, 30, false);
+            bDisAll.Click += (s, e) => ApplyPresetMode(3);
+            Button bOpenDir = MakeBtn(TrainerL10n.T("配置目录", "Config Dir"), 558, 46, 88, 30, false);
             bOpenDir.Click += (s, e) => OpenConfigDir();
 
-            _btnRestart = MakeBtn(TrainerL10n.T("保存并重启游戏", "Restart Game"), 706, 46, 140, 30, true);
+            _btnRestart = MakeBtn(TrainerL10n.T("保存并重启游戏", "Restart Game"), 726, 46, 140, 30, true);
             _btnRestart.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnRestart.Enabled = false;
             _btnRestart.Click += (s, e) => RestartGameClicked();
 
-            top.Controls.AddRange(new Control[] { bRefresh, bEnAll, bDisAll, bOpenDir, _btnRestart });
+            top.Controls.AddRange(new Control[] { bRefresh, bEnAll, bBaseCos, bExp1Only, bDisAll, bOpenDir, _btnRestart });
             Controls.Add(top);
 
-            Panel hdr = new Panel { Dock = DockStyle.Top, Width = 860, Height = 26, BackColor = C(0x162426) };
+            Panel hdr = new Panel { Dock = DockStyle.Top, Width = 880, Height = 26, BackColor = C(0x162426) };
             hdr.Controls.Add(new Label { Text = TrainerL10n.T("启用", "On"), Location = new Point(12, 4), Size = new Size(44, 20), ForeColor = C(SUB) });
             hdr.Controls.Add(new Label { Text = TrainerL10n.T("类型", "Type"), Location = new Point(62, 4), Size = new Size(88, 20), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = TrainerL10n.T("DLC 名称", "DLC Name"), Location = new Point(156, 4), Size = new Size(270, 20), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = TrainerL10n.T("拥有/安装", "Ownership"), Location = new Point(432, 4), Size = new Size(100, 20), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = TrainerL10n.T("当前状态", "Status"), Location = new Point(538, 4), Size = new Size(180, 20), ForeColor = C(SUB) });
-            hdr.Controls.Add(new Label { Text = "Steam ID", Location = new Point(724, 4), Size = new Size(116, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = TrainerL10n.T("DLC 名称", "DLC Name"), Location = new Point(156, 4), Size = new Size(268, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = TrainerL10n.T("依赖提醒", "Dependency"), Location = new Point(430, 4), Size = new Size(124, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = TrainerL10n.T("当前状态", "Status"), Location = new Point(560, 4), Size = new Size(182, 20), ForeColor = C(SUB) });
+            hdr.Controls.Add(new Label { Text = "Steam ID", Location = new Point(748, 4), Size = new Size(116, 20), ForeColor = C(SUB) });
             Controls.Add(hdr);
             hdr.BringToFront();
 
-            Panel bot = new Panel { Dock = DockStyle.Bottom, Width = 860, Height = 82, BackColor = C(CARD) };
+            Panel bot = new Panel { Dock = DockStyle.Bottom, Width = 880, Height = 112, BackColor = C(CARD) };
             _lblDetail = new Label
             {
                 Location = new Point(14, 10),
-                Size = new Size(600, 22),
+                Size = new Size(610, 22),
                 ForeColor = C(TXT),
                 AutoEllipsis = true
             };
             _lblNotice = new Label
             {
-                Location = new Point(14, 40),
-                Size = new Size(600, 28),
+                Location = new Point(14, 36),
+                Size = new Size(610, 22),
                 ForeColor = C(SUB),
                 Text = TrainerL10n.T(
                     "提示：开关写入官方 kplayerprefs.yaml，仅对已购/已装 DLC 生效；重启后生效。",
                     "Note: Writes kplayerprefs.yaml for owned DLCs only. Restart to apply."),
                 AutoEllipsis = true
             };
-            _btnToggleSel = MakeBtn(TrainerL10n.T("启用 / 禁用选中", "Toggle Selected"), 626, 24, 128, 34, true);
+            _btnToggleSel = MakeBtn(TrainerL10n.T("启用 / 禁用选中", "Toggle Selected"), 640, 14, 134, 34, true);
             _btnToggleSel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnToggleSel.Click += (s, e) => ToggleSelected();
-            Button bClose = MakeBtn(TrainerL10n.T("关闭", "Close"), 762, 24, 84, 34, false);
+            Button bClose = MakeBtn(TrainerL10n.T("关闭", "Close"), 782, 14, 84, 34, false);
             bClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             bClose.Click += (s, e) => Close();
 
-            bot.Controls.AddRange(new Control[] { _lblDetail, _lblNotice, _btnToggleSel, bClose });
+            _txtPresetName = new TextBox
+            {
+                Location = new Point(14, 70),
+                Size = new Size(156, 24),
+                BackColor = C(INPUT),
+                ForeColor = C(TXT),
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            Button bSaveP = MakeBtn(TrainerL10n.T("保存当前方案", "Save Preset"), 178, 68, 118, 28, false);
+            bSaveP.Click += (s, e) => SaveCurrentPreset();
+            _cboPreset = new ComboBox
+            {
+                Location = new Point(308, 70),
+                Size = new Size(196, 24),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = C(INPUT),
+                ForeColor = C(TXT)
+            };
+            Button bApplyP = MakeBtn(TrainerL10n.T("应用方案", "Apply"), 512, 68, 86, 28, true);
+            bApplyP.Click += (s, e) => ApplySelectedPreset();
+            Button bDelP = MakeBtn(TrainerL10n.T("删除方案", "Delete"), 606, 68, 86, 28, false);
+            bDelP.Click += (s, e) => DeleteSelectedPreset();
+
+            bot.Controls.AddRange(new Control[] { _lblDetail, _lblNotice, _btnToggleSel, bClose, _txtPresetName, bSaveP, _cboPreset, bApplyP, bDelP });
             Controls.Add(bot);
 
             _list = new ListBox
@@ -167,7 +199,7 @@ namespace ONITrainer.Features
         void ReloadDlcs()
         {
             string err;
-            _rows = DlcManagerService.LoadDlcs(_bridge, _gameDir, out _liveMode, out _dirty, out _inSave, out _prefsPath, out err);
+            _rows = DlcManagerService.LoadDlcs(_bridge, _gameDir, out _liveMode, out _dirty, out _inSave, out _prefsPath, out _deps, out err);
 
             _lblMode.Text = _liveMode
                 ? TrainerL10n.T("● 实时连接模式（KPlayerPrefs / Steam）", "● Live Mode (KPlayerPrefs / Steam)")
@@ -185,11 +217,11 @@ namespace ONITrainer.Features
             _dirty = anyDirty;
 
             string dirtyTag = _dirty
-                ? TrainerL10n.T(" · 修改待重启生效", " · Restart to apply")
+                ? TrainerL10n.T(" · 待重启生效", " · Restart to apply")
                 : "";
             _lblSummary.Text = TrainerL10n.IsEnglish
                 ? string.Format("Total {0} · Installed {1} · Enabled {2}{3}", _rows.Count, installed, configuredOn, dirtyTag)
-                : string.Format("共 {0} 个 · 已购/已装 {1} · 已启用 {2}{3}", _rows.Count, installed, configuredOn, dirtyTag);
+                : string.Format("共 {0} 个 · 已装 {1} · 已启 {2}{3}", _rows.Count, installed, configuredOn, dirtyTag);
 
             _btnRestart.Enabled = _liveMode && _dirty;
 
@@ -200,9 +232,7 @@ namespace ONITrainer.Features
             _list.EndUpdate();
 
             if (_list.Items.Count > 0)
-            {
                 _list.SelectedIndex = (prevSel >= 0 && prevSel < _list.Items.Count) ? prevSel : 0;
-            }
             UpdateDetail();
 
             if (!string.IsNullOrEmpty(err) && _log != null)
@@ -230,9 +260,13 @@ namespace ONITrainer.Features
                 ? TrainerL10n.T("装扮包", "Cosmetic")
                 : TrainerL10n.T("玩法扩展", "Expansion");
             string name = TrainerL10n.IsEnglish && !string.IsNullOrEmpty(r.DisplayNameEn) ? r.DisplayNameEn : r.DisplayName;
-            string own = r.Installed
-                ? TrainerL10n.T("已安装", "Installed")
-                : (r.Owned ? TrainerL10n.T("已购未装", "Not Installed") : TrainerL10n.T("未拥有", "Not Owned"));
+
+            string dep = "—";
+            int depColor = SUB;
+            if (r.UsedBySave && r.UsedByMods.Count > 0) { dep = TrainerL10n.T("存档+模组依赖", "Save+Mod"); depColor = WARN; }
+            else if (r.UsedBySave) { dep = TrainerL10n.T("存档依赖", "Save Dep"); depColor = WARN; }
+            else if (r.UsedByMods.Count > 0) { dep = TrainerL10n.T("模组依赖", "Mod Dep"); depColor = WARN; }
+            else if (!r.Installed) { dep = r.Owned ? TrainerL10n.T("未安装", "No Files") : TrainerL10n.T("未拥有", "Not Owned"); }
 
             string st;
             int stColor = SUB;
@@ -270,16 +304,16 @@ namespace ONITrainer.Features
                 new Rectangle(e.Bounds.X + (int)Math.Round(62 * s), ty, (int)Math.Round(88 * s), th),
                 C(r.IsCosmetic ? 0xD2A8FF : 0x79C0FF), tff);
             TextRenderer.DrawText(e.Graphics, name, f,
-                new Rectangle(e.Bounds.X + (int)Math.Round(156 * s), ty, (int)Math.Round(270 * s), th),
+                new Rectangle(e.Bounds.X + (int)Math.Round(156 * s), ty, (int)Math.Round(268 * s), th),
                 sel ? Color.White : C(TXT), tff);
-            TextRenderer.DrawText(e.Graphics, own, f,
-                new Rectangle(e.Bounds.X + (int)Math.Round(432 * s), ty, (int)Math.Round(100 * s), th),
-                C(r.Installed ? TXT : SUB), tff);
+            TextRenderer.DrawText(e.Graphics, dep, f,
+                new Rectangle(e.Bounds.X + (int)Math.Round(430 * s), ty, (int)Math.Round(124 * s), th),
+                C(depColor), tff);
             TextRenderer.DrawText(e.Graphics, st, f,
-                new Rectangle(e.Bounds.X + (int)Math.Round(538 * s), ty, (int)Math.Round(180 * s), th),
+                new Rectangle(e.Bounds.X + (int)Math.Round(560 * s), ty, (int)Math.Round(182 * s), th),
                 C(stColor), tff);
             TextRenderer.DrawText(e.Graphics, r.SteamAppId, f,
-                new Rectangle(e.Bounds.X + (int)Math.Round(724 * s), ty, (int)Math.Round(116 * s), th),
+                new Rectangle(e.Bounds.X + (int)Math.Round(748 * s), ty, (int)Math.Round(116 * s), th),
                 C(SUB), tff);
         }
 
@@ -293,12 +327,23 @@ namespace ONITrainer.Features
                 return;
             }
             string nm = TrainerL10n.IsEnglish && !string.IsNullOrEmpty(r.DisplayNameEn) ? r.DisplayNameEn : r.DisplayName;
-            _lblDetail.Text = string.Format("{0}  ·  ID: {1}  ·  kplayerprefs: {1}.ENABLED={2}",
-                nm, r.Id, r.Configured ? "1" : "0");
+            string extra = "";
+            if (r.UsedBySave && !string.IsNullOrEmpty(_deps.SaveName))
+                extra += "  ·  " + TrainerL10n.T("存档: ", "Save: ") + _deps.SaveName;
+            if (r.UsedByMods.Count > 0)
+                extra += "  ·  " + TrainerL10n.T("模组: ", "Mods: ") + string.Join(", ", r.UsedByMods.ToArray());
+            _lblDetail.Text = nm + "  ·  " + r.Id + "=" + (r.Configured ? "1" : "0") + extra;
             _btnToggleSel.Enabled = r.Installed;
             _btnToggleSel.Text = r.Configured
                 ? TrainerL10n.T("禁用选中 DLC", "Disable Selected")
                 : TrainerL10n.T("启用选中 DLC", "Enable Selected");
+        }
+
+        bool ConfirmDepWarning(Dictionary<string, bool> changes)
+        {
+            string warn = DlcManagerService.BuildDisableWarning(_rows, changes, _deps, TrainerL10n.IsEnglish);
+            if (string.IsNullOrEmpty(warn)) return true;
+            return MessageBox.Show(this, warn, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
         }
 
         void ToggleSelected()
@@ -313,13 +358,16 @@ namespace ONITrainer.Features
                 return;
             }
             bool target = !r.Configured;
+            Dictionary<string, bool> changes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            changes[r.Id] = target;
+            if (!ConfirmDepWarning(changes)) return;
+
             bool dirty;
             string err;
-            if (DlcManagerService.SetDlcEnabled(_bridge, _liveMode, _gameDir, r.Id, target, out dirty, out err))
+            if (DlcManagerService.SetBatchEnabled(_bridge, _liveMode, _gameDir, changes, out dirty, out err))
             {
                 string nm = TrainerL10n.IsEnglish && !string.IsNullOrEmpty(r.DisplayNameEn) ? r.DisplayNameEn : r.DisplayName;
-                if (_log != null)
-                    _log(string.Format("[DLC] {0} -> {1}（重启游戏生效）", nm, target ? "启用" : "禁用"));
+                if (_log != null) _log(string.Format("[DLC] {0} -> {1}（重启游戏生效）", nm, target ? "启用" : "禁用"));
                 if (_onChanged != null) _onChanged();
                 ReloadDlcs();
             }
@@ -330,22 +378,33 @@ namespace ONITrainer.Features
             }
         }
 
-        void ApplyPresetAll(bool enable)
+        void ApplyPresetMode(int mode)
         {
+            // 0=all owned, 1=base+cosmetics, 2=exp1 only, 3=base only
             Dictionary<string, bool> changes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < _rows.Count; i++)
             {
-                if (_rows[i].Installed)
-                    changes[_rows[i].Id] = enable;
+                DlcStatusRow r = _rows[i];
+                if (!r.Installed) continue;
+                bool en = false;
+                if (mode == 0) en = true;
+                else if (mode == 1) en = r.IsCosmetic;
+                else if (mode == 2) en = string.Equals(r.Id, "EXPANSION1_ID", StringComparison.OrdinalIgnoreCase);
+                changes[r.Id] = en;
             }
+            ApplyChangesWithGuard(changes, mode == 0 ? "全部启用已购" : (mode == 1 ? "仅本体+装扮包" : (mode == 2 ? "仅眼冒金星！" : "仅本体（全关）")));
+        }
+
+        void ApplyChangesWithGuard(Dictionary<string, bool> changes, string label)
+        {
             if (changes.Count == 0) return;
+            if (!ConfirmDepWarning(changes)) return;
 
             bool dirty;
             string err;
             if (DlcManagerService.SetBatchEnabled(_bridge, _liveMode, _gameDir, changes, out dirty, out err))
             {
-                if (_log != null)
-                    _log(enable ? "[DLC] 已全部启用已购 DLC（重启游戏生效）" : "[DLC] 已关闭全部扩展与装扮包，仅保留本体（重启游戏生效）");
+                if (_log != null) _log("[DLC] 已应用方案「" + label + "」（重启游戏生效）");
                 if (_onChanged != null) _onChanged();
                 ReloadDlcs();
             }
@@ -354,6 +413,49 @@ namespace ONITrainer.Features
                 MessageBox.Show(this, err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 if (_log != null) _log("[失败] DLC 批量切换：" + err);
             }
+        }
+
+        void ReloadPresetsUi()
+        {
+            _cboPreset.Items.Clear();
+            for (int i = 0; i < _presets.Count; i++)
+                _cboPreset.Items.Add(_presets[i].Name + " (" + _presets[i].EnabledIds.Count + ")");
+            if (_cboPreset.Items.Count > 0) _cboPreset.SelectedIndex = 0;
+        }
+
+        void SaveCurrentPreset()
+        {
+            string nm = (_txtPresetName.Text ?? "").Trim();
+            if (nm.Length == 0) return;
+            DlcPresetItem p = new DlcPresetItem { Name = nm };
+            for (int i = 0; i < _rows.Count; i++)
+                if (_rows[i].Installed && _rows[i].Configured) p.EnabledIds.Add(_rows[i].Id);
+            _presets.RemoveAll(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase));
+            _presets.Add(p);
+            DlcManagerService.SavePresets(_presets);
+            _txtPresetName.Text = "";
+            ReloadPresetsUi();
+        }
+
+        void ApplySelectedPreset()
+        {
+            int idx = _cboPreset.SelectedIndex;
+            if (idx < 0 || idx >= _presets.Count) return;
+            DlcPresetItem p = _presets[idx];
+            HashSet<string> set = new HashSet<string>(p.EnabledIds, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, bool> changes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _rows.Count; i++)
+                if (_rows[i].Installed) changes[_rows[i].Id] = set.Contains(_rows[i].Id);
+            ApplyChangesWithGuard(changes, p.Name);
+        }
+
+        void DeleteSelectedPreset()
+        {
+            int idx = _cboPreset.SelectedIndex;
+            if (idx < 0 || idx >= _presets.Count) return;
+            _presets.RemoveAt(idx);
+            DlcManagerService.SavePresets(_presets);
+            ReloadPresetsUi();
         }
 
         void RestartGameClicked()

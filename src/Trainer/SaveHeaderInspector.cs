@@ -119,16 +119,21 @@ namespace ONITrainer
                 HeaderJson = json
             };
             object dlcObj;
-            if (root.TryGetValue("dlcIds", out dlcObj))
+            if (root.TryGetValue("dlcIds", out dlcObj) && dlcObj != null)
             {
-                object[] arr = dlcObj as object[];
-                if (arr != null)
-                    for (int i = 0; i < arr.Length; i++)
+                System.Collections.IEnumerable seq = dlcObj as System.Collections.IEnumerable;
+                if (seq != null && !(dlcObj is string))
+                {
+                    foreach (object item in seq)
                     {
-                        string id = arr[i] as string;
-                        if (!string.IsNullOrEmpty(id)) info.DlcIds.Add(id);
+                        string id = item as string;
+                        if (!string.IsNullOrEmpty(id) && !info.DlcIds.Contains(id)) info.DlcIds.Add(id);
                     }
+                }
             }
+            string singleDlc = GetString(root, "dlcId");
+            if (!string.IsNullOrEmpty(singleDlc) && !info.DlcIds.Contains(singleDlc))
+                info.DlcIds.Add(singleDlc);
             return info;
         }
 

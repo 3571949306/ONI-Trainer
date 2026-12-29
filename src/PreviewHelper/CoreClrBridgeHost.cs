@@ -565,9 +565,20 @@ namespace ONIPreviewHelper
             if (buf.StartsWith("HELPERCMD ", StringComparison.OrdinalIgnoreCase))
             {
                 string args = buf.Substring(10).Trim();
-                bool allowMenuCatalog = string.Equals(args, "SKILLGROUPS", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(args, "TRAITCATALOG", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(args, "TRAITRULES", StringComparison.OrdinalIgnoreCase);
+                int sp = args.IndexOf(' ');
+                string verb = sp > 0 ? args.Substring(0, sp) : args;
+                bool allowMenuCatalog = string.Equals(verb, "SKILLGROUPS", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "TRAITCATALOG", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "TRAITRULES", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "MODLIST", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "MODTOGGLE", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "MODENABLEALL", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "MODMOVE", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "MODUPDATE", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "MODPRESET_APPLY", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "DLCLIST", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "DLCSET", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(verb, "DLCRESTART", StringComparison.OrdinalIgnoreCase);
                 if (!allowMenuCatalog && !IsWorldPresent()) return "ERR not-in-save";
                 // 复核 BR-04/PB-01：客户端 RunHelperCmd 最长等 25s，服务端不得先 6s 超时
                 return RunOnMainThreadSync(() => ExecMainThread(args), allowMenuCatalog ? 15000 : 30000);

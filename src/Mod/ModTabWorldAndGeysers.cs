@@ -92,6 +92,9 @@ namespace ONITrainerMod
         string _geyserCatSearch = "";
         float _gRollRate = 0.5f, _gRollIL = 0.5f, _gRollIP = 0.5f, _gRollYL = 0.5f, _gRollYP = 0.5f;
         bool _gKeepStudied = true;
+        bool _gSpawnPlaceBase = true;
+        float _gDeleteConfirmUntil;
+        int _gDeleteConfirmId;
 
         sealed class ModSpawnRow
         {
@@ -103,6 +106,7 @@ namespace ONITrainerMod
             public float DefaultTempC = 20f;
             public float ComfortMinC = float.NaN;
             public float ComfortMaxC = float.NaN;
+            public readonly HashSet<string> SubTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
         readonly List<ModSpawnRow> _spawnRows = new List<ModSpawnRow>();
@@ -401,8 +405,8 @@ namespace ONITrainerMod
                 ModUiTheme.EndCard();
             }
 
-            // Count per primary category (Data Bank items belong under Solid)
-            int nSolid = 0, nLiq = 0, nGas = 0, nSolidItems = 0, nCritters = 0;
+            // Count per primary category (Data Bank items live under Solid and also Items)
+            int nSolid = 0, nLiq = 0, nGas = 0, nSolidItems = 0, nCritters = 0, nSeeds = 0, nItems = 0;
             for (int i = 0; i < _elements.Count; i++)
             {
                 int st = _elements[i].State;
@@ -412,19 +416,27 @@ namespace ONITrainerMod
             }
             for (int i = 0; i < _spawnRows.Count; i++)
             {
-                if (_spawnRows[i].Kind == "item") nSolidItems++;
+                ModSpawnRow sr = _spawnRows[i];
+                if (sr.Kind == "seed") nSeeds++;
+                else if (sr.Kind == "item")
+                {
+                    nItems++;
+                    if (sr.SubTags.Contains("solid_item")) nSolidItems++;
+                }
                 else nCritters++;
             }
 
             // Main 2-column area
             GUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
 
-            // Left rail (118px)
-            GUILayout.BeginVertical(ModUiTheme.CardStyle, GUILayout.Width(118f), GUILayout.ExpandHeight(true));
+            // Left rail (128px)
+            GUILayout.BeginVertical(ModUiTheme.CardStyle, GUILayout.Width(128f), GUILayout.ExpandHeight(true));
             DrawElemNavBtn(0, ModL10n.F("固体  ({0})", "Solid  ({0})", nSolid + nSolidItems));
             DrawElemNavBtn(1, ModL10n.F("液体  ({0})", "Liquid  ({0})", nLiq));
             DrawElemNavBtn(2, ModL10n.F("气体  ({0})", "Gas  ({0})", nGas));
             DrawElemNavBtn(3, ModL10n.F("生物  ({0})", "Critter  ({0})", nCritters));
+            DrawElemNavBtn(4, ModL10n.F("种子  ({0})", "Seeds  ({0})", nSeeds));
+            DrawElemNavBtn(5, ModL10n.F("物品  ({0})", "Items  ({0})", nItems));
             GUILayout.FlexibleSpace();
             if (GUILayout.Button(ModL10n.T("? 使用提示", "? Tips"), ModUiTheme.ChipOffStyle, GUILayout.Height(24f)))
                 _showElemBrowserGuide = !_showElemBrowserGuide;
@@ -442,6 +454,10 @@ namespace ONITrainerMod
             GUILayout.BeginVertical(GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             if (_elemPrimaryTab == 3)
                 DrawBrowserCritterPanel();
+            else if (_elemPrimaryTab == 4)
+                DrawBrowserExtraSpawnPanel("seed");
+            else if (_elemPrimaryTab == 5)
+                DrawBrowserExtraSpawnPanel("item");
             else
                 DrawBrowserElementPanel();
             GUILayout.EndVertical();
@@ -748,20 +764,32 @@ namespace ONITrainerMod
                 ModL10n.T("全部", "All"),
                 ModL10n.T("蛋", "Eggs"),
                 ModL10n.T("幼崽", "Babies"),
-                ModL10n.T("成体", "Adults")
+                ModL10n.T("成体", "Adults"),
+                ModL10n.T("产煤", "Coal"),
+                ModL10n.T("产油/塑", "Oil/Plast"),
+                ModL10n.T("产金属", "Metal"),
+                ModL10n.T("发光", "Glow"),
+                ModL10n.T("寒霜", "Frosty"),
+                ModL10n.T("史前", "Prehist."),
+                ModL10n.T("水生", "Aquatic")
             };
             if (_spawnKindTab < 0 || _spawnKindTab >= kinds.Length) _spawnKindTab = 0;
             _spawnKindTab = ModUiTheme.DrawPillTabs(_spawnKindTab, kinds, 24f);
             GUILayout.Space(4f);
 
             string kw = (_spawnFilter ?? "").Trim();
-            string kindKey = SpawnKindKey(_spawnKindTab);
+            string[] tabKeys = new string[] { null, "egg", "baby", "adult", "coal", "oil", "metal", "glow", "dlc2", "dlc4", "dlc5" };
+            string filterKey = tabKeys[_spawnKindTab];
             List<ModSpawnRow> filtered = new List<ModSpawnRow>();
             for (int i = 0; i < _spawnRows.Count; i++)
             {
                 ModSpawnRow r = _spawnRows[i];
-                if (r.Kind == "item") continue; // Data Banks live under Solid
-                if (kindKey != null && r.Kind != kindKey) continue;
+                if (r.Kind != "egg" && r.Kind != "baby" && r.Kind != "adult") continue;
+                if (filterKey != null)
+                {
+                    if (_spawnKindTab <= 3) { if (r.Kind != filterKey) continue; }
+                    else if (!r.SubTags.Contains(filterKey)) continue;
+                }
                 if (kw.Length > 0
                     && r.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
                     && r.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0
@@ -1171,6 +1199,29 @@ namespace ONITrainerMod
                 { _gRollRate = 1f; _gRollIL = 0.5f; _gRollIP = 1f; _gRollYL = 0.5f; _gRollYP = 1f; }
                 if (GUILayout.Button(ModL10n.T("恢复均值 (50%)", "Average (50%)"), ModUiTheme.ButtonStyle))
                 { _gRollRate = 0.5f; _gRollIL = 0.5f; _gRollIP = 0.5f; _gRollYL = 0.5f; _gRollYP = 0.5f; }
+                bool confirmDel = (_gDeleteConfirmId == selected.InstId && Time.unscaledTime < _gDeleteConfirmUntil);
+                if (GUILayout.Button(confirmDel ? ModL10n.T("确认删除!", "Confirm!") : ModL10n.T("删除选中", "Delete"),
+                    ModUiTheme.DangerButtonStyle, GUILayout.Width(76f)))
+                {
+                    if (!confirmDel)
+                    {
+                        _gDeleteConfirmId = selected.InstId;
+                        _gDeleteConfirmUntil = Time.unscaledTime + 5f;
+                    }
+                    else
+                    {
+                        _gDeleteConfirmId = 0;
+                        _gDeleteConfirmUntil = 0f;
+                        string dp, de;
+                        if (ExecOk("HELPERCMD GEYSERDELETE " + selected.InstId.ToString(CultureInfo.InvariantCulture) + " 1", out dp, out de))
+                        {
+                            Log(ModL10n.T("[完成] 已删除喷孔：", "[Done] Deleted geyser: ") + selected.DisplayName, true);
+                            _selGeyserInstId = 0;
+                            RefreshGeysers();
+                        }
+                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(de), true);
+                    }
+                }
                 GUILayout.EndHorizontal();
 
                 GUILayout.Space(4f);
@@ -1220,43 +1271,76 @@ namespace ONITrainerMod
                 }
                 GUILayout.EndHorizontal();
                 ModUiTheme.EndCard();
-
-                // In-place replacement catalog
-                ModUiTheme.BeginCard(ModL10n.T("原位更换喷泉 / 火山种类（保留坐标与状态）", "Replace Geyser / Volcano Type (In-Place)"));
-                GUILayout.BeginHorizontal();
-                _geyserCatSearch = ModUiTheme.LabeledInput(ModL10n.T("搜索种类", "Search"), _geyserCatSearch, 58f, 180f);
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-                _geyserCatScroll = GUILayout.BeginScrollView(_geyserCatScroll, GUILayout.Height(140f));
-                string ckw = (_geyserCatSearch ?? "").Trim();
-                for (int i = 0; i < _geyserCatalog.Count; i++)
-                {
-                    ModGeyserCatalogItem ci = _geyserCatalog[i];
-                    if (ckw.Length > 0 && ci.DisplayName.IndexOf(ckw, StringComparison.OrdinalIgnoreCase) < 0 &&
-                        ci.PrefabId.IndexOf(ckw, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    GUILayout.BeginHorizontal();
-                    GUILayout.Label(string.Format(CultureInfo.InvariantCulture, "[{0}] {1} ({2:0.#}℃ · {3:0}~{4:0} g/s)",
-                        ModL10n.GeyserCategoryName(ci.Category), ci.DisplayName, ci.TempC, ci.MinAvgGps, ci.MaxAvgGps),
-                        ModUiTheme.LabelStyle, GUILayout.ExpandWidth(true));
-                    if (GUILayout.Button(ModL10n.T("原位替换", "Swap"), ModUiTheme.ChipOffStyle, GUILayout.Width(80f)))
-                    {
-                        EnsureBackupOnce();
-                        string p, e;
-                        string cmd = string.Format(CultureInfo.InvariantCulture,
-                            "HELPERCMD GEYSERTYPE {0} {1} {2:0.###} {3:0.###} {4:0.###} {5:0.###} {6:0.###} {7}",
-                            selected.InstId, ci.PrefabId, _gRollRate, _gRollIL, _gRollIP, _gRollYL, _gRollYP, _gKeepStudied ? "1" : "0");
-                        if (ExecOk(cmd, out p, out e)) { Log(ModL10n.T("[完成] 已替换间歇泉为 ", "[Done] Geyser changed to ") + ci.DisplayName, true); RefreshGeysers(); }
-                        else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
-                    }
-                    GUILayout.EndHorizontal();
-                }
-                GUILayout.EndScrollView();
-                ModUiTheme.EndCard();
             }
             else
             {
-                GUILayout.Label(ModL10n.T("请在左侧选择一个间歇泉或火山，或点击上方「刷新列表」。", "Select a geyser on the left or click Refresh."), ModUiTheme.SubLabelStyle);
+                GUILayout.Label(ModL10n.T("请在左侧选择一个间歇泉或火山，或直接在下方「在选中格新增」刷出新喷泉 / 火山。",
+                    "Select a geyser on the left, or spawn a new one on your selected tile below."), ModUiTheme.SubLabelStyle);
             }
+
+            // Spawn at selected tile & In-place replacement catalog (always visible!)
+            ModUiTheme.BeginCard(ModL10n.T("新增喷泉 / 火山（白色虚线选中格）与原位更换", "Spawn Geyser / Volcano (Selected Tile) & Swap"));
+            GUILayout.BeginHorizontal();
+            _geyserCatSearch = ModUiTheme.LabeledInput(ModL10n.T("搜索种类", "Search"), _geyserCatSearch, 58f, 150f);
+            _gSpawnPlaceBase = ModUiTheme.DrawCheck(_gSpawnPlaceBase, ModL10n.T("铺设中子物质底座并清开占地", "Auto base & clear"));
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(ModL10n.T("撤销上次新增", "Undo Last"), ModUiTheme.ButtonStyle, GUILayout.Width(94f)))
+            {
+                string up, ue;
+                if (ExecOk("HELPERCMD CELLUNDO", out up, out ue))
+                {
+                    Log(ModL10n.T("[完成] 已撤销上次操作", "[Done] Undid last operation"), true);
+                    RefreshGeysers();
+                }
+                else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(ue), true);
+            }
+            GUILayout.EndHorizontal();
+            _geyserCatScroll = GUILayout.BeginScrollView(_geyserCatScroll, GUILayout.Height(156f));
+            string ckw = (_geyserCatSearch ?? "").Trim();
+            for (int i = 0; i < _geyserCatalog.Count; i++)
+            {
+                ModGeyserCatalogItem ci = _geyserCatalog[i];
+                if (ckw.Length > 0 && ci.DisplayName.IndexOf(ckw, StringComparison.OrdinalIgnoreCase) < 0 &&
+                    ci.PrefabId.IndexOf(ckw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                bool isOilWell = string.Equals(ci.PrefabId, "OilWell", StringComparison.OrdinalIgnoreCase);
+                GUILayout.BeginHorizontal();
+                string rowTxt = isOilWell
+                    ? string.Format(CultureInfo.InvariantCulture, "[{0}] {1} ({2:0.#}℃ · 原油 3333 g/s)",
+                        ModL10n.GeyserCategoryName(ci.Category), ci.DisplayName, ci.TempC)
+                    : string.Format(CultureInfo.InvariantCulture, "[{0}] {1} ({2:0.#}℃ · {3:0}~{4:0} g/s)",
+                        ModL10n.GeyserCategoryName(ci.Category), ci.DisplayName, ci.TempC, ci.MinAvgGps, ci.MaxAvgGps);
+                GUILayout.Label(rowTxt, ModUiTheme.LabelStyle, GUILayout.ExpandWidth(true));
+                if (GUILayout.Button(ModL10n.T("选中格新增", "Spawn"), ModUiTheme.AccButtonStyle, GUILayout.Width(86f)))
+                {
+                    EnsureBackupOnce();
+                    string p, e;
+                    string cmd = string.Format(CultureInfo.InvariantCulture,
+                        "HELPERCMD GEYSERSPAWN {0} selected {1:0.###} {2:0.###} {3:0.###} {4:0.###} {5:0.###} {6} {7}",
+                        ci.PrefabId, _gRollRate, _gRollIL, _gRollIP, _gRollYL, _gRollYP, _gKeepStudied ? "1" : "0", _gSpawnPlaceBase ? "1" : "0");
+                    if (ExecOk(cmd, out p, out e))
+                    {
+                        Log(ModL10n.T("[完成] 已在选中格新增 ", "[Done] Spawned geyser: ") + ci.DisplayName + " (" + p + ")", true);
+                        RefreshGeysers();
+                    }
+                    else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+                }
+                bool prevEn = GUI.enabled;
+                GUI.enabled = prevEn && selected != null && !isOilWell;
+                if (GUILayout.Button(ModL10n.T("原位替换", "Swap"), ModUiTheme.ChipOffStyle, GUILayout.Width(76f)))
+                {
+                    EnsureBackupOnce();
+                    string p, e;
+                    string cmd = string.Format(CultureInfo.InvariantCulture,
+                        "HELPERCMD GEYSERTYPE {0} {1} {2:0.###} {3:0.###} {4:0.###} {5:0.###} {6:0.###} {7}",
+                        selected.InstId, ci.PrefabId, _gRollRate, _gRollIL, _gRollIP, _gRollYL, _gRollYP, _gKeepStudied ? "1" : "0");
+                    if (ExecOk(cmd, out p, out e)) { Log(ModL10n.T("[完成] 已替换间歇泉为 ", "[Done] Geyser changed to ") + ci.DisplayName, true); RefreshGeysers(); }
+                    else Log(ModL10n.T("[失败] ", "[Failed] ") + ModL10n.HumanizeErr(e), true);
+                }
+                GUI.enabled = prevEn;
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndScrollView();
+            ModUiTheme.EndCard();
             GUILayout.EndVertical();
             GUILayout.EndHorizontal();
             GUI.enabled = true;
@@ -1820,6 +1904,84 @@ namespace ONITrainerMod
             return ModL10n.T("物品 · 数据磁盘，可直接用于研究", "Item · data bank, ready for research") + "   ·   " + r.Id;
         }
 
+        void DrawBrowserExtraSpawnPanel(string targetKind)
+        {
+            bool isSeed = (targetKind == "seed");
+            string[] keys = isSeed
+                ? new string[] { "all", "crop", "decor", "util", "dlc" }
+                : new string[] { "all", "suit", "artifact", "food", "med", "special" };
+            string[] labels = isSeed
+                ? new string[] { ModL10n.T("全部", "All"), ModL10n.T("粮食", "Crop"), ModL10n.T("装饰", "Decor"), ModL10n.T("实用/工业", "Utility"), ModL10n.T("DLC专属", "DLC") }
+                : new string[] { ModL10n.T("全部", "All"), ModL10n.T("装备/服", "Suits"), ModL10n.T("太空文物", "Artifacts"), ModL10n.T("食物", "Food"), ModL10n.T("药物", "Med"), ModL10n.T("特殊道具", "Special") };
+
+            int curIdx = 0;
+            for (int i = 0; i < keys.Length; i++) if (string.Equals(_elemSubUse, keys[i], StringComparison.OrdinalIgnoreCase)) { curIdx = i; break; }
+            int nextIdx = ModUiTheme.DrawPillTabs(curIdx, labels, 24f);
+            if (nextIdx != curIdx) _elemSubUse = keys[nextIdx];
+            string sub = keys[nextIdx];
+            GUILayout.Space(4f);
+
+            string kw = (_spawnFilter ?? "").Trim();
+            List<ModSpawnRow> filtered = new List<ModSpawnRow>();
+            for (int i = 0; i < _spawnRows.Count; i++)
+            {
+                ModSpawnRow r = _spawnRows[i];
+                if (r.Kind != targetKind) continue;
+                if (sub != "all")
+                {
+                    if (sub == "dlc")
+                    {
+                        if (!r.SubTags.Contains("exp1") && !r.SubTags.Contains("dlc2") && !r.SubTags.Contains("dlc4") && !r.SubTags.Contains("dlc5")) continue;
+                    }
+                    else if (!r.SubTags.Contains(sub)) continue;
+                }
+                if (kw.Length > 0 && r.Name.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0 && r.Id.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                filtered.Add(r);
+            }
+
+            GUILayout.BeginHorizontal();
+            _spawnFilter = ModUiTheme.LabeledInput(ModL10n.T("搜索", "Search"), _spawnFilter, 40f, 200f);
+            GUILayout.FlexibleSpace();
+            ModUiTheme.DrawBadge(ModL10n.F("匹配 {0} 项", "{0} matched", filtered.Count), 0, GUILayout.Width(96f));
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4f);
+            _spawnListScroll = GUILayout.BeginScrollView(_spawnListScroll, GUILayout.ExpandHeight(true));
+            for (int i = 0; i < filtered.Count; i++)
+            {
+                ModSpawnRow r = filtered[i];
+                bool isSel = (_worldTargetIsSpawn && string.Equals(_selSpawnId, r.Id, StringComparison.OrdinalIgnoreCase));
+                Rect rowR = GUILayoutUtility.GetRect(0f, 24f, GUILayout.ExpandWidth(true));
+                if (isSel) ModUiTheme.DrawSolidRect(rowR, ModUiTheme.AccBg);
+                else if ((i & 1) == 1) ModUiTheme.DrawSolidRect(rowR, ModUiTheme.Hex(0x161A22));
+                if (isSel) ModUiTheme.DrawSolidRect(new Rect(rowR.x, rowR.y, 3f, rowR.height), ModUiTheme.Acc);
+                if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && rowR.Contains(Event.current.mousePosition))
+                { SelectSpawnRow(r); Event.current.Use(); }
+                GUI.Label(new Rect(rowR.x + 8f, rowR.y, 240f, rowR.height), r.Name, isSel ? ModUiTheme.TableCellBoldStyle : ModUiTheme.TableCellStyle);
+                GUI.Label(new Rect(rowR.x + 254f, rowR.y, 90f, rowR.height), r.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture) + "℃", ModUiTheme.TableCellSubStyle);
+                GUI.Label(new Rect(rowR.x + 350f, rowR.y, Math.Max(80f, rowR.width - 356f), rowR.height), r.Id, ModUiTheme.TableCellSubStyle);
+            }
+            GUILayout.EndScrollView();
+
+            ModSpawnRow sel = _worldTargetIsSpawn ? FindSpawnRow(_selSpawnId) : null;
+            if (sel != null && sel.Kind == targetKind)
+            {
+                bool nonStack = (sel.Kind == "item") && (sel.SubTags.Contains("suit") || sel.SubTags.Contains("artifact") || string.Equals(sel.Id, "GeneShufflerRecharge", StringComparison.OrdinalIgnoreCase));
+                GUILayout.Space(4f);
+                ModUiTheme.BeginCard(null);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(ModL10n.T("数量", "Count"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+                ModUiTheme.DrawNumStepper(ref _spawnCountInput, 1f, nonStack ? 20f : 500f, 1f, "0", 52f);
+                GUILayout.Label(ModL10n.T("温度", "Temp"), ModUiTheme.BoldLabelStyle, GUILayout.Width(34f));
+                ModUiTheme.DrawNumStepper(ref _spawnEntityTempInput, -271f, 9726f, 5f, "0.#", 52f);
+                GUILayout.Label("℃", ModUiTheme.SubLabelStyle, GUILayout.Width(18f));
+                if (GUILayout.Button(ModL10n.T("立即生成", "Spawn Now"), ModUiTheme.AccButtonStyle, GUILayout.Width(96f))) DoSpawnCreature();
+                if (GUILayout.Button(ModL10n.T("选定返回", "Confirm"), ModUiTheme.ButtonStyle, GUILayout.Width(82f))) _showElemPicker = false;
+                GUILayout.EndHorizontal();
+                ModUiTheme.EndCard();
+            }
+        }
+
         void RefreshSpawnCatalog()
         {
             _spawnRows.Clear();
@@ -1853,6 +2015,11 @@ namespace ONITrainerMod
                         r.ComfortMinC = cLo;
                     if (c[7].Trim().Length > 0 && float.TryParse(c[7].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out cHi))
                         r.ComfortMaxC = cHi;
+                }
+                if (c.Length >= 9 && c[8].Trim().Length > 0)
+                {
+                    string[] ts = c[8].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                    for (int ti = 0; ti < ts.Length; ti++) r.SubTags.Add(ts[ti].Trim());
                 }
                 if (r.Id.Length == 0) continue;
                 if (r.Name.Length == 0) r.Name = r.Id;

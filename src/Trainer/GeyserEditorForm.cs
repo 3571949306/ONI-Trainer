@@ -214,6 +214,9 @@ namespace ONITrainer
 
             public override string ToString()
             {
+                if (string.Equals(PrefabId, "OilWell", StringComparison.OrdinalIgnoreCase))
+                    return string.Format(CultureInfo.InvariantCulture, "[{0}] {1} ({2:0.#}℃ · 原油 3333 g/s)",
+                        PoiFilterCatalogEntry.CategoryLabel(Category), DisplayName, TempC);
                 return string.Format(CultureInfo.InvariantCulture,
                     "[{0}] {1} ({2:0.#}℃ · 均产 {3:0}~{4:0} g/s)",
                     PoiFilterCatalogEntry.CategoryLabel(Category), DisplayName, TempC, MinAvgGps, MaxAvgGps);
@@ -229,8 +232,8 @@ namespace ONITrainer
         ComboBox _cboWorld, _cboCategory, _cboCatalog;
         ListBox _lstGeysers;
         Label _lblStatus, _lblSelectedTitle, _lblStatsDetail, _lblLivePreview;
-        CheckBox _chkMarkStudied;
-        Button _btnRefresh, _btnFocus, _btnStudyAll, _btnApplyStats, _btnReplaceType;
+        CheckBox _chkMarkStudied, _chkSpawnBase;
+        Button _btnRefresh, _btnFocus, _btnStudyAll, _btnApplyStats, _btnReplaceType, _btnSpawnGeyser, _btnUndoSpawn, _btnDeleteGeyser;
 
         bool _suppressEvents;
         volatile bool _busy;
@@ -241,7 +244,7 @@ namespace ONITrainer
             _log = log;
 
             Text = "高级工具 · 存档内间歇泉 / 火山编辑器";
-            ClientSize = new Size(968, 652);
+            ClientSize = new Size(968, 712);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -343,7 +346,7 @@ namespace ONITrainer
             {
                 Text = "存档内已发现 / 已生成间歇泉与火山（点击编辑）",
                 Location = new Point(14, 56),
-                Size = new Size(406, 582),
+                Size = new Size(406, 642),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -351,7 +354,7 @@ namespace ONITrainer
             _lstGeysers = new ListBox
             {
                 Location = new Point(10, 24),
-                Size = new Size(386, 546),
+                Size = new Size(386, 574),
                 BackColor = C(CARD),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -362,7 +365,10 @@ namespace ONITrainer
             };
             _lstGeysers.DrawItem += DrawGeyserItem;
             _lstGeysers.SelectedIndexChanged += (s, e) => ShowSelectedGeyser();
+            _btnDeleteGeyser = MakeBtn("删除选中喷孔…", 10, 604, 386, 28, ERR, 0x1A0C0D, false);
+            _btnDeleteGeyser.Click += (s, e) => DeleteSelectedGeyser();
             gList.Controls.Add(_lstGeysers);
+            gList.Controls.Add(_btnDeleteGeyser);
 
             // ---- Right Card 1: Current Stats ----
             GroupBox gStats = new GroupBox
@@ -534,12 +540,12 @@ namespace ONITrainer
             gEdit.Controls.Add(_chkMarkStudied);
             gEdit.Controls.Add(_btnApplyStats);
 
-            // ---- Right Card 3: Type Replacement ----
+            // ---- Right Card 3: Type Replacement & Spawn at Selected Tile ----
             GroupBox gType = new GroupBox
             {
-                Text = "替换喷孔 / 火山种类（保留中子物质底座与上方产率设置）",
+                Text = "替换种类 / 在选中格新增喷泉与火山",
                 Location = new Point(432, 522),
-                Size = new Size(522, 116),
+                Size = new Size(522, 176),
                 ForeColor = C(ACC),
                 BackColor = C(BG),
                 Font = _fontBold
@@ -564,19 +570,36 @@ namespace ONITrainer
             };
             gType.Controls.Add(_cboCatalog);
 
+            _chkSpawnBase = new CheckBox
+            {
+                AutoSize = false,
+                Checked = true,
+                Text = "新增时自动铺设中子物质底座并清开占地",
+                Location = new Point(12, 56),
+                Size = new Size(498, 22),
+                ForeColor = C(TXT),
+                Font = _fontReg
+            };
+            gType.Controls.Add(_chkSpawnBase);
+
             gType.Controls.Add(new Label
             {
-                Text = "提示：替换会销毁当前喷孔并在原坐标重建目标种类（不破坏下方中子物质）。",
-                Location = new Point(12, 54),
-                Size = new Size(498, 20),
+                Text = "提示：「在选中格新增」将按上方产率参数，在游戏内鼠标左键选中的白色虚线格刷出目标喷泉/火山；「替换」会原地重建并保留中子物质底座。",
+                Location = new Point(12, 82),
+                Size = new Size(498, 36),
                 ForeColor = C(SUB),
-                Font = _fontSmall,
-                AutoEllipsis = true
+                Font = _fontSmall
             });
 
-            _btnReplaceType = MakeBtn("替换为选中种类…", 288, 79, 222, 28, WARN, 0x1A1508, true);
+            _btnSpawnGeyser = MakeBtn("在选中格新增", 12, 130, 164, 30, ACC, 0x0E231C, true);
+            _btnSpawnGeyser.Click += (s, e) => SpawnGeyserAtSelected();
+            _btnReplaceType = MakeBtn("替换为选中种类…", 184, 130, 170, 30, WARN, 0x1A1508, true);
             _btnReplaceType.Click += (s, e) => ReplaceGeyserType();
+            _btnUndoSpawn = MakeBtn("撤销上次新增", 362, 130, 148, 30, BTN, TXT, false);
+            _btnUndoSpawn.Click += (s, e) => UndoLastSpawn();
+            gType.Controls.Add(_btnSpawnGeyser);
             gType.Controls.Add(_btnReplaceType);
+            gType.Controls.Add(_btnUndoSpawn);
 
             Controls.Add(gList);
             Controls.Add(gStats);
@@ -624,6 +647,9 @@ namespace ONITrainer
             _btnStudyAll.Enabled = !busy;
             _btnApplyStats.Enabled = !busy;
             _btnReplaceType.Enabled = !busy;
+            if (_btnSpawnGeyser != null) _btnSpawnGeyser.Enabled = !busy;
+            if (_btnUndoSpawn != null) _btnUndoSpawn.Enabled = !busy;
+            if (_btnDeleteGeyser != null) _btnDeleteGeyser.Enabled = !busy;
             if (statusText != null)
             {
                 _lblStatus.Text = statusText;
@@ -885,6 +911,12 @@ namespace ONITrainer
             GeyserEntry g = _lstGeysers.SelectedItem as GeyserEntry;
             CatalogTypeEntry target = _cboCatalog.SelectedItem as CatalogTypeEntry;
             if (g == null || target == null || _busy) return;
+            if (string.Equals(target.PrefabId, "OilWell", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, "储油石不支持由普通间歇泉直接原位替换，请使用「在选中格新增」。",
+                    "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
             DialogResult dr = MessageBox.Show(this,
                 string.Format("确定将位于「{0} ({1}, {2})」的「{3}」替换为「{4}」吗？\r\n" +
@@ -925,6 +957,115 @@ namespace ONITrainer
                     if (_log != null) _log(string.Format("[完成] 喷孔替换 {0} -> {1} ({2})", g.DisplayName, target.DisplayName, res));
                     SetBusy(false, "替换完成！", ACC);
                     LoadData(newId);
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void SpawnGeyserAtSelected()
+        {
+            CatalogTypeEntry target = _cboCatalog.SelectedItem as CatalogTypeEntry;
+            if (target == null || _busy) return;
+
+            float rRate = (float)_nums[0].Value / 100f;
+            float rYearPct = (float)_nums[1].Value / 100f;
+            float rIterPct = (float)_nums[2].Value / 100f;
+            float rIterLen = (float)_nums[3].Value / 100f;
+            float rYearLen = (float)_nums[4].Value / 100f;
+            int markStudied = _chkMarkStudied.Checked ? 1 : 0;
+            int placeBase = (_chkSpawnBase == null || _chkSpawnBase.Checked) ? 1 : 0;
+
+            string cmd = string.Format(CultureInfo.InvariantCulture,
+                "GEYSERSPAWN {0} selected {1:0.#####} {2:0.#####} {3:0.#####} {4:0.#####} {5:0.#####} {6} {7}",
+                target.PrefabId, rRate, rIterLen, rIterPct, rYearLen, rYearPct, markStudied, placeBase);
+
+            SetBusy(true, "正在选中格生成目标喷泉/火山…", WARN);
+            Thread t = new Thread(() =>
+            {
+                string err;
+                string res = _bridge.RunHelperCmd(cmd, out err, 8000);
+                SetUi(() =>
+                {
+                    if (res == null)
+                    {
+                        string msg = err ?? "无响应";
+                        if (msg.IndexOf("no-selected-cell", StringComparison.OrdinalIgnoreCase) >= 0)
+                            msg = "请先在游戏内用鼠标左键点选一个目标地面格（出现白色虚线框）！";
+                        else if (msg.IndexOf("protected", StringComparison.OrdinalIgnoreCase) >= 0)
+                            msg = "占地范围内包含中子物质或已有建筑，请另选空旷格！";
+                        else if (msg.IndexOf("out-of-bounds", StringComparison.OrdinalIgnoreCase) >= 0 || msg.IndexOf("space-cell", StringComparison.OrdinalIgnoreCase) >= 0)
+                            msg = "占地超出当前小行星有效边界！";
+                        SetBusy(false, "新增失败：" + msg, ERR);
+                        return;
+                    }
+                    int newId = 0;
+                    string coordTxt = "";
+                    if (res.StartsWith("spawned:", StringComparison.Ordinal))
+                    {
+                        string[] ps = res.Substring(8).Split('|');
+                        if (ps.Length > 0) int.TryParse(ps[0], out newId);
+                        if (ps.Length >= 3) coordTxt = " (" + ps[1] + ", " + ps[2] + ")";
+                    }
+                    if (_log != null) _log(string.Format("[完成] 在选中格{0}新增 {1} ({2})", coordTxt, target.DisplayName, res));
+                    SetBusy(false, "已在选中格生成：" + target.DisplayName + coordTxt, ACC);
+                    LoadData(newId);
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void UndoLastSpawn()
+        {
+            if (_busy) return;
+            SetBusy(true, "正在撤销上次操作…", WARN);
+            Thread t = new Thread(() =>
+            {
+                string err;
+                string res = _bridge.RunHelperCmd("CELLUNDO", out err, 6000);
+                SetUi(() =>
+                {
+                    if (res == null)
+                    {
+                        SetBusy(false, "撤销失败：" + (err ?? "无响应"), ERR);
+                        return;
+                    }
+                    if (_log != null) _log("[完成] 撤销：" + res);
+                    SetBusy(false, "已撤销上次操作！", ACC);
+                    LoadData(0);
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void DeleteSelectedGeyser()
+        {
+            GeyserEntry g = _lstGeysers.SelectedItem as GeyserEntry;
+            if (g == null || _busy) return;
+            DialogResult dr = MessageBox.Show(this,
+                string.Format("确定永久删除位于「{0} ({1}, {2})」的「{3}」及其正下方中子物质底座吗？\r\n删除操作无法通过撤销恢复。",
+                    g.WorldName, g.X, g.Y, g.DisplayName),
+                "确认删除喷孔", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (dr != DialogResult.Yes) return;
+
+            string cmd = string.Format(CultureInfo.InvariantCulture, "GEYSERDELETE {0} 1", g.InstId);
+            SetBusy(true, "正在删除喷孔…", WARN);
+            Thread t = new Thread(() =>
+            {
+                string err;
+                string res = _bridge.RunHelperCmd(cmd, out err, 6000);
+                SetUi(() =>
+                {
+                    if (res == null)
+                    {
+                        SetBusy(false, "删除失败：" + (err ?? "无响应"), ERR);
+                        return;
+                    }
+                    if (_log != null) _log(string.Format("[完成] 已删除喷孔 {0} ({1})", g.DisplayName, res));
+                    SetBusy(false, "已删除：" + g.DisplayName, ACC);
+                    LoadData(0);
                 });
             });
             t.IsBackground = true;

@@ -401,7 +401,15 @@ namespace ONITrainerMod
             public string Name = "";
             public readonly List<string> ModKeys = new List<string>();
         }
+        public sealed class ModDlcPreset
+        {
+            public string Name = "";
+            public List<string> EnabledIds = new List<string>();
+        }
         public static readonly List<ModManagerPreset> ModPresets = new List<ModManagerPreset>();
+        public static readonly List<ModDlcPreset> DlcPresets = new List<ModDlcPreset>();
+        public static float RocketWinX = 150f;
+        public static float RocketWinY = 86f;
         public static bool GuideDismissed;
         public static float GuideX = -1f;
         public static float GuideY = -1f;
@@ -981,6 +989,9 @@ namespace ONITrainerMod
                     else if (string.Equals(k, "DlcMgrX", StringComparison.OrdinalIgnoreCase)) DlcMgrX = ParseFloat(v, DlcMgrX, -2000f, 10000f);
                     else if (string.Equals(k, "DlcMgrY", StringComparison.OrdinalIgnoreCase)) DlcMgrY = ParseFloat(v, DlcMgrY, -2000f, 10000f);
                     else if (string.Equals(k, "ModPresetsB64", StringComparison.OrdinalIgnoreCase)) LoadModPresetsB64(v);
+                    else if (string.Equals(k, "DlcPresetsB64", StringComparison.OrdinalIgnoreCase)) LoadDlcPresetsB64(v);
+                    else if (string.Equals(k, "RocketWinX", StringComparison.OrdinalIgnoreCase)) RocketWinX = ParseFloat(v, RocketWinX, -2000f, 10000f);
+                    else if (string.Equals(k, "RocketWinY", StringComparison.OrdinalIgnoreCase)) RocketWinY = ParseFloat(v, RocketWinY, -2000f, 10000f);
                     else if (string.Equals(k, "ElemBrowserGuideDismissed", StringComparison.OrdinalIgnoreCase)) ElemBrowserGuideDismissed = v == "1";
                     else if (string.Equals(k, "QuickSlotsB64", StringComparison.OrdinalIgnoreCase)) LoadQuickSlotsB64(v);
                     else if (string.Equals(k, "HkToggleMain", StringComparison.OrdinalIgnoreCase)) HkToggleMain = ParseKeyCode(v, HkToggleMain);
@@ -1116,6 +1127,9 @@ namespace ONITrainerMod
                 sb.AppendLine("DlcMgrX=" + DlcMgrX.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("DlcMgrY=" + DlcMgrY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("ModPresetsB64=" + SaveModPresetsB64());
+                sb.AppendLine("DlcPresetsB64=" + SaveDlcPresetsB64());
+                sb.AppendLine("RocketWinX=" + RocketWinX.ToString("0.#", CultureInfo.InvariantCulture));
+                sb.AppendLine("RocketWinY=" + RocketWinY.ToString("0.#", CultureInfo.InvariantCulture));
                 sb.AppendLine("ElemBrowserGuideDismissed=" + (ElemBrowserGuideDismissed ? "1" : "0"));
                 sb.AppendLine("QuickSlotsB64=" + SaveQuickSlotsB64());
                 sb.AppendLine("HkToggleMain=" + HkToggleMain.ToString());
@@ -1211,6 +1225,37 @@ namespace ONITrainerMod
                 }
             }
             catch { }
+        }
+
+        static string SaveDlcPresetsB64()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < DlcPresets.Count; i++)
+            {
+                ModDlcPreset p = DlcPresets[i];
+                if (p == null || string.IsNullOrEmpty(p.Name)) continue;
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(p.Name.Replace('\t', ' ').Replace('\n', ' ')).Append('\t')
+                  .Append(string.Join(",", p.EnabledIds.ToArray()));
+            }
+            return ToB64(sb.ToString());
+        }
+
+        static void LoadDlcPresetsB64(string b64)
+        {
+            string raw = FromB64(b64);
+            if (string.IsNullOrEmpty(raw)) return;
+            DlcPresets.Clear();
+            string[] lines = raw.Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int tab = lines[i].IndexOf('\t');
+                if (tab <= 0) continue;
+                ModDlcPreset p = new ModDlcPreset { Name = lines[i].Substring(0, tab).Trim() };
+                string[] ks = lines[i].Substring(tab + 1).Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int k = 0; k < ks.Length; k++) p.EnabledIds.Add(ks[k].Trim());
+                if (p.Name.Length > 0) DlcPresets.Add(p);
+            }
         }
 
         static string SaveModPresetsB64()

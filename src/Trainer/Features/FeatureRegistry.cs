@@ -15,6 +15,7 @@ namespace ONITrainer.Features
         GasOverlay,
         MapOverlay,
         AutomationOverlay,
+        RocketAssist,
         ModManager,
         DlcManager
     }
@@ -53,8 +54,9 @@ namespace ONITrainer.Features
             new FeatureDefinition(FeatureId.GasOverlay, "GasOverlay", "气体分布浮窗", "按压力或温度显示气体分布", true),
             new FeatureDefinition(FeatureId.MapOverlay, "MapOverlay", "实时地图覆盖", "当前存档地形与 POI 实时地图", true),
             new FeatureDefinition(FeatureId.AutomationOverlay, "AutomationOverlay", "自动化信号浮窗", "只读显示信号网络与异常连接", true),
+            new FeatureDefinition(FeatureId.RocketAssist, "RocketAssist", "火箭与太空辅助", "选中火箭一键补满燃料/氧化剂/舱内氧气，支持航速倍增与一键直达", true),
             new FeatureDefinition(FeatureId.ModManager, "ModManager", "模组管理器", "统一管理已安装模组、启停排序、预设方案与 Steam 创意工坊更新", true),
-            new FeatureDefinition(FeatureId.DlcManager, "DlcManager", "DLC 管理器", "识别全部 7 个官方扩展与装扮包，支持一键启用/关闭并重启生效", true)
+            new FeatureDefinition(FeatureId.DlcManager, "DlcManager", "DLC 管理器", "识别全部 7 个官方扩展与装扮包，支持预设方案与依赖防呆提示", true)
         };
 
         static readonly Dictionary<string, FeatureDefinition> ByKey = new Dictionary<string, FeatureDefinition>(StringComparer.OrdinalIgnoreCase);

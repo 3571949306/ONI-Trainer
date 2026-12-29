@@ -890,10 +890,10 @@ namespace ONITrainer
             gSpawn.Controls.Add(_numMass);
             gSpawn.Controls.Add(Lbl("kg", 146, 71, 24, SUB));
 
-            gSpawn.Controls.Add(Lbl("温度", 180, 71, 38, TXT));
-            _numTemp = Num(220, 68, 82, -273M, 9726M, 20M, 1, 1M);
+            gSpawn.Controls.Add(Lbl("温度", 180, 71, 48, TXT));
+            _numTemp = Num(230, 68, 76, -273M, 9726M, 20M, 1, 1M);
             gSpawn.Controls.Add(_numTemp);
-            gSpawn.Controls.Add(Lbl("℃", 306, 71, 22, SUB));
+            gSpawn.Controls.Add(Lbl("℃", 309, 71, 24, SUB));
 
             _btnSpawn = B("写入目标格  [F8]", 338, 66, 178, 30, true);
             _btnSpawn.Click += (s, e) => Spawn();
@@ -1948,6 +1948,8 @@ namespace ONITrainer
             else if (id == FeatureId.BetterInfoCards || id == FeatureId.GasOverlay
                   || id == FeatureId.MapOverlay || id == FeatureId.AutomationOverlay)
                 OpenOverlayFeatureFromMain(id);
+            else if (id == FeatureId.RocketAssist)
+                OpenRocketAssist();
             else if (id == FeatureId.ModManager)
                 OpenModManager();
             else if (id == FeatureId.DlcManager)
@@ -4752,6 +4754,12 @@ namespace ONITrainer
             }
             EnsureAutoBackupOnce();
             using (GeyserEditorForm f = new GeyserEditorForm(_bridge, Log))
+                f.ShowDialog(this);
+        }
+
+        void OpenRocketAssist()
+        {
+            using (RocketAssistForm f = new RocketAssistForm(_bridge, Log))
                 f.ShowDialog(this);
         }
 

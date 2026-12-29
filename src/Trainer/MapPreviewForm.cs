@@ -276,7 +276,7 @@ namespace ONITrainer
 
             _catChecks = new CheckBox[_catKeys.Length];
             int cx = 208;
-            int[] cwidths = { 82, 56, 86, 82, 56, 82, 94 };
+            int[] cwidths = { 96, 56, 86, 82, 56, 82, 94 };
             for (int i = 0; i < _catKeys.Length; i++)
             {
                 CheckBox cb = new CheckBox

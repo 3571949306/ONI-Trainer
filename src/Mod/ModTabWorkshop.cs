@@ -105,9 +105,9 @@ namespace ONITrainerMod
             GUILayout.BeginVertical(ModUiTheme.CardStyle);
             GUILayout.BeginHorizontal();
             GUILayout.Label(ModL10n.T("实用辅助", "Utility Suite"), ModUiTheme.BrandTitleStyle, GUILayout.Width(130f));
-            GUILayout.Label(ModL10n.T("全套 12 项工具 · 独立悬浮窗 · 双运行时兼容", "All 12 tools · Independent floating windows · Dual-runtime safe"),
+            GUILayout.Label(ModL10n.T("全套 13 项工具 · 独立悬浮窗 · 双运行时兼容", "All 13 tools · Independent floating windows · Dual-runtime safe"),
                 ModUiTheme.SubLabelStyle, GUILayout.ExpandWidth(true));
-            ModUiTheme.DrawBadge(ModL10n.T("可用 12 / 12", "Ready 12 / 12"), 1, GUILayout.Width(116f));
+            ModUiTheme.DrawBadge(ModL10n.T("可用 13 / 13", "Ready 13 / 13"), 1, GUILayout.Width(116f));
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4f);
@@ -210,7 +210,19 @@ namespace ONITrainerMod
                 delegate { OpenFloatingWindow(WIN_IMMREROLL); }, _inSave);
             ModUiTheme.EndCard();
 
-            // 4. 只读覆盖层
+            // 4. 火箭与太空
+            ModUiTheme.BeginCard(ModL10n.T("火箭与太空", "Rockets & Space"));
+            DrawFeatureRow(
+                _showRocket,
+                delegate(bool v) { if (v) OpenFloatingWindow(WIN_ROCKET); else _showRocket = false; },
+                ModL10n.T("火箭与太空辅助", "Rocket & Space Assist"),
+                ModL10n.T("选中火箭一键补满燃料/氧化剂/舱内氧气，支持航速倍增与一键直达", "Refill fuel/oxidizer/cabin O2, speed boost & instant arrival"),
+                _rocketRows.Count > 0 ? ModL10n.F("{0} 艘", "{0} craft", _rocketRows.Count) : ModL10n.T("可用", "Ready"),
+                _showRocket ? 1 : 0,
+                delegate { OpenFloatingWindow(WIN_ROCKET); }, _inSave);
+            ModUiTheme.EndCard();
+
+            // 5. 只读覆盖层
             ModUiTheme.BeginCard(ModL10n.T("实时辅助浮窗", "Live Read-Only Overlays"));
             DrawFeatureRow(
                 ModStorage.ShowInfoCard,

@@ -6610,6 +6610,7 @@ namespace ONIPreviewHelper
             {
                 SyncSpeedControlFrame();
                 if (!InitInSaveReflection()) return;
+                TickRocketSpeed();
                 if ((mask & 256) != 0) CmdPrintPod("0");
                 if ((mask & 512) != 0) TickNoManualDelivery();
                 if ((mask & 1024) != 0) TickEfficientSupply();
@@ -6707,6 +6708,10 @@ namespace ONIPreviewHelper
                     return CmdGeyserSet(arg);
                 if (string.Equals(verb, "GEYSERTYPE", StringComparison.OrdinalIgnoreCase))
                     return CmdGeyserType(arg);
+                if (string.Equals(verb, "GEYSERSPAWN", StringComparison.OrdinalIgnoreCase))
+                    return CmdGeyserSpawn(arg);
+                if (string.Equals(verb, "GEYSERDELETE", StringComparison.OrdinalIgnoreCase))
+                    return CmdGeyserDelete(arg);
                 if (string.Equals(verb, "GEYSERFOCUS", StringComparison.OrdinalIgnoreCase))
                     return CmdGeyserFocus(arg);
                 if (string.Equals(verb, "GEYSERTRACK", StringComparison.OrdinalIgnoreCase))
@@ -6788,6 +6793,14 @@ namespace ONIPreviewHelper
                     return CmdDlcSet(arg);
                 if (string.Equals(verb, "DLCRESTART", StringComparison.OrdinalIgnoreCase))
                     return CmdDlcRestart();
+                if (string.Equals(verb, "ROCKETLIST", StringComparison.OrdinalIgnoreCase))
+                    return CmdRocketList();
+                if (string.Equals(verb, "ROCKETFILL", StringComparison.OrdinalIgnoreCase))
+                    return CmdRocketFill(arg);
+                if (string.Equals(verb, "ROCKETARRIVE", StringComparison.OrdinalIgnoreCase))
+                    return CmdRocketArrive(arg);
+                if (string.Equals(verb, "ROCKETSPEED", StringComparison.OrdinalIgnoreCase))
+                    return CmdRocketSpeed(arg);
                 if (string.Equals(verb, "SPAWNENTITY", StringComparison.OrdinalIgnoreCase))
                     return CmdSpawnEntity(arg);
                 if (string.Equals(verb, "SPAWNUNDO", StringComparison.OrdinalIgnoreCase))
@@ -6894,6 +6907,7 @@ namespace ONIPreviewHelper
                 if (string.Equals(verb, "CLEANUP", StringComparison.OrdinalIgnoreCase))
                 {
                     s_undoStack.Clear();
+                    s_rocketSpeedMult = 1f;
                     s_stagedImmigrants.Clear();
                     s_autoAppliedBatches.Clear();
                     s_stagedScreenHash = 0;
@@ -9947,7 +9961,7 @@ namespace ONIPreviewHelper
         // 不写 Grid、不改 Sim、不动 vtable，撤销走独立的生成栈（不影响 CELLUNDO）。
         sealed class SpawnCatalogRow
         {
-            public string Kind = "";     // egg / baby / adult / item
+            public string Kind = "";     // egg / baby / adult / seed / item
             public string Id = "";
             public string Name = "";
             public string Link = "";     // egg→孵化出的生物；baby→成体；adult→对应蛋
@@ -9955,6 +9969,7 @@ namespace ONIPreviewHelper
             public float DefaultTempC = 20f;
             public float ComfortMinC = float.NaN;
             public float ComfortMaxC = float.NaN;
+            public string SubTags = "";
         }
 
         static readonly List<SpawnCatalogRow> s_spawnCatalog = new List<SpawnCatalogRow>();
@@ -10264,7 +10279,11 @@ namespace ONIPreviewHelper
                 "STRINGS.ITEMS.INDUSTRIAL_PRODUCTS." + upper + ".NAME",
                 "STRINGS.ITEMS.INDUSTRIAL_PRODUCTS.ORBITAL_RESEARCH_DATABANK.NAME",
                 "STRINGS.ITEMS.MISC." + upper + ".NAME",
-                "STRINGS.ITEMS." + upper + ".NAME"
+                "STRINGS.ITEMS." + upper + ".NAME",
+                "STRINGS.EQUIPMENT.PREFABS." + upper + ".NAME",
+                "STRINGS.ITEMS.FOOD." + upper + ".NAME",
+                "STRINGS.ITEMS.PILLS." + upper + ".NAME",
+                "STRINGS.CREATURES.SPECIES.SEEDS." + upper + ".NAME"
             };
             bool isDb = string.Equals(id, "ResearchDatabank", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(id, "OrbitalResearchDatabank", StringComparison.OrdinalIgnoreCase);
@@ -10404,7 +10423,8 @@ namespace ONIPreviewHelper
             if (kind == "egg") return 0;
             if (kind == "baby") return 1;
             if (kind == "adult") return 2;
-            return 3;
+            if (kind == "seed") return 3;
+            return 4;
         }
 
         static int CompareSpawnRows(SpawnCatalogRow a, SpawnCatalogRow b)
@@ -10502,8 +10522,176 @@ namespace ONIPreviewHelper
                 dbGo = GetSpawnPrefabById(fallbackDb);
             }
             AddSpawnRow("item", dbGo, "", true);
+            SpawnCatalogRow dbRow;
+            if (s_spawnById.TryGetValue(ReadSpawnPrefabId(dbGo), out dbRow) && dbRow != null)
+                dbRow.SubTags = "solid_item,special";
+
+            // 6. 植物种子（GameTags.Seed）
+            object tagSeed = GetGameTagField("Seed");
+            object tagCropSeed = GetGameTagField("CropSeed");
+            object tagDecorSeed = GetGameTagField("DecorSeed");
+            object tagWaterSeed = GetGameTagField("WaterSeed");
+            IList seeds = InvokeAssetsPrefabsWithTag(tagSeed);
+            if (seeds != null)
+            {
+                for (int i = 0; i < seeds.Count; i++)
+                {
+                    object sgo = seeds[i];
+                    if (!IsUnityAlive(sgo)) continue;
+                    string sid = ReadSpawnPrefabId(sgo);
+                    if (string.IsNullOrEmpty(sid) || s_spawnById.ContainsKey(sid)) continue;
+                    AddSpawnRow("seed", sgo, "", false);
+                    SpawnCatalogRow srow;
+                    if (s_spawnById.TryGetValue(sid, out srow) && srow != null)
+                    {
+                        List<string> st = new List<string>();
+                        object kpid = GetSpawnComponent(sgo, s_tKPrefabId);
+                        if (HasSpawnTag(kpid, tagCropSeed)) st.Add("crop");
+                        if (HasSpawnTag(kpid, tagDecorSeed)) st.Add("decor");
+                        if (HasSpawnTag(kpid, tagWaterSeed) || st.Count == 0) st.Add("util");
+                        AppendDlcSubTags(kpid, st);
+                        srow.SubTags = string.Join(",", st.ToArray());
+                    }
+                }
+            }
+
+            // 7. 装备 / 服装 / 太空文物 / 食物 / 药物 / 特殊道具
+            string[] suitIds = new string[] { "Atmo_Suit", "Jet_Suit", "Lead_Suit", "Oxygen_Mask", "Warm_Vest", "Cool_Vest", "Funky_Vest", "SleepClinicPajamas" };
+            for (int i = 0; i < suitIds.Length; i++) AddTaggedItem(GetSpawnPrefabById(suitIds[i]), "suit", true);
+            AddPrefabsByGameTag("Suit", "suit", false);
+            AddPrefabsByGameTag("Clothes", "suit", false);
+
+            AddTaggedItem(GetSpawnPrefabById("GeneShufflerRecharge"), "special", true);
+            AddPrefabsByGameTag("BionicUpgrade", "special", false);
+            AddPrefabsByGameTag("BionicCompatibleBatteries", "special", false);
+
+            AddPrefabsByGameTag("Artifact", "artifact", false);
+            AddPrefabsByGameTag("CharmedArtifact", "artifact", false);
+            AddPrefabsByGameTag("TerrestrialArtifact", "artifact", false);
+
+            AddPrefabsByGameTag("Edible", "food", false);
+            AddPrefabsByGameTag("Medicine", "med", false);
+            AddPrefabsByGameTag("MedicalSupplies", "med", false);
+
+            // 8. 生物用途 & DLC 子标签标注 + 沿 egg<->baby<->adult 双向传播
+            for (int i = 0; i < s_spawnCatalog.Count; i++)
+            {
+                SpawnCatalogRow r = s_spawnCatalog[i];
+                if (r.Kind != "egg" && r.Kind != "baby" && r.Kind != "adult") continue;
+                HashSet<string> tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string key = ((r.Id ?? "") + " " + (r.Species ?? "") + " " + (r.Name ?? "")).ToLowerInvariant();
+                if (key.Contains("hatch") || key.Contains("哈奇")) tags.Add("coal");
+                if (key.Contains("oilfloater") || key.Contains("浮油") || key.Contains("drecko") || key.Contains("壁虎") || key.Contains("塑料")) tags.Add("oil");
+                if (key.Contains("hatchmetal") || key.Contains("smoothhatch") || key.Contains("金属") || key.Contains("光滑") || key.Contains("plugslug") || key.Contains("电蛞蝓")) tags.Add("metal");
+                if (key.Contains("lightbug") || key.Contains("发光虫") || key.Contains("shine") || key.Contains("beeta") || key.Contains("辐射蜂")) tags.Add("glow");
+                if (key.Contains("pacu") || key.Contains("帕库") || key.Contains("moo") || key.Contains("海牛") || key.Contains("puft") || key.Contains("飞鱼")
+                    || key.Contains("divergent") || key.Contains("甲虫") || key.Contains("wooddeer") || key.Contains("狐鹿") || key.Contains("icebelly") || key.Contains("绒犸象")
+                    || key.Contains("chameleon") || key.Contains("变色龙") || key.Contains("stego") || key.Contains("剑龙")) tags.Add("food");
+                object go = GetSpawnPrefabById(r.Id);
+                object kpid = IsUnityAlive(go) ? GetSpawnComponent(go, s_tKPrefabId) : null;
+                List<string> dlcs = new List<string>();
+                AppendDlcSubTags(kpid, dlcs);
+                for (int d = 0; d < dlcs.Count; d++) tags.Add(dlcs[d]);
+                if (tags.Count > 0)
+                {
+                    string[] arr = new string[tags.Count];
+                    tags.CopyTo(arr);
+                    r.SubTags = string.Join(",", arr);
+                }
+            }
+            for (int round = 0; round < 2; round++)
+            {
+                for (int i = 0; i < s_spawnCatalog.Count; i++)
+                {
+                    SpawnCatalogRow r = s_spawnCatalog[i];
+                    if (string.IsNullOrEmpty(r.Link) || (r.Kind != "egg" && r.Kind != "baby" && r.Kind != "adult")) continue;
+                    SpawnCatalogRow tgt;
+                    if (!s_spawnById.TryGetValue(r.Link, out tgt) || tgt == null) continue;
+                    r.SubTags = MergeSubTags(r.SubTags, tgt.SubTags);
+                    tgt.SubTags = MergeSubTags(tgt.SubTags, r.SubTags);
+                }
+            }
 
             s_spawnCatalog.Sort(CompareSpawnRows);
+        }
+
+        static object GetGameTagField(string fieldName)
+        {
+            if (s_asmCs == null || string.IsNullOrEmpty(fieldName)) return null;
+            try
+            {
+                Type tTags = s_asmCs.GetType("GameTags", false);
+                if (tTags == null) return null;
+                FieldInfo f = tTags.GetField(fieldName, ALL);
+                return f != null ? f.GetValue(null) : null;
+            }
+            catch { return null; }
+        }
+
+        static void AppendDlcSubTags(object kpid, List<string> list)
+        {
+            if (kpid == null || s_fKpidRequiredDlc == null) return;
+            try
+            {
+                string[] req = s_fKpidRequiredDlc.GetValue(kpid) as string[];
+                if (req == null) return;
+                for (int i = 0; i < req.Length; i++)
+                {
+                    string d = req[i] ?? "";
+                    string t = "";
+                    if (d == "EXPANSION1_ID") t = "exp1";
+                    else if (d == "DLC2_ID") t = "dlc2";
+                    else if (d == "DLC3_ID") t = "dlc3";
+                    else if (d == "DLC4_ID") t = "dlc4";
+                    else if (d == "DLC5_ID") t = "dlc5";
+                    if (t.Length > 0 && !list.Contains(t)) list.Add(t);
+                }
+            }
+            catch { }
+        }
+
+        static string MergeSubTags(string a, string b)
+        {
+            if (string.IsNullOrEmpty(b)) return a ?? "";
+            if (string.IsNullOrEmpty(a)) return b;
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string[] pa = a.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < pa.Length; i++) set.Add(pa[i].Trim());
+            string[] pb = b.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < pb.Length; i++) set.Add(pb[i].Trim());
+            string[] arr = new string[set.Count];
+            set.CopyTo(arr);
+            return string.Join(",", arr);
+        }
+
+        static void AddTaggedItem(object go, string subTag, bool allowHide)
+        {
+            if (!IsUnityAlive(go)) return;
+            string id = ReadSpawnPrefabId(go);
+            if (string.IsNullOrEmpty(id)) return;
+            if (id.IndexOf("Worn_", StringComparison.OrdinalIgnoreCase) >= 0) return;
+            SpawnCatalogRow existing;
+            if (s_spawnById.TryGetValue(id, out existing) && existing != null)
+            {
+                if (existing.Kind == "item")
+                    existing.SubTags = MergeSubTags(existing.SubTags, subTag);
+                return;
+            }
+            AddSpawnRow("item", go, "", allowHide);
+            if (s_spawnById.TryGetValue(id, out existing) && existing != null)
+            {
+                List<string> st = new List<string> { subTag };
+                AppendDlcSubTags(GetSpawnComponent(go, s_tKPrefabId), st);
+                existing.SubTags = string.Join(",", st.ToArray());
+            }
+        }
+
+        static void AddPrefabsByGameTag(string tagFieldName, string subTag, bool allowHide)
+        {
+            object tag = GetGameTagField(tagFieldName);
+            IList list = InvokeAssetsPrefabsWithTag(tag);
+            if (list == null) return;
+            for (int i = 0; i < list.Count; i++) AddTaggedItem(list[i], subTag, allowHide);
         }
 
         static string CmdSpawnCatalog(string arg)
@@ -10521,7 +10709,8 @@ namespace ONIPreviewHelper
                 string cMax = float.IsNaN(r.ComfortMaxC) ? "" : r.ComfortMaxC.ToString("0.#", CultureInfo.InvariantCulture);
                 sb.Append(r.Kind).Append('\t').Append(r.Id).Append('\t').Append(r.Name).Append('\t')
                   .Append(r.Link).Append('\t').Append(r.Species).Append('\t')
-                  .Append(defT).Append('\t').Append(cMin).Append('\t').Append(cMax).Append('\n');
+                  .Append(defT).Append('\t').Append(cMin).Append('\t').Append(cMax).Append('\t')
+                  .Append(r.SubTags ?? "").Append('\n');
             }
             return sb.ToString();
         }
@@ -11234,7 +11423,11 @@ namespace ONIPreviewHelper
                 int n;
                 if (int.TryParse(ps[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) count = n;
             }
-            bool isItem = (row.Kind == "item");
+            bool isNonStackableItem = (row.Kind == "item") && (
+                (row.SubTags ?? "").IndexOf("suit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (row.SubTags ?? "").IndexOf("artifact", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                string.Equals(row.Id, "GeneShufflerRecharge", StringComparison.OrdinalIgnoreCase));
+            bool isItem = ((row.Kind == "item") && !isNonStackableItem) || (row.Kind == "seed");
             int maxCount = isItem ? SPAWN_MAX_ITEMS_PER_CALL : SPAWN_MAX_CREATURES_PER_CALL;
             if (count < 1) count = 1;
             if (count > maxCount) count = maxCount;
@@ -11270,7 +11463,7 @@ namespace ONIPreviewHelper
             if (pos == null) return "ERR no-pos";
 
             // 与 SandboxSpawnerTool.Place 一致：非生物掉落物抬高 1/3 格避免卡进地板
-            if (row.Kind == "egg" || row.Kind == "item")
+            if (row.Kind == "egg" || row.Kind == "seed" || row.Kind == "item")
             {
                 float cellSize = 1f;
                 if (s_fGridCellSize != null)
@@ -11355,6 +11548,10 @@ namespace ONIPreviewHelper
                         if (wantTame && (row.Kind == "baby" || row.Kind == "adult"))
                         {
                             if (TryTameSpawnedCreature(go)) tamedCount++;
+                        }
+                        if (isNonStackableItem && (row.SubTags ?? "").IndexOf("suit", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            TryFillSpawnedSuit(go);
                         }
                         spawned.Add(go);
                         logicalCount++;
@@ -12259,6 +12456,41 @@ namespace ONIPreviewHelper
                 count++;
             }
 
+            // Include Oil Reservoir (OilWell) so players can spawn it anywhere too
+            if (s_mAssetsGetPrefab != null && s_cTagStr != null)
+            {
+                try
+                {
+                    object owTag = s_cTagStr.Invoke(new object[] { "OilWell" });
+                    object owPrefab = s_mAssetsGetPrefab.Invoke(null, new object[] { owTag });
+                    if (owPrefab != null && seen.Add("OilWell"))
+                    {
+                        string owLoc = CleanRichText(TryGetString("STRINGS.CREATURES.SPECIES.OILWELL.NAME") ?? "");
+                        if (string.IsNullOrEmpty(owLoc) && s_tKSelectable != null && s_mGoGetComp != null && s_mKSelectGetName != null)
+                        {
+                            try
+                            {
+                                object ks = s_mGoGetComp.Invoke(owPrefab, new object[] { s_tKSelectable });
+                                if (ks != null) owLoc = CleanRichText(s_mKSelectGetName.Invoke(ks, null) as string ?? "");
+                            }
+                            catch { }
+                        }
+                        if (string.IsNullOrEmpty(owLoc)) owLoc = "储油石";
+                        owLoc = owLoc.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+                        rows.Append('\n')
+                            .Append("OilWell").Append('\t')
+                            .Append("oil_well").Append('\t')
+                            .Append("oil").Append('\t')
+                            .Append(owLoc).Append('\t')
+                            .Append("90").Append('\t')
+                            .Append("3333.33").Append('\t')
+                            .Append("3333.33");
+                        count++;
+                    }
+                }
+                catch { }
+            }
+
             return "OK catalog:" + count + rows.ToString();
         }
 
@@ -12420,6 +12652,356 @@ namespace ONIPreviewHelper
                     GetUnityInstanceId(newG), avgKgS * 1000f, emitKgS * 1000f, grade, pct);
             }
             return "OK replaced:0|0|0|0|50";
+        }
+
+        static List<int[]> ReadPrefabOccupyOffsets(object prefab)
+        {
+            List<int[]> res = new List<int[]>();
+            if (prefab != null && s_asmCs != null && s_mGoGetComp != null)
+            {
+                try
+                {
+                    Type tOcc = s_asmCs.GetType("OccupyArea", false);
+                    object occ = tOcc != null ? s_mGoGetComp.Invoke(prefab, new object[] { tOcc }) : null;
+                    if (occ != null)
+                    {
+                        Array arr = null;
+                        PropertyInfo pOff = tOcc.GetProperty("OccupiedCellsOffsets", ALL);
+                        if (pOff != null) arr = pOff.GetValue(occ, null) as Array;
+                        if (arr == null || arr.Length == 0)
+                        {
+                            FieldInfo fOff = tOcc.GetField("_UnrotatedOccupiedCellsOffsets", ALL);
+                            if (fOff != null) arr = fOff.GetValue(occ) as Array;
+                        }
+                        if (arr != null)
+                        {
+                            for (int i = 0; i < arr.Length; i++)
+                            {
+                                object co = arr.GetValue(i);
+                                if (co == null) continue;
+                                FieldInfo fx = co.GetType().GetField("x", ALL);
+                                FieldInfo fy = co.GetType().GetField("y", ALL);
+                                if (fx != null && fy != null)
+                                    res.Add(new int[] { Convert.ToInt32(fx.GetValue(co)), Convert.ToInt32(fy.GetValue(co)) });
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            if (res.Count == 0)
+            {
+                for (int ox = -1; ox <= 2; ox++)
+                    for (int oy = 0; oy <= 1; oy++)
+                        res.Add(new int[] { ox, oy });
+            }
+            return res;
+        }
+
+        static int GetCellElementState(int cell)
+        {
+            if (s_fElements == null || s_fGridElemIdx == null || s_mGridGetElemIdx == null) return 0;
+            try
+            {
+                IList elems = s_fElements.GetValue(null) as IList;
+                object idxer = s_fGridElemIdx.GetValue(null);
+                if (elems == null || idxer == null) return 0;
+                ushort idx = (ushort)s_mGridGetElemIdx.Invoke(idxer, new object[] { cell });
+                if (idx >= elems.Count) return 0;
+                object stObj = elems[idx].GetType().GetField("state", ALL).GetValue(elems[idx]);
+                return stObj != null ? (Convert.ToInt32(stObj) & 3) : 0;
+            }
+            catch { return 0; }
+        }
+
+        static string CmdGeyserSpawn(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (ps.Length < 9) return "ERR args";
+            string targetPrefabId = ps[0].Trim();
+            string cellSpec = ps[1].Trim();
+            float rRate, rIterLen, rIterPct, rYearLen, rYearPct;
+            if (!float.TryParse(ps[2], NumberStyles.Float, CultureInfo.InvariantCulture, out rRate) ||
+                !float.TryParse(ps[3], NumberStyles.Float, CultureInfo.InvariantCulture, out rIterLen) ||
+                !float.TryParse(ps[4], NumberStyles.Float, CultureInfo.InvariantCulture, out rIterPct) ||
+                !float.TryParse(ps[5], NumberStyles.Float, CultureInfo.InvariantCulture, out rYearLen) ||
+                !float.TryParse(ps[6], NumberStyles.Float, CultureInfo.InvariantCulture, out rYearPct))
+                return "ERR bad-num";
+            bool markStudied = ps[7] == "1";
+            bool placeBase = ps[8] == "1";
+
+            if (!EnsureSpawnApi()) return "ERR no-api";
+            if (s_mAssetsGetPrefab == null || s_cTagStr == null || s_mUtilKInst2 == null || s_mGridCellToPosCBC == null || s_mSimReplaceElem == null)
+                return "ERR no-util-api";
+
+            object tag = s_cTagStr.Invoke(new object[] { targetPrefabId });
+            object prefab = s_mAssetsGetPrefab.Invoke(null, new object[] { tag });
+            if (prefab == null) return "ERR unknown-prefab";
+
+            bool isOilWell = string.Equals(targetPrefabId, "OilWell", StringComparison.OrdinalIgnoreCase);
+            object prefabGeyser = (s_tGeyser != null && s_mGoGetComp != null) ? s_mGoGetComp.Invoke(prefab, new object[] { s_tGeyser }) : null;
+            if (prefabGeyser == null && !isOilWell) return "ERR not-a-geyser";
+
+            int cell = -1;
+            int gridW = s_fGridW != null ? Convert.ToInt32(s_fGridW.GetValue(null)) : 0;
+            int gridH = s_fGridH != null ? Convert.ToInt32(s_fGridH.GetValue(null)) : 0;
+            if (gridW <= 0 || gridH <= 0) return "ERR grid";
+
+            if (string.IsNullOrEmpty(cellSpec) || string.Equals(cellSpec, "selected", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryGetSelectedCell(out cell)) return "ERR no-selected-cell";
+            }
+            else if (string.Equals(cellSpec, "cursor", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryGetCursorCell(out cell)) return "ERR bad-cell";
+            }
+            else if (cellSpec.IndexOf(',') > 0)
+            {
+                string[] xy = cellSpec.Split(',');
+                int x, y;
+                if (xy.Length != 2 ||
+                    !int.TryParse(xy[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out x) ||
+                    !int.TryParse(xy[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out y) ||
+                    x < 0 || y < 0 || x >= gridW || y >= gridH)
+                    return "ERR bad-cell";
+                cell = y * gridW + x;
+            }
+            else
+            {
+                if (!int.TryParse(cellSpec, NumberStyles.Integer, CultureInfo.InvariantCulture, out cell))
+                    return "ERR bad-cell";
+            }
+
+            if (!IsValidGameCell(cell)) return "ERR bad-cell";
+            int worldIdx = ReadGridWorldIdx(cell);
+            if (worldIdx < 0 || worldIdx == 255) return "ERR space-cell";
+
+            int cx = cell % gridW;
+            int cy = cell / gridW;
+            List<int[]> offs = ReadPrefabOccupyOffsets(prefab);
+            int minX = 0, maxX = 0, minY = 0;
+            if (offs.Count > 0)
+            {
+                minX = maxX = offs[0][0];
+                minY = offs[0][1];
+            }
+            List<CellUndoEntry> footprintOld = new List<CellUndoEntry>();
+            for (int i = 0; i < offs.Count; i++)
+            {
+                int ox = offs[i][0];
+                int oy = offs[i][1];
+                if (ox < minX) minX = ox;
+                if (ox > maxX) maxX = ox;
+                if (oy < minY) minY = oy;
+                int fx = cx + ox;
+                int fy = cy + oy;
+                if (fx < 0 || fx >= gridW || fy < 0 || fy >= gridH) return "ERR out-of-bounds";
+                int fc = fy * gridW + fx;
+                if (ReadGridWorldIdx(fc) != worldIdx) return "ERR space-cell";
+                CellUndoEntry ce;
+                if (!TryCaptureCell(fc, out ce)) return "ERR grid";
+                if (ce.ElementHash == 1838482828 || HasObjectInLayer(fc, s_layerBuilding) || HasObjectInLayer(fc, s_layerFoundation))
+                    return "ERR protected";
+                footprintOld.Add(ce);
+            }
+
+            int offX, offY;
+            GetWorldDisplayNameSafe(worldIdx, out offX, out offY);
+            int lx = cx - offX;
+            int ly = cy - offY;
+
+            string dispName = targetPrefabId;
+            if (isOilWell)
+            {
+                string ow = CleanRichText(TryGetString("STRINGS.CREATURES.SPECIES.OILWELL.NAME") ?? "");
+                dispName = string.IsNullOrEmpty(ow) ? "储油石" : ow;
+            }
+            else
+            {
+                CachedGeyserPool pool = GetOrBuildGeyserPool("");
+                GeyserPoolEntry pe;
+                if (pool != null && pool.AllByPrefab.TryGetValue(targetPrefabId, out pe) && !string.IsNullOrEmpty(pe.LocalizedName))
+                    dispName = pe.LocalizedName;
+            }
+            dispName = dispName.Replace('|', '/').Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+
+            UndoBatch batch = new UndoBatch
+            {
+                Label = "新增 " + dispName + " (" + lx.ToString(CultureInfo.InvariantCulture) + "," + ly.ToString(CultureInfo.InvariantCulture) + ")"
+            };
+
+            object vacElem = s_simVacuumEnum ?? FindElementByHash(758759285);
+            object neutElem = FindElementByHash(1838482828);
+
+            if (placeBase)
+            {
+                for (int i = 0; i < footprintOld.Count; i++)
+                {
+                    CellUndoEntry ce = footprintOld[i];
+                    if (ce.ElementHash != 1838482828 && GetCellElementState(ce.Cell) == 3 && vacElem != null)
+                    {
+                        batch.Cells.Add(ce);
+                        s_mSimReplaceElem.Invoke(null, new object[] { ce.Cell, vacElem, null, 0f, 293.15f, (byte)255, 0, -1 });
+                    }
+                }
+                int baseY = cy + minY - 1;
+                if (baseY >= 0 && baseY < gridH && neutElem != null)
+                {
+                    for (int bx = cx + minX; bx <= cx + maxX; bx++)
+                    {
+                        if (bx < 0 || bx >= gridW) continue;
+                        int bc = baseY * gridW + bx;
+                        if (ReadGridWorldIdx(bc) != worldIdx) continue;
+                        CellUndoEntry baseOld;
+                        if (!TryCaptureCell(bc, out baseOld)) continue;
+                        if (baseOld.ElementHash == 1838482828) continue;
+                        if (HasObjectInLayer(bc, s_layerBuilding) || HasObjectInLayer(bc, s_layerFoundation) ||
+                            HasObjectInLayer(bc, s_layerMinion) || HasObjectInLayer(bc, s_layerCritter)) continue;
+                        batch.Cells.Add(baseOld);
+                        s_mSimReplaceElem.Invoke(null, new object[] { bc, neutElem, null, 20000f, 293.15f, (byte)255, 0, -1 });
+                    }
+                }
+            }
+
+            object layerEnum = ResolveSpawnSceneLayer(prefab, "building");
+            if (layerEnum == null && s_tSceneLayer != null)
+            {
+                try { layerEnum = Enum.Parse(s_tSceneLayer, "BuildingBack", false); } catch { }
+            }
+            if (layerEnum == null) layerEnum = s_sceneLayerMove;
+            if (layerEnum == null) return "ERR no-layer";
+
+            object pos = s_mGridCellToPosCBC.Invoke(null, new object[] { cell, layerEnum });
+            if (pos == null) return "ERR no-pos";
+
+            object newGo = s_mUtilKInst2.Invoke(null, new object[] { prefab, pos });
+            if (newGo == null) return "ERR instantiate-failed";
+
+            object newG = (s_tGeyser != null && s_mGoGetComp != null) ? s_mGoGetComp.Invoke(newGo, new object[] { s_tGeyser }) : null;
+            object newGc = (s_tGeyserCfg != null && s_mGoGetComp != null) ? s_mGoGetComp.Invoke(newGo, new object[] { s_tGeyserCfg }) : null;
+            object typeHash = (newGc != null && s_fGcPresetType != null) ? s_fGcPresetType.GetValue(newGc) : null;
+
+            rRate = ClampRollSafe(rRate);
+            rIterLen = ClampRollSafe(rIterLen);
+            rIterPct = ClampRollSafe(rIterPct);
+            rYearLen = ClampRollSafe(rYearLen);
+            rYearPct = ClampRollSafe(rYearPct);
+
+            if (newG != null && typeHash != null && s_tGeyserInstCfg != null)
+            {
+                object cfg = s_fGeyserConfig.GetValue(newG);
+                if (cfg == null)
+                {
+                    cfg = Activator.CreateInstance(s_tGeyserInstCfg);
+                    s_fGeyserConfig.SetValue(newG, cfg);
+                }
+                s_fGicTypeId.SetValue(cfg, typeHash);
+                s_fGicRateRoll.SetValue(cfg, rRate);
+                s_fGicIterLenRoll.SetValue(cfg, rIterLen);
+                s_fGicIterPctRoll.SetValue(cfg, rIterPct);
+                s_fGicYearLenRoll.SetValue(cfg, rYearLen);
+                s_fGicYearPctRoll.SetValue(cfg, rYearPct);
+                s_mGicInit.Invoke(cfg, new object[] { true });
+            }
+
+            if (s_mGoSetActive != null)
+                s_mGoSetActive.Invoke(newGo, new object[] { true });
+
+            batch.SpawnedObjects.Add(newGo);
+            PushUndo(batch);
+
+            if (newG != null)
+            {
+                object cfg2 = s_fGeyserConfig.GetValue(newG);
+                if (cfg2 != null)
+                {
+                    if (typeHash != null) s_fGicTypeId.SetValue(cfg2, typeHash);
+                    s_fGicRateRoll.SetValue(cfg2, rRate);
+                    s_fGicIterLenRoll.SetValue(cfg2, rIterLen);
+                    s_fGicIterPctRoll.SetValue(cfg2, rIterPct);
+                    s_fGicYearLenRoll.SetValue(cfg2, rYearLen);
+                    s_fGicYearPctRoll.SetValue(cfg2, rYearPct);
+                    s_mGicInit.Invoke(cfg2, new object[] { true });
+                }
+                if (s_mGeyserUpdateMod != null) s_mGeyserUpdateMod.Invoke(newG, null);
+                ClearGeyserMemoizers(newG);
+                if (s_mGeyserGenName != null) try { s_mGeyserGenName.Invoke(newG, null); } catch { }
+                if (markStudied && s_fGeyserStudyable != null)
+                    MarkStudyableStudied(s_fGeyserStudyable.GetValue(newG));
+                if (s_mGeyserRefreshMeter != null)
+                    try { s_mGeyserRefreshMeter.Invoke(newG, null); } catch { }
+
+                object cfgFinal = s_fGeyserConfig.GetValue(newG);
+                float avgKgS = cfgFinal != null ? (float)s_mGicGetAvg.Invoke(cfgFinal, null) : 0f;
+                float emitKgS = cfgFinal != null ? (float)s_mGicGetEmit.Invoke(cfgFinal, null) : 0f;
+                object gt = (cfgFinal != null && s_mGicGetType != null) ? s_mGicGetType.Invoke(cfgFinal, null) : null;
+                float pct = ComputeAnalyticalPercentile(gt, avgKgS, 0f, 1f);
+                byte grade = pct >= 85f ? (byte)1 : (pct >= 65f ? (byte)2 : (pct >= 35f ? (byte)3 : (byte)4));
+                return string.Format(CultureInfo.InvariantCulture, "OK spawned:{0}|{1}|{2}|{3:0.###}|{4:0.###}|{5}|{6:0.#}|{7}",
+                    GetUnityInstanceId(newG), lx, ly, avgKgS * 1000f, emitKgS * 1000f, grade, pct, dispName);
+            }
+            return string.Format(CultureInfo.InvariantCulture, "OK spawned:0|{0}|{1}|3333.33|3333.33|1|100|{2}",
+                lx, ly, dispName);
+        }
+
+        static string CmdGeyserDelete(string arg)
+        {
+            string[] ps = (arg ?? "").Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (ps.Length < 1) return "ERR args";
+            int instId;
+            if (!int.TryParse(ps[0], out instId)) return "ERR bad-id";
+            bool removeBase = ps.Length >= 2 && ps[1] == "1";
+
+            if (s_mUtilKDest1 == null) return "ERR no-util-api";
+            object oldG = FindGeyserByInstId(instId);
+            if (oldG == null) return "ERR not-found";
+
+            PropertyInfo pCompGo = s_asmCore.GetType("UnityEngine.Component", true).GetProperty("gameObject", ALL);
+            object oldGo = pCompGo.GetValue(oldG, null);
+            object oldTr = s_pCompTransform.GetValue(oldG, null);
+            object oldPos = s_mTrGetPos.Invoke(oldTr, null);
+            int cell = (oldPos != null && s_mGridPosToCell != null) ? (int)s_mGridPosToCell.Invoke(null, new object[] { oldPos }) : -1;
+            int gridW = s_fGridW != null ? Convert.ToInt32(s_fGridW.GetValue(null)) : 0;
+            int gridH = s_fGridH != null ? Convert.ToInt32(s_fGridH.GetValue(null)) : 0;
+            List<int[]> offs = ReadPrefabOccupyOffsets(oldGo);
+
+            s_mUtilKDest1.Invoke(null, new object[] { oldGo });
+
+            int removedBase = 0;
+            if (removeBase && cell >= 0 && gridW > 0 && gridH > 0 && s_mSimReplaceElem != null)
+            {
+                int cx = cell % gridW;
+                int cy = cell / gridW;
+                int minX = 0, maxX = 0, minY = 0;
+                if (offs.Count > 0)
+                {
+                    minX = maxX = offs[0][0];
+                    minY = offs[0][1];
+                    for (int i = 1; i < offs.Count; i++)
+                    {
+                        if (offs[i][0] < minX) minX = offs[i][0];
+                        if (offs[i][0] > maxX) maxX = offs[i][0];
+                        if (offs[i][1] < minY) minY = offs[i][1];
+                    }
+                }
+                int baseY = cy + minY - 1;
+                object vacElem = s_simVacuumEnum ?? FindElementByHash(758759285);
+                if (baseY >= 0 && baseY < gridH && vacElem != null)
+                {
+                    for (int bx = cx + minX; bx <= cx + maxX; bx++)
+                    {
+                        if (bx < 0 || bx >= gridW) continue;
+                        int bc = baseY * gridW + bx;
+                        CellUndoEntry ce;
+                        if (TryCaptureCell(bc, out ce) && ce.ElementHash == 1838482828)
+                        {
+                            s_mSimReplaceElem.Invoke(null, new object[] { bc, vacElem, null, 0f, 293.15f, (byte)255, 0, -1 });
+                            removedBase++;
+                        }
+                    }
+                }
+            }
+            return string.Format(CultureInfo.InvariantCulture, "OK deleted:{0}|{1}", instId, removedBase);
         }
 
         static string CmdGeyserFocus(string arg)
@@ -18947,7 +19529,9 @@ namespace ONIPreviewHelper
             StringBuilder sb = new StringBuilder(1024);
             sb.Append("OK dirty:").Append(dirty ? "1" : "0")
               .Append("|inSave:").Append(inSave ? "1" : "0")
-              .Append("|prefs:").Append(prefsPath);
+              .Append("|prefs:").Append(prefsPath)
+              .Append("|saveDeps:").Append(BuildLiveSaveDepsToken())
+              .Append("|modDeps:").Append(BuildLiveModDepsToken());
 
             MethodInfo mTitle = tDlc.GetMethod("GetDlcTitleNoFormatting", ALL, null, new Type[] { typeof(string) }, null);
             for (int i = 0; i < s_knownDlcMeta.Length; i++)
@@ -19071,6 +19655,810 @@ namespace ONIPreviewHelper
 
             mRestart.Invoke(appInst, null);
             return "OK restarting";
+        }
+
+        static void TryFillSpawnedSuit(object go)
+        {
+            if (!IsUnityAlive(go) || s_asmCs == null) return;
+            try
+            {
+                Type tSuitTank = s_asmCs.GetType("SuitTank", false);
+                if (tSuitTank != null)
+                {
+                    object tank = GetSpawnComponent(go, tSuitTank);
+                    if (tank != null)
+                    {
+                        MethodInfo mFill = tSuitTank.GetMethod("FillTank", ALL, null, Type.EmptyTypes, null);
+                        if (mFill != null) mFill.Invoke(tank, null);
+                        else
+                        {
+                            FieldInfo fStor = tSuitTank.GetField("storage", ALL);
+                            FieldInfo fCap = tSuitTank.GetField("capacity", ALL);
+                            object stor = fStor != null ? fStor.GetValue(tank) : null;
+                            float cap = fCap != null ? Convert.ToSingle(fCap.GetValue(tank), CultureInfo.InvariantCulture) : 75f;
+                            InvokeAddElementToStorage(stor, "Oxygen", cap, 295.15f);
+                        }
+                    }
+                }
+                Type tJetTank = s_asmCs.GetType("JetSuitTank", false);
+                if (tJetTank != null)
+                {
+                    object jtank = GetSpawnComponent(go, tJetTank);
+                    if (jtank != null)
+                    {
+                        FieldInfo fAmt = tJetTank.GetField("amount", ALL);
+                        if (fAmt != null) fAmt.SetValue(jtank, 25f);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void InvokeAddElementToStorage(object stor, string simHashName, float kg, float tempK)
+        {
+            if (stor == null || s_asmCs == null) return;
+            try
+            {
+                Type tSim = s_asmCs.GetType("SimHashes", false);
+                if (tSim == null) return;
+                object hashVal = Enum.Parse(tSim, simHashName, true);
+                Type tStor = stor.GetType();
+                MethodInfo mAddGas = tStor.GetMethod("AddGasChunk", ALL, null, new Type[] { tSim, typeof(float), typeof(float), typeof(byte), typeof(int), typeof(bool), typeof(bool) }, null);
+                MethodInfo mAddOre = tStor.GetMethod("AddOre", ALL, null, new Type[] { tSim, typeof(float), typeof(float), typeof(byte), typeof(int), typeof(bool) }, null);
+                if (string.Equals(simHashName, "Oxygen", StringComparison.OrdinalIgnoreCase) && mAddGas != null)
+                    mAddGas.Invoke(stor, new object[] { hashVal, kg, tempK, (byte)255, 0, true, true });
+                else if (mAddOre != null)
+                    mAddOre.Invoke(stor, new object[] { hashVal, kg, tempK, (byte)255, 0, true });
+            }
+            catch { }
+        }
+
+        static string BuildLiveSaveDepsToken()
+        {
+            try
+            {
+                if (!IsInSaveSafe() || s_asmCs == null) return "";
+                Type tSl = s_asmCs.GetType("SaveLoader", false);
+                if (tSl == null) return "";
+                PropertyInfo pInst = tSl.GetProperty("Instance", ALL);
+                object sl = pInst != null ? pInst.GetValue(null, null) : null;
+                if (sl == null) return "";
+                PropertyInfo pInfo = tSl.GetProperty("GameInfo", ALL);
+                object gi = pInfo != null ? pInfo.GetValue(sl, null) : null;
+                if (gi == null) return "";
+                Type tGi = gi.GetType();
+                FieldInfo fName = tGi.GetField("baseName", ALL);
+                string baseName = fName != null ? (fName.GetValue(gi) as string ?? "") : "";
+                baseName = SanitizeDepToken(baseName);
+                FieldInfo fIds = tGi.GetField("dlcIds", ALL);
+                IList ids = fIds != null ? (fIds.GetValue(gi) as IList) : null;
+                List<string> list = new List<string>();
+                if (ids != null)
+                {
+                    for (int i = 0; i < ids.Count; i++)
+                    {
+                        string id = ids[i] as string;
+                        if (!string.IsNullOrEmpty(id))
+                        {
+                            string tok = SanitizeDepToken(id);
+                            if (tok.Length > 0 && !list.Contains(tok)) list.Add(tok);
+                        }
+                    }
+                }
+                FieldInfo fSingle = tGi.GetField("dlcId", ALL);
+                string singleId = fSingle != null ? (fSingle.GetValue(gi) as string ?? "") : "";
+                if (!string.IsNullOrEmpty(singleId))
+                {
+                    string tok = SanitizeDepToken(singleId);
+                    if (tok.Length > 0 && !list.Contains(tok)) list.Add(tok);
+                }
+                if (list.Count == 0) return "";
+                return baseName + "=" + string.Join(",", list.ToArray());
+            }
+            catch { return ""; }
+        }
+
+        static string BuildLiveModDepsToken()
+        {
+            try
+            {
+                object mgr = GetKModManager();
+                if (mgr == null) return "";
+                FieldInfo fMods = mgr.GetType().GetField("mods", ALL);
+                IList mods = fMods != null ? (fMods.GetValue(mgr) as IList) : null;
+                if (mods == null) return "";
+                Dictionary<string, List<string>> byDlc = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    object mod = mods[i];
+                    if (mod == null) continue;
+                    Type tm = mod.GetType();
+                    bool enabled = false;
+                    try
+                    {
+                        MethodInfo mEn = tm.GetMethod("IsEnabledForActiveDlc", ALL, null, Type.EmptyTypes, null);
+                        if (mEn != null) enabled = (bool)mEn.Invoke(mod, null);
+                    }
+                    catch { }
+                    if (!enabled) continue;
+                    object reqObj = null;
+                    FieldInfo fMi = tm.GetField("packagedModInfo", ALL);
+                    object mi = fMi != null ? fMi.GetValue(mod) : null;
+                    if (mi != null)
+                    {
+                        PropertyInfo pReq = mi.GetType().GetProperty("requiredDlcIds", ALL);
+                        if (pReq != null) reqObj = pReq.GetValue(mi, null);
+                        if (reqObj == null)
+                        {
+                            FieldInfo fReq = mi.GetType().GetField("requiredDlcIds", ALL);
+                            if (fReq != null) reqObj = fReq.GetValue(mi);
+                        }
+                    }
+                    if (reqObj == null)
+                    {
+                        FieldInfo fModReq = tm.GetField("requiredDlcIds", ALL);
+                        if (fModReq != null) reqObj = fModReq.GetValue(mod);
+                    }
+                    IEnumerable reqSeq = reqObj as IEnumerable;
+                    if (reqSeq == null || reqObj is string) continue;
+                    List<string> reqList = new List<string>();
+                    foreach (object ro in reqSeq)
+                    {
+                        string rid = ro as string;
+                        if (!string.IsNullOrEmpty(rid) && !reqList.Contains(rid)) reqList.Add(rid);
+                    }
+                    if (reqList.Count == 0) continue;
+                    object label = tm.GetField("label", ALL).GetValue(mod);
+                    string title = label != null ? (label.GetType().GetField("title", ALL).GetValue(label) as string ?? "") : "";
+                    title = SanitizeDepToken(title);
+                    if (title.Length == 0) continue;
+                    for (int r = 0; r < reqList.Count; r++)
+                    {
+                        string d = reqList[r];
+                        List<string> titles;
+                        if (!byDlc.TryGetValue(d, out titles)) { titles = new List<string>(); byDlc[d] = titles; }
+                        if (!titles.Contains(title)) titles.Add(title);
+                    }
+                }
+                List<string> parts = new List<string>();
+                foreach (KeyValuePair<string, List<string>> kv in byDlc)
+                    parts.Add(kv.Key + "=" + string.Join(";", kv.Value.ToArray()));
+                return string.Join(",", parts.ToArray());
+            }
+            catch { return ""; }
+        }
+
+        static string SanitizeDepToken(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace('|', ' ').Replace(',', ' ').Replace(';', ' ').Replace('=', ' ')
+                    .Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+
+        // ==================== ROCKET & SPACE ASSIST ====================
+        static float s_rocketSpeedMult = 1f;
+        static System.DateTime s_lastRocketTickUtc = System.DateTime.MinValue;
+
+        static IList GetClustercraftList()
+        {
+            if (s_asmCs == null) return null;
+            try
+            {
+                Type tComp = s_asmCs.GetType("Components", false);
+                if (tComp != null)
+                {
+                    FieldInfo f = tComp.GetField("Clustercrafts", ALL);
+                    object col = f != null ? f.GetValue(null) : null;
+                    if (col != null)
+                    {
+                        PropertyInfo pItems = col.GetType().GetProperty("Items", ALL);
+                        if (pItems != null) return pItems.GetValue(col, null) as IList;
+                        return col as IList;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        static object GetSelectedClustercraft()
+        {
+            if (s_asmCs == null) return null;
+            try
+            {
+                Type tCc = s_asmCs.GetType("Clustercraft", false);
+                if (tCc == null) return null;
+                Type tSel = s_asmCs.GetType("SelectTool", false);
+                if (tSel != null)
+                {
+                    PropertyInfo pInst = tSel.GetProperty("Instance", ALL);
+                    object st = pInst != null ? pInst.GetValue(null, null) : null;
+                    if (st != null)
+                    {
+                        FieldInfo fSel = tSel.GetField("selected", ALL);
+                        object sel = fSel != null ? fSel.GetValue(st) : null;
+                        if (sel != null)
+                        {
+                            MethodInfo mGcip = sel.GetType().GetMethod("GetComponentInParent", ALL, null, new Type[] { typeof(Type) }, null);
+                            if (mGcip != null)
+                            {
+                                object cc = mGcip.Invoke(sel, new object[] { tCc });
+                                if (IsUnityAlive(cc)) return cc;
+                                Type tMod = s_asmCs.GetType("RocketModuleCluster", false);
+                                if (tMod != null)
+                                {
+                                    object rmc = mGcip.Invoke(sel, new object[] { tMod });
+                                    if (rmc != null)
+                                    {
+                                        PropertyInfo pCi = tMod.GetProperty("CraftInterface", ALL);
+                                        object ci = pCi != null ? pCi.GetValue(rmc, null) : null;
+                                        if (ci != null)
+                                        {
+                                            FieldInfo fCc = ci.GetType().GetField("m_clustercraft", ALL);
+                                            object cc2 = fCc != null ? fCc.GetValue(ci) : null;
+                                            if (IsUnityAlive(cc2)) return cc2;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Fallback: if viewing inside a rocket interior world
+                Type tCm = s_asmCs.GetType("ClusterManager", false);
+                if (tCm != null)
+                {
+                    PropertyInfo pInst = tCm.GetProperty("Instance", ALL);
+                    object cm = pInst != null ? pInst.GetValue(null, null) : null;
+                    PropertyInfo pWid = tCm.GetProperty("activeWorldId", ALL);
+                    int activeWid = (cm != null && pWid != null) ? Convert.ToInt32(pWid.GetValue(cm, null), CultureInfo.InvariantCulture) : -1;
+                    IList crafts = GetClustercraftList();
+                    if (activeWid >= 0 && crafts != null)
+                    {
+                        for (int i = 0; i < crafts.Count; i++)
+                        {
+                            object cc = crafts[i];
+                            if (!IsUnityAlive(cc)) continue;
+                            PropertyInfo pMi = cc.GetType().GetProperty("ModuleInterface", ALL);
+                            object mi = pMi != null ? pMi.GetValue(cc, null) : null;
+                            MethodInfo mIw = mi != null ? mi.GetType().GetMethod("GetInteriorWorld", ALL, null, Type.EmptyTypes, null) : null;
+                            object iw = mIw != null ? mIw.Invoke(mi, null) : null;
+                            if (iw != null)
+                            {
+                                PropertyInfo pId = iw.GetType().GetProperty("id", ALL);
+                                int wid = pId != null ? Convert.ToInt32(pId.GetValue(iw, null), CultureInfo.InvariantCulture) : -2;
+                                if (wid == activeWid) return cc;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        static string CmdRocketList()
+        {
+            if (s_asmCs == null) return "ERR no-api";
+            bool isExp1 = false;
+            try
+            {
+                Type tDlc = ResolveDlcManagerType();
+                MethodInfo m = tDlc != null ? tDlc.GetMethod("IsExpansion1Active", ALL, null, Type.EmptyTypes, null) : null;
+                if (m != null) isExp1 = Convert.ToBoolean(m.Invoke(null, null), CultureInfo.InvariantCulture);
+            }
+            catch { }
+
+            StringBuilder sb = new StringBuilder(1024);
+            sb.Append("OK mode:").Append(isExp1 ? "exp1" : "base")
+              .Append("|speed:").Append(s_rocketSpeedMult.ToString("0.#", CultureInfo.InvariantCulture));
+
+            if (isExp1)
+            {
+                IList crafts = GetClustercraftList();
+                object selCc = GetSelectedClustercraft();
+                if (crafts != null)
+                {
+                    for (int i = 0; i < crafts.Count; i++)
+                    {
+                        object cc = crafts[i];
+                        if (!IsUnityAlive(cc)) continue;
+                        Type tCc = cc.GetType();
+                        int instId = GetUnityInstanceId(cc);
+                        string name = SafeReadPropStr(cc, "Name");
+                        if (string.IsNullOrEmpty(name)) name = "Rocket";
+                        name = SanitizeDepToken(name);
+                        string status = SafeReadPropStr(cc, "Status");
+                        object mi = tCc.GetProperty("ModuleInterface", ALL).GetValue(cc, null);
+                        float fuelCur = SafeReadPropFloat(mi, "FuelRemaining");
+                        float fuelMax = SafeReadPropFloat(mi, "FuelCapacity");
+                        float oxCur = SafeReadPropFloat(mi, "OxidizerPowerRemaining");
+                        float oxMax = SafeReadPropFloat(mi, "OxidizerCapacity");
+                        bool hasInt = false;
+                        try
+                        {
+                            MethodInfo mIw = mi != null ? mi.GetType().GetMethod("GetInteriorWorld", ALL, null, Type.EmptyTypes, null) : null;
+                            if (mIw != null) hasInt = IsUnityAlive(mIw.Invoke(mi, null));
+                        }
+                        catch { }
+
+                        bool traveling = false;
+                        int nodes = 0;
+                        float eta = 0f;
+                        try
+                        {
+                            FieldInfo fTr = tCc.GetField("m_clusterTraveler", ALL);
+                            object tr = fTr != null ? fTr.GetValue(cc) : null;
+                            if (tr != null)
+                            {
+                                Type tTr = tr.GetType();
+                                MethodInfo mIs = tTr.GetMethod("IsTraveling", ALL, null, Type.EmptyTypes, null);
+                                if (mIs != null) traveling = Convert.ToBoolean(mIs.Invoke(tr, null), CultureInfo.InvariantCulture);
+                                MethodInfo mNd = tTr.GetMethod("RemainingTravelNodes", ALL, null, Type.EmptyTypes, null);
+                                if (mNd != null) nodes = Convert.ToInt32(mNd.Invoke(tr, null), CultureInfo.InvariantCulture);
+                                MethodInfo mEta = tTr.GetMethod("TravelETA", ALL, null, Type.EmptyTypes, null);
+                                if (mEta != null) eta = Convert.ToSingle(mEta.Invoke(tr, null), CultureInfo.InvariantCulture);
+                            }
+                        }
+                        catch { }
+
+                        bool isSel = (selCc != null && ReferenceEquals(selCc, cc));
+                        sb.Append('\n')
+                          .Append("C:").Append(instId.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(name).Append('\t')
+                          .Append(status).Append('\t')
+                          .Append(traveling ? "1" : "0").Append('\t')
+                          .Append(nodes.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(eta.ToString("0", CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(fuelCur.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(fuelMax.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(oxCur.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(oxMax.ToString("0.#", CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(isSel ? "1" : "0").Append('\t')
+                          .Append(hasInt ? "1" : "0");
+                    }
+                }
+            }
+            else
+            {
+                IList scs = GetBaseSpacecraftList();
+                if (scs != null)
+                {
+                    for (int i = 0; i < scs.Count; i++)
+                    {
+                        object sc = scs[i];
+                        if (sc == null) continue;
+                        Type tSc = sc.GetType();
+                        int id = Convert.ToInt32(tSc.GetField("id", ALL).GetValue(sc), CultureInfo.InvariantCulture);
+                        string name = SanitizeDepToken(tSc.GetField("rocketName", ALL).GetValue(sc) as string ?? ("Rocket " + id));
+                        object stObj = tSc.GetField("state", ALL).GetValue(sc);
+                        string status = stObj != null ? stObj.ToString() : "";
+                        bool traveling = (status.IndexOf("Flight", StringComparison.OrdinalIgnoreCase) >= 0 || status.IndexOf("Launch", StringComparison.OrdinalIgnoreCase) >= 0);
+                        float eta = 0f;
+                        try
+                        {
+                            MethodInfo mLeft = tSc.GetMethod("GetTimeLeft", ALL, null, Type.EmptyTypes, null);
+                            if (mLeft != null) eta = Convert.ToSingle(mLeft.Invoke(sc, null), CultureInfo.InvariantCulture);
+                        }
+                        catch { }
+                        sb.Append('\n')
+                          .Append("S:").Append(id.ToString(CultureInfo.InvariantCulture)).Append('\t')
+                          .Append(name).Append('\t')
+                          .Append(status).Append('\t')
+                          .Append(traveling ? "1" : "0").Append('\t')
+                          .Append(traveling ? "1" : "0").Append('\t')
+                          .Append(eta.ToString("0", CultureInfo.InvariantCulture)).Append('\t')
+                          .Append("0\t0\t0\t0\t0\t0");
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
+        static IList GetBaseSpacecraftList()
+        {
+            if (s_asmCs == null) return null;
+            try
+            {
+                Type tSm = s_asmCs.GetType("SpacecraftManager", false);
+                if (tSm == null) return null;
+                FieldInfo fInst = tSm.GetField("instance", ALL);
+                object inst = fInst != null ? fInst.GetValue(null) : null;
+                if (inst == null) return null;
+                FieldInfo fSc = tSm.GetField("spacecraft", ALL);
+                return fSc != null ? (fSc.GetValue(inst) as IList) : null;
+            }
+            catch { return null; }
+        }
+
+        static string SafeReadPropStr(object obj, string propName)
+        {
+            if (obj == null) return "";
+            try
+            {
+                PropertyInfo p = obj.GetType().GetProperty(propName, ALL);
+                if (p != null) { object v = p.GetValue(obj, null); return v != null ? v.ToString() : ""; }
+            }
+            catch { }
+            return "";
+        }
+
+        static float SafeReadPropFloat(object obj, string propName)
+        {
+            if (obj == null) return 0f;
+            try
+            {
+                PropertyInfo p = obj.GetType().GetProperty(propName, ALL);
+                if (p != null) return Convert.ToSingle(p.GetValue(obj, null), CultureInfo.InvariantCulture);
+            }
+            catch { }
+            return 0f;
+        }
+
+        static string CmdRocketFill(string arg)
+        {
+            string target = (arg ?? "selected").Trim();
+            if (target.Length == 0) target = "selected";
+            bool wantAll = string.Equals(target, "all", StringComparison.OrdinalIgnoreCase);
+            bool wantSel = string.Equals(target, "selected", StringComparison.OrdinalIgnoreCase);
+
+            int rockets = 0, tanks = 0, cabinCells = 0;
+            IList crafts = GetClustercraftList();
+            object selCc = wantSel ? GetSelectedClustercraft() : null;
+            if (crafts != null && crafts.Count > 0)
+            {
+                for (int i = 0; i < crafts.Count; i++)
+                {
+                    object cc = crafts[i];
+                    if (!IsUnityAlive(cc)) continue;
+                    string key = "C:" + GetUnityInstanceId(cc).ToString(CultureInfo.InvariantCulture);
+                    if (!wantAll && !(wantSel && ReferenceEquals(cc, selCc)) && !string.Equals(key, target, StringComparison.OrdinalIgnoreCase)) continue;
+                    int t, c;
+                    FillSingleClustercraft(cc, out t, out c);
+                    rockets++; tanks += t; cabinCells += c;
+                }
+            }
+
+            IList scs = GetBaseSpacecraftList();
+            if (scs != null && scs.Count > 0 && rockets == 0)
+            {
+                for (int i = 0; i < scs.Count; i++)
+                {
+                    object sc = scs[i];
+                    if (sc == null) continue;
+                    int id = Convert.ToInt32(sc.GetType().GetField("id", ALL).GetValue(sc), CultureInfo.InvariantCulture);
+                    string key = "S:" + id.ToString(CultureInfo.InvariantCulture);
+                    if (!wantAll && !wantSel && !string.Equals(key, target, StringComparison.OrdinalIgnoreCase)) continue;
+                    int t = FillSingleBaseSpacecraft(sc);
+                    rockets++; tanks += t;
+                }
+            }
+
+            if (rockets == 0) return "ERR no-rocket-selected";
+            return string.Format(CultureInfo.InvariantCulture, "OK filled:{0}|tanks:{1}|cabinCells:{2}", rockets, tanks, cabinCells);
+        }
+
+        static void FillSingleClustercraft(object cc, out int tanks, out int cabinCells)
+        {
+            tanks = 0; cabinCells = 0;
+            try
+            {
+                object mi = cc.GetType().GetProperty("ModuleInterface", ALL).GetValue(cc, null);
+                if (mi == null) return;
+                IList cmods = mi.GetType().GetProperty("ClusterModules", ALL).GetValue(mi, null) as IList;
+                Type tFuel = s_asmCs.GetType("FuelTank", false);
+                Type tHep = s_asmCs.GetType("HEPFuelTank", false);
+                Type tOx = s_asmCs.GetType("OxidizerTank", false);
+                Type tHepStor = s_asmCs.GetType("HighEnergyParticleStorage", false);
+                Type tSim = s_asmCs.GetType("SimHashes", false);
+
+                if (cmods != null)
+                {
+                    for (int i = 0; i < cmods.Count; i++)
+                    {
+                        object refMod = cmods[i];
+                        if (refMod == null) continue;
+                        MethodInfo mGet = refMod.GetType().GetMethod("Get", ALL, null, Type.EmptyTypes, null);
+                        object mod = mGet != null ? mGet.Invoke(refMod, null) : null;
+                        if (!IsUnityAlive(mod)) continue;
+                        if (tFuel != null)
+                        {
+                            object ft = GetSpawnComponent(mod, tFuel);
+                            if (ft != null) { MethodInfo mf = tFuel.GetMethod("DEBUG_FillTank", ALL, null, Type.EmptyTypes, null); if (mf != null) { mf.Invoke(ft, null); tanks++; } }
+                        }
+                        if (tHep != null)
+                        {
+                            object ht = GetSpawnComponent(mod, tHep);
+                            if (ht != null) { MethodInfo mh = tHep.GetMethod("DEBUG_FillTank", ALL, null, Type.EmptyTypes, null); if (mh != null) { mh.Invoke(ht, null); tanks++; } }
+                        }
+                        if (tHepStor != null)
+                        {
+                            object hs = GetSpawnComponent(mod, tHepStor);
+                            if (hs != null)
+                            {
+                                float cap = SafeReadPropFloat(hs, "Capacity");
+                                float cur = SafeReadPropFloat(hs, "Particles");
+                                if (cap > cur + 0.1f)
+                                {
+                                    MethodInfo mStore = tHepStor.GetMethod("Store", ALL, null, new Type[] { typeof(float) }, null);
+                                    if (mStore != null) { mStore.Invoke(hs, new object[] { cap - cur }); tanks++; }
+                                }
+                            }
+                        }
+                        if (tOx != null && tSim != null)
+                        {
+                            object ot = GetSpawnComponent(mod, tOx);
+                            if (ot != null)
+                            {
+                                string oxElem = "OxyRock";
+                                try
+                                {
+                                    FieldInfo fTypes = tOx.GetField("oxidizerTypes", ALL);
+                                    object typesObj = fTypes != null ? fTypes.GetValue(ot) : null;
+                                    IList oxList = typesObj as IList;
+                                    if (oxList != null)
+                                    {
+                                        for (int k = 0; k < oxList.Count; k++)
+                                        {
+                                            string nm = ReadTagNameRaw(oxList[k]);
+                                            if (string.Equals(nm, "LiquidOxygen", StringComparison.OrdinalIgnoreCase)) { oxElem = "LiquidOxygen"; break; }
+                                        }
+                                    }
+                                }
+                                catch { }
+                                MethodInfo mo = tOx.GetMethod("DEBUG_FillTank", ALL, null, new Type[] { tSim }, null);
+                                if (mo != null)
+                                {
+                                    object hashVal = Enum.Parse(tSim, oxElem, true);
+                                    mo.Invoke(ot, new object[] { hashVal });
+                                    tanks++;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Refill interior cabin oxygen (1800 g @ 22 C on open backwall cells only)
+                MethodInfo mIw = mi.GetType().GetMethod("GetInteriorWorld", ALL, null, Type.EmptyTypes, null);
+                object iw = mIw != null ? mIw.Invoke(mi, null) : null;
+                if (IsUnityAlive(iw) && tSim != null)
+                {
+                    Type tIw = iw.GetType();
+                    int wid = Convert.ToInt32(tIw.GetProperty("id", ALL).GetValue(iw, null), CultureInfo.InvariantCulture);
+                    object offObj = tIw.GetProperty("WorldOffset", ALL).GetValue(iw, null);
+                    object szObj = tIw.GetProperty("WorldSize", ALL).GetValue(iw, null);
+                    int ox = Convert.ToInt32(offObj.GetType().GetField("x", ALL).GetValue(offObj), CultureInfo.InvariantCulture);
+                    int oy = Convert.ToInt32(offObj.GetType().GetField("y", ALL).GetValue(offObj), CultureInfo.InvariantCulture);
+                    int sw = Convert.ToInt32(szObj.GetType().GetField("x", ALL).GetValue(szObj), CultureInfo.InvariantCulture);
+                    int sh = Convert.ToInt32(szObj.GetType().GetField("y", ALL).GetValue(szObj), CultureInfo.InvariantCulture);
+
+                    Type tGrid = s_asmCs.GetType("Grid", false);
+                    Type tSimMsg = s_asmCs.GetType("SimMessages", false);
+                    MethodInfo mXy = tGrid != null ? tGrid.GetMethod("XYToCell", ALL, null, new Type[] { typeof(int), typeof(int) }, null) : null;
+                    FieldInfo fSolid = tGrid != null ? tGrid.GetField("Solid", ALL) : null;
+                    FieldInfo fWorldIdx = tGrid != null ? tGrid.GetField("WorldIdx", ALL) : null;
+                    FieldInfo fObjs = tGrid != null ? tGrid.GetField("Objects", ALL) : null;
+                    bool[] solidArr = fSolid != null ? (fSolid.GetValue(null) as bool[]) : null;
+                    byte[] widArr = fWorldIdx != null ? (fWorldIdx.GetValue(null) as byte[]) : null;
+                    MethodInfo mRep = null;
+                    if (tSimMsg != null)
+                    {
+                        MethodInfo[] ms = tSimMsg.GetMethods(ALL);
+                        for (int k = 0; k < ms.Length; k++)
+                        {
+                            if (ms[k].Name == "ReplaceElement" && ms[k].GetParameters().Length >= 5 && ms[k].GetParameters().Length <= 8)
+                            { mRep = ms[k]; break; }
+                        }
+                    }
+                    object o2Hash = Enum.Parse(tSim, "Oxygen", true);
+                    if (mXy != null && solidArr != null && widArr != null && mRep != null)
+                    {
+                        int nParams = mRep.GetParameters().Length;
+                        for (int y = oy; y < oy + sh; y++)
+                        {
+                            for (int x = ox; x < ox + sw; x++)
+                            {
+                                int cell = (int)mXy.Invoke(null, new object[] { x, y });
+                                if (cell < 0 || cell >= widArr.Length || widArr[cell] != (byte)wid) continue;
+                                if (solidArr[cell]) continue;
+                                bool hasBackwall = true;
+                                if (fObjs != null)
+                                {
+                                    try
+                                    {
+                                        object arr = fObjs.GetValue(null);
+                                        MethodInfo mIdx = arr != null ? arr.GetType().GetMethod("get_Item", new Type[] { typeof(int), typeof(int) }) : null;
+                                        if (mIdx != null) hasBackwall = (mIdx.Invoke(arr, new object[] { cell, 2 }) != null);
+                                    }
+                                    catch { }
+                                }
+                                if (!hasBackwall) continue;
+                                object[] args = new object[nParams];
+                                args[0] = cell;
+                                args[1] = o2Hash;
+                                args[2] = null;
+                                args[3] = 1.8f;
+                                args[4] = 295.15f;
+                                if (nParams > 5) args[5] = (byte)255;
+                                if (nParams > 6) args[6] = 0;
+                                if (nParams > 7) args[7] = -1;
+                                try { mRep.Invoke(null, args); cabinCells++; } catch { }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static int FillSingleBaseSpacecraft(object sc)
+        {
+            int tanks = 0;
+            try
+            {
+                PropertyInfo pLc = sc.GetType().GetProperty("launchConditions", ALL);
+                object lc = pLc != null ? pLc.GetValue(sc, null) : null;
+                if (!IsUnityAlive(lc)) return 0;
+                FieldInfo fMods = lc.GetType().GetField("rocketModules", ALL);
+                IList mods = fMods != null ? (fMods.GetValue(lc) as IList) : null;
+                if (mods == null) return 0;
+                Type tFuel = s_asmCs.GetType("FuelTank", false);
+                Type tOx = s_asmCs.GetType("OxidizerTank", false);
+                Type tBooster = s_asmCs.GetType("SolidBooster", false);
+                Type tSim = s_asmCs.GetType("SimHashes", false);
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    object m = mods[i];
+                    if (!IsUnityAlive(m)) continue;
+                    if (tFuel != null)
+                    {
+                        object ft = GetSpawnComponent(m, tFuel);
+                        if (ft != null) { MethodInfo mf = tFuel.GetMethod("DEBUG_FillTank", ALL, null, Type.EmptyTypes, null); if (mf != null) { mf.Invoke(ft, null); tanks++; } }
+                    }
+                    if (tOx != null && tSim != null)
+                    {
+                        object ot = GetSpawnComponent(m, tOx);
+                        if (ot != null)
+                        {
+                            MethodInfo mo = tOx.GetMethod("DEBUG_FillTank", ALL, null, new Type[] { tSim }, null);
+                            if (mo != null) { mo.Invoke(ot, new object[] { Enum.Parse(tSim, "OxyRock", true) }); tanks++; }
+                        }
+                    }
+                    if (tBooster != null)
+                    {
+                        object sb = GetSpawnComponent(m, tBooster);
+                        if (sb != null)
+                        {
+                            FieldInfo fStor = tBooster.GetField("fuelStorage", ALL);
+                            object stor = fStor != null ? fStor.GetValue(sb) : null;
+                            if (stor != null)
+                            {
+                                InvokeAddElementToStorage(stor, "Iron", 400f, 295.15f);
+                                InvokeAddElementToStorage(stor, "OxyRock", 400f, 295.15f);
+                                tanks++;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return tanks;
+        }
+
+        static string CmdRocketArrive(string arg)
+        {
+            string target = (arg ?? "selected").Trim();
+            if (target.Length == 0) target = "selected";
+            bool wantAll = string.Equals(target, "all", StringComparison.OrdinalIgnoreCase);
+            bool wantSel = string.Equals(target, "selected", StringComparison.OrdinalIgnoreCase);
+            int arrived = 0, steps = 0;
+
+            IList crafts = GetClustercraftList();
+            object selCc = wantSel ? GetSelectedClustercraft() : null;
+            if (crafts != null && crafts.Count > 0)
+            {
+                for (int i = 0; i < crafts.Count; i++)
+                {
+                    object cc = crafts[i];
+                    if (!IsUnityAlive(cc)) continue;
+                    string key = "C:" + GetUnityInstanceId(cc).ToString(CultureInfo.InvariantCulture);
+                    if (!wantAll && !(wantSel && ReferenceEquals(cc, selCc)) && !string.Equals(key, target, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        FieldInfo fTr = cc.GetType().GetField("m_clusterTraveler", ALL);
+                        object tr = fTr != null ? fTr.GetValue(cc) : null;
+                        if (tr == null) continue;
+                        Type tTr = tr.GetType();
+                        MethodInfo mIs = tTr.GetMethod("IsTraveling", ALL, null, Type.EmptyTypes, null);
+                        MethodInfo mNd = tTr.GetMethod("RemainingTravelNodes", ALL, null, Type.EmptyTypes, null);
+                        MethodInfo mStep = tTr.GetMethod("AdvancePathOneStep", ALL, null, Type.EmptyTypes, null);
+                        int guard = 0;
+                        while (guard++ < 64 && mIs != null && mStep != null &&
+                               Convert.ToBoolean(mIs.Invoke(tr, null), CultureInfo.InvariantCulture) &&
+                               (mNd == null || Convert.ToInt32(mNd.Invoke(tr, null), CultureInfo.InvariantCulture) > 0))
+                        {
+                            mStep.Invoke(tr, null);
+                            steps++;
+                        }
+                        if (guard > 1) arrived++;
+                    }
+                    catch { }
+                }
+            }
+
+            IList scs = GetBaseSpacecraftList();
+            if (scs != null && scs.Count > 0 && arrived == 0)
+            {
+                for (int i = 0; i < scs.Count; i++)
+                {
+                    object sc = scs[i];
+                    if (sc == null) continue;
+                    int id = Convert.ToInt32(sc.GetType().GetField("id", ALL).GetValue(sc), CultureInfo.InvariantCulture);
+                    string key = "S:" + id.ToString(CultureInfo.InvariantCulture);
+                    if (!wantAll && !wantSel && !string.Equals(key, target, StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        MethodInfo mFc = sc.GetType().GetMethod("ForceComplete", ALL, null, Type.EmptyTypes, null);
+                        if (mFc != null) { mFc.Invoke(sc, null); arrived++; steps++; }
+                    }
+                    catch { }
+                }
+            }
+
+            if (arrived == 0) return "ERR no-traveling-rocket";
+            return string.Format(CultureInfo.InvariantCulture, "OK arrived:{0}|steps:{1}", arrived, steps);
+        }
+
+        static string CmdRocketSpeed(string arg)
+        {
+            float m;
+            if (!float.TryParse((arg ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out m))
+                return "ERR args";
+            if (m < 1f) m = 1f;
+            if (m > 10f) m = 10f;
+            s_rocketSpeedMult = m;
+            return "OK speed:" + s_rocketSpeedMult.ToString("0.#", CultureInfo.InvariantCulture);
+        }
+
+        static void TickRocketSpeed()
+        {
+            if (s_rocketSpeedMult <= 1.01f) return;
+            System.DateTime now = System.DateTime.UtcNow;
+            if ((now - s_lastRocketTickUtc).TotalMilliseconds < 180) return;
+            s_lastRocketTickUtc = now;
+            float extraDt = 0.2f * (s_rocketSpeedMult - 1f);
+            try
+            {
+                IList crafts = GetClustercraftList();
+                if (crafts != null)
+                {
+                    for (int i = 0; i < crafts.Count; i++)
+                    {
+                        object cc = crafts[i];
+                        if (!IsUnityAlive(cc)) continue;
+                        FieldInfo fTr = cc.GetType().GetField("m_clusterTraveler", ALL);
+                        object tr = fTr != null ? fTr.GetValue(cc) : null;
+                        if (tr == null) continue;
+                        Type tTr = tr.GetType();
+                        MethodInfo mIs = tTr.GetMethod("IsTraveling", ALL, null, Type.EmptyTypes, null);
+                        if (mIs == null || !Convert.ToBoolean(mIs.Invoke(tr, null), CultureInfo.InvariantCulture)) continue;
+                        MethodInfo mSim = tTr.GetMethod("Sim200ms", ALL, null, new Type[] { typeof(float) }, null);
+                        if (mSim != null) mSim.Invoke(tr, new object[] { extraDt });
+                    }
+                }
+                IList scs = GetBaseSpacecraftList();
+                if (scs != null)
+                {
+                    for (int i = 0; i < scs.Count; i++)
+                    {
+                        object sc = scs[i];
+                        if (sc == null) continue;
+                        MethodInfo mProg = sc.GetType().GetMethod("ProgressMission", ALL, null, new Type[] { typeof(float) }, null);
+                        if (mProg != null) mProg.Invoke(sc, new object[] { extraDt });
+                    }
+                }
+            }
+            catch { }
         }
     }
 }

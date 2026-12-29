@@ -575,7 +575,8 @@ namespace ONITrainerMod
                 ModL10n.T("特质与喷泉筛选", "Trait & POI Finder"),
                 ModL10n.T("高清地图预览 · 整星群总览", "Map Preview & Overview"),
                 ModL10n.T("DLC 太空星图 (仅主菜单)", "Space Starmap"),
-                ModL10n.T("预设 · 历史 · 收藏", "Presets · History · Favs")
+                ModL10n.T("预设 · 历史 · 收藏", "Presets · History · Favs"),
+                ModL10n.T("社区种子库", "Community DB")
             };
             _seedSubTab = ModUiTheme.DrawPillTabs(_seedSubTab, subTabs, 27f);
             GUILayout.Space(3f);
@@ -583,7 +584,8 @@ namespace ONITrainerMod
             if (_seedSubTab == 0) DrawSeedFinderTab();
             else if (_seedSubTab == 1) DrawSeedPreviewTab();
             else if (_seedSubTab == 2) DrawSeedStarmapTab();
-            else DrawSeedLibraryTab();
+            else if (_seedSubTab == 3) DrawSeedLibraryTab();
+            else DrawSeedCommunityTab();
 
             float vw = ModUiTheme.VirtualWidth;
             float vh = ModUiTheme.VirtualHeight;
@@ -1169,6 +1171,7 @@ namespace ONITrainerMod
             if (ModUiTheme.ToggleButton(ModL10n.T("温度热图", "Temp"), _seedPreviewMode == ModPreviewViewMode.Temperature)) { _seedPreviewMode = ModPreviewViewMode.Temperature; RenderSeedPreviewTex(); }
             if (GUILayout.Button(ModL10n.T("★ 收藏", "★ Fav"), ModUiTheme.ChipOffStyle)) SaveCurrentSeedFavorite();
             if (_seedPreviewTex != null && GUILayout.Button(ModL10n.T("导出 PNG", "PNG"), ModUiTheme.ChipOffStyle)) ExportOverlayTexture(_seedPreviewTex, "preview_" + _seedActiveSeed + "_w" + _seedPreviewWorldIdx);
+            if (_seedActiveSeed > 0 && GUILayout.Button(ModL10n.T("导出战报 PNG", "Report PNG"), ModUiTheme.ChipOffStyle)) _pendingSeedReportExport = true;
             GUILayout.EndHorizontal();
 
             // Planet selector row
@@ -1294,40 +1297,8 @@ namespace ONITrainerMod
         void DrawSeedPreviewLedgerList()
         {
             _seedLedgerScroll = GUILayout.BeginScrollView(_seedLedgerScroll, GUILayout.ExpandHeight(true));
-            if (_seedPreviewCacheSeed == _seedActiveSeed && _seedPreviewCache.Count > 0)
-            {
-                double allWater = 0, allGasW = 0, allMetal = 0;
-                int allWaterN = 0, allGasN = 0, allMetalN = 0, allOilN = 0;
-                foreach (KeyValuePair<int, ModMapPreviewData> kv in _seedPreviewCache)
-                {
-                    ModMapPreviewData md = kv.Value;
-                    if (md == null) continue;
-                    for (int i = 0; i < md.Pois.Count; i++)
-                    {
-                        ModPreviewPoi poi = md.Pois[i];
-                        if (string.Equals(poi.Category, "oil", StringComparison.OrdinalIgnoreCase)) { allOilN++; continue; }
-                        if (!poi.HasGeyserStats) continue;
-                        string pid = (poi.PrefabId ?? "").ToLowerInvariant();
-                        if (string.Equals(poi.Category, "water_geyser", StringComparison.OrdinalIgnoreCase) && !pid.Contains("sulfur") && !pid.Contains("oil_drip"))
-                        { allWater += poi.AvgYieldGps * 0.001; allWaterN++; }
-                        else if (string.Equals(poi.Category, "gas_geyser", StringComparison.OrdinalIgnoreCase))
-                        {
-                            allGasN++;
-                            if (pid.Contains("methane") || pid.Contains("natural_gas")) allGasW += (poi.AvgYieldGps / 90.0) * 800.0;
-                            else if (pid.Contains("hydrogen")) allGasW += (poi.AvgYieldGps / 100.0) * 800.0;
-                        }
-                        else if (string.Equals(poi.Category, "metal_volcano", StringComparison.OrdinalIgnoreCase))
-                        { allMetal += poi.AvgYieldGps; allMetalN++; }
-                    }
-                }
-                GUILayout.Label(ModL10n.F("全星群汇总（已扫描 {0}/{1} 星）", "Cluster Totals ({0}/{1} scanned)",
-                    _seedPreviewCache.Count, _seedOrderedPlacements.Count), ModUiTheme.BoldLabelStyle);
-                GUILayout.Label(ModL10n.F("供水：{0} 座 · {1:0.##} kg/s", "Water: {0} · {1:0.##} kg/s", allWaterN, allWater), ModUiTheme.LabelStyle);
-                GUILayout.Label(ModL10n.F("气泉：{0} 座 · 约发电 {1:0} W", "Gas: {0} · ~{1:0} W", allGasN, allGasW), ModUiTheme.LabelStyle);
-                GUILayout.Label(ModL10n.F("金属火山：{0} 座 · {1:0.#} g/s", "Metal: {0} · {1:0.#} g/s", allMetalN, allMetal), ModUiTheme.LabelStyle);
-                GUILayout.Label(ModL10n.F("储油石：{0} 座", "Oil Reservoirs: {0}", allOilN), ModUiTheme.LabelStyle);
-                GUILayout.Space(6f);
-            }
+            DrawFullLedgerSection();
+            GUILayout.Space(6f);
             if (_seedPreviewElemCounts.Count > 0)
             {
                 GUILayout.Label(ModL10n.T("当前星元素格数排行（Top 18）：", "Top Elements on Planet (Top 18):"), ModUiTheme.SubLabelStyle);

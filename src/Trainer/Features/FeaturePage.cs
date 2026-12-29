@@ -102,7 +102,7 @@ namespace ONITrainer.Features
 
             _badgeReady = new UiBadge
             {
-                Text = "可用 0 / 12",
+                Text = "可用 0 / 13",
                 ForeColor = C(SUB),
                 BackColor = C(INPUT),
                 BorderColor = C(BORDER),
@@ -159,8 +159,13 @@ namespace ONITrainer.Features
             AddRow(gDupe, 62, FeatureId.ImmigrantsReroll);
             canvas.Controls.Add(gDupe);
 
+            // ---------- 火箭与太空 ----------
+            UiCard gRocket = Card("火箭与太空", 16, 492, 824, 72);
+            AddRow(gRocket, 30, FeatureId.RocketAssist);
+            canvas.Controls.Add(gRocket);
+
             // ---------- 只读覆盖层 ----------
-            UiCard gOverlay = Card("实时辅助浮窗", 16, 492, 824, 170);
+            UiCard gOverlay = Card("实时辅助浮窗", 16, 574, 824, 170);
             AddRow(gOverlay, 30, FeatureId.BetterInfoCards);
             AddRow(gOverlay, 62, FeatureId.GasOverlay);
             AddRow(gOverlay, 94, FeatureId.MapOverlay);
@@ -168,7 +173,7 @@ namespace ONITrainer.Features
             canvas.Controls.Add(gOverlay);
 
             // ---------- 管理与更新 ----------
-            UiCard gModMgr = Card("管理与更新", 16, 672, 824, 102);
+            UiCard gModMgr = Card("管理与更新", 16, 754, 824, 102);
             AddRow(gModMgr, 30, FeatureId.ModManager);
             AddRow(gModMgr, 62, FeatureId.DlcManager);
             canvas.Controls.Add(gModMgr);
@@ -246,22 +251,42 @@ namespace ONITrainer.Features
             FeatureDefinition def = FeatureRegistry.Get(id);
             if (def == null) return;
 
-            UiSwitch sw = new UiSwitch
+            bool isDialogTool = (id == FeatureId.ModManager || id == FeatureId.DlcManager || id == FeatureId.RocketAssist);
+            if (isDialogTool)
             {
-                Location = new Point(14, y + 4),
-                Size = new Size(40, 20),
-                Enabled = def.Implemented,
-                Checked = def.Implemented && FeatureSettings.IsFeatureEnabled(def)
-            };
-            sw.CheckedChanged += (s, e) =>
+                UiBadge toolDot = new UiBadge
+                {
+                    Text = TrainerL10n.T("工具", "Tool"),
+                    ForeColor = C(ACC),
+                    BackColor = C(0x14231D),
+                    BorderColor = C(0x2A6B59),
+                    Font = new Font("Microsoft YaHei UI", 7.5F, FontStyle.Bold),
+                    Location = new Point(14, y + 3),
+                    Size = new Size(42, 20),
+                    Cursor = Cursors.Hand
+                };
+                toolDot.Click += (s, e) => OpenFeature(id);
+                card.Controls.Add(toolDot);
+            }
+            else
             {
-                if (_suppressFeatureEvents) return;
-                FeatureSettings.SetFeatureEnabled(def.Key, sw.Checked);
-                if (_log != null) _log("[工坊] " + def.Name + (sw.Checked ? " 已开启" : " 已关闭"));
-                OnFeatureToggled(id, sw.Checked);
-            };
-            card.Controls.Add(sw);
-            _toggles[id] = sw;
+                UiSwitch sw = new UiSwitch
+                {
+                    Location = new Point(14, y + 4),
+                    Size = new Size(40, 20),
+                    Enabled = def.Implemented,
+                    Checked = def.Implemented && FeatureSettings.IsFeatureEnabled(def)
+                };
+                sw.CheckedChanged += (s, e) =>
+                {
+                    if (_suppressFeatureEvents) return;
+                    FeatureSettings.SetFeatureEnabled(def.Key, sw.Checked);
+                    if (_log != null) _log("[工坊] " + def.Name + (sw.Checked ? " 已开启" : " 已关闭"));
+                    OnFeatureToggled(id, sw.Checked);
+                };
+                card.Controls.Add(sw);
+                _toggles[id] = sw;
+            }
 
             card.Controls.Add(new Label
             {

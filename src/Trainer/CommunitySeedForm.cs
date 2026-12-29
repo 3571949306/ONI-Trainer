@@ -191,14 +191,14 @@ namespace ONITrainer
                 Text = "搜索",
                 ForeColor = C(SUB),
                 Font = _fontReg,
-                Location = new Point(480, 12),
-                Size = new Size(38, 20)
+                Location = new Point(474, 12),
+                Size = new Size(50, 20)
             });
 
             _txtKeyword = new TextBox
             {
-                Location = new Point(522, 9),
-                Size = new Size(276, 25),
+                Location = new Point(528, 9),
+                Size = new Size(270, 25),
                 BackColor = C(INPUT),
                 ForeColor = C(TXT),
                 BorderStyle = BorderStyle.FixedSingle,

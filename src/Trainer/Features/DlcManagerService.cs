@@ -1,10 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 
 namespace ONITrainer.Features
 {
@@ -19,12 +19,70 @@ namespace ONITrainer.Features
         public bool Installed;
         public bool Active;
         public bool Configured;
+        public bool UsedBySave;
+        public List<string> UsedByMods = new List<string>();
 
         public bool Dirty { get { return Installed && (Active != Configured); } }
     }
 
+    public sealed class DlcPresetItem
+    {
+        public string Name = "";
+        public List<string> EnabledIds = new List<string>();
+    }
+
+    public sealed class DlcDependencyInfo
+    {
+        public string SaveName = "";
+        public HashSet<string> SaveDlcIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<string>> ModDepsByDlc = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+    }
+
     internal static class DlcManagerService
     {
+        static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
+
+        public static string PresetsPath
+        {
+            get { return Path.Combine(TrainerSettings.AppDataDir, "dlc_presets.json"); }
+        }
+
+        public static List<DlcPresetItem> LoadPresets()
+        {
+            List<DlcPresetItem> list = new List<DlcPresetItem>();
+            try
+            {
+                if (!File.Exists(PresetsPath)) return list;
+                string raw = File.ReadAllText(PresetsPath, Encoding.UTF8);
+                List<DlcPresetItem> parsed = Json.Deserialize<List<DlcPresetItem>>(raw);
+                if (parsed != null)
+                {
+                    for (int i = 0; i < parsed.Count; i++)
+                    {
+                        DlcPresetItem p = parsed[i];
+                        if (p != null && !string.IsNullOrEmpty(p.Name))
+                        {
+                            if (p.EnabledIds == null) p.EnabledIds = new List<string>();
+                            list.Add(p);
+                        }
+                    }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public static void SavePresets(List<DlcPresetItem> list)
+        {
+            try
+            {
+                Directory.CreateDirectory(TrainerSettings.AppDataDir);
+                string json = Json.Serialize(list ?? new List<DlcPresetItem>());
+                File.WriteAllText(PresetsPath, json, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
         public static bool IsGameRunning()
         {
             string[] names = { "OxygenNotIncluded", "OniMoono" };
@@ -55,14 +113,17 @@ namespace ONITrainer.Features
             out bool dirty,
             out bool inSave,
             out string prefsPath,
+            out DlcDependencyInfo deps,
             out string err)
         {
             liveMode = false;
             dirty = false;
             inSave = false;
             prefsPath = GameInstallationDetector.KPlayerPrefsPath;
+            deps = new DlcDependencyInfo();
             err = "";
 
+            List<DlcStatusRow> rows;
             if (bridge != null)
             {
                 string hErr;
@@ -70,7 +131,11 @@ namespace ONITrainer.Features
                 if (!string.IsNullOrEmpty(resp) && resp.StartsWith("OK", StringComparison.OrdinalIgnoreCase))
                 {
                     liveMode = true;
-                    return ParseLiveDlcList(resp, out dirty, out inSave, out prefsPath);
+                    rows = ParseLiveDlcList(resp, out dirty, out inSave, out prefsPath, deps);
+                    if (deps.SaveDlcIds.Count == 0) ReadLatestOfflineSaveDeps(deps);
+                    if (deps.ModDepsByDlc.Count == 0) ReadOfflineModDeps(deps);
+                    ApplyDepsToRows(rows, deps);
+                    return rows;
                 }
                 if (!string.IsNullOrEmpty(hErr)) err = hErr;
             }
@@ -79,7 +144,7 @@ namespace ONITrainer.Features
                 gameDir = GameInstallationDetector.DetectGameDir();
 
             List<DlcEntry> entries = GameInstallationDetector.DetectInstalledDlcs(gameDir);
-            List<DlcStatusRow> rows = new List<DlcStatusRow>();
+            rows = new List<DlcStatusRow>();
             for (int i = 0; i < entries.Count; i++)
             {
                 DlcEntry e = entries[i];
@@ -96,10 +161,156 @@ namespace ONITrainer.Features
                     Configured = e.Enabled
                 });
             }
+            ReadLatestOfflineSaveDeps(deps);
+            ReadOfflineModDeps(deps);
+            ApplyDepsToRows(rows, deps);
             return rows;
         }
 
-        static List<DlcStatusRow> ParseLiveDlcList(string resp, out bool dirty, out bool inSave, out string prefsPath)
+        static void ApplyDepsToRows(List<DlcStatusRow> rows, DlcDependencyInfo deps)
+        {
+            if (rows == null || deps == null) return;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                DlcStatusRow r = rows[i];
+                r.UsedBySave = deps.SaveDlcIds.Contains(r.Id);
+                r.UsedByMods.Clear();
+                List<string> mods;
+                if (deps.ModDepsByDlc.TryGetValue(r.Id, out mods) && mods != null)
+                    r.UsedByMods.AddRange(mods);
+            }
+        }
+
+        static void ReadLatestOfflineSaveDeps(DlcDependencyInfo deps)
+        {
+            try
+            {
+                string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                string root = Path.Combine(docs, "Klei", "OxygenNotIncluded");
+                if (!Directory.Exists(root)) return;
+                string[] subDirs = new string[]
+                {
+                    Path.Combine(root, "cloud_save_files"),
+                    Path.Combine(root, "save_files")
+                };
+                string bestFile = null;
+                DateTime bestTime = DateTime.MinValue;
+                for (int s = 0; s < subDirs.Length; s++)
+                {
+                    if (!Directory.Exists(subDirs[s])) continue;
+                    string[] files = Directory.GetFiles(subDirs[s], "*.sav", SearchOption.AllDirectories);
+                    for (int i = 0; i < files.Length; i++)
+                    {
+                        try
+                        {
+                            DateTime wt = File.GetLastWriteTimeUtc(files[i]);
+                            if (wt > bestTime) { bestTime = wt; bestFile = files[i]; }
+                        }
+                        catch { }
+                    }
+                }
+                if (string.IsNullOrEmpty(bestFile)) return;
+                SaveHeaderInfo info;
+                string err;
+                if (SaveHeaderInspector.TryRead(bestFile, out info, out err) && info != null)
+                {
+                    deps.SaveName = string.IsNullOrEmpty(info.BaseName) ? Path.GetFileNameWithoutExtension(bestFile) : info.BaseName;
+                    for (int i = 0; i < info.DlcIds.Count; i++)
+                    {
+                        if (!string.IsNullOrEmpty(info.DlcIds[i]))
+                            deps.SaveDlcIds.Add(info.DlcIds[i]);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void ReadOfflineModDeps(DlcDependencyInfo deps)
+        {
+            try
+            {
+                bool live, dirty, steamReady;
+                string modsDir, err;
+                List<ModEntryRow> mods = ModManagerService.LoadMods(null, out live, out dirty, out steamReady, out modsDir, out err);
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    ModEntryRow m = mods[i];
+                    if (m == null || !m.Enabled || string.IsNullOrEmpty(m.InstallPath)) continue;
+                    string yamlPath = Path.Combine(m.InstallPath, "mod_info.yaml");
+                    if (!File.Exists(yamlPath)) continue;
+                    string txt = File.ReadAllText(yamlPath, Encoding.UTF8);
+                    Match mInline = Regex.Match(txt, @"requiredDlcIds\s*:\s*\[([^\]]*)\]", RegexOptions.IgnoreCase);
+                    if (mInline.Success)
+                    {
+                        string inner = mInline.Groups[1].Value;
+                        MatchCollection ids = Regex.Matches(inner, @"([A-Z0-9_]+_ID)");
+                        foreach (Match im in ids) AddModDep(deps, im.Groups[1].Value, m.Title);
+                    }
+                    else
+                    {
+                        Match mBlock = Regex.Match(txt, @"requiredDlcIds\s*:\s*\r?\n((?:\s*-\s*[^\r\n]+\r?\n?)+)", RegexOptions.IgnoreCase);
+                        if (mBlock.Success)
+                        {
+                            MatchCollection ids = Regex.Matches(mBlock.Groups[1].Value, @"([A-Z0-9_]+_ID)");
+                            foreach (Match im in ids) AddModDep(deps, im.Groups[1].Value, m.Title);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        static void AddModDep(DlcDependencyInfo deps, string dlcId, string modTitle)
+        {
+            if (string.IsNullOrEmpty(dlcId) || string.IsNullOrEmpty(modTitle)) return;
+            List<string> list;
+            if (!deps.ModDepsByDlc.TryGetValue(dlcId, out list))
+            {
+                list = new List<string>();
+                deps.ModDepsByDlc[dlcId] = list;
+            }
+            if (!list.Contains(modTitle)) list.Add(modTitle);
+        }
+
+        public static string BuildDisableWarning(List<DlcStatusRow> rows, Dictionary<string, bool> changes, DlcDependencyInfo deps, bool isEn)
+        {
+            if (rows == null || changes == null || changes.Count == 0) return "";
+            List<string> saveHits = new List<string>();
+            List<string> modHits = new List<string>();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                DlcStatusRow r = rows[i];
+                bool target;
+                if (!changes.TryGetValue(r.Id, out target) || target || !r.Configured) continue;
+                string nm = isEn && !string.IsNullOrEmpty(r.DisplayNameEn) ? r.DisplayNameEn : r.DisplayName;
+                if (r.UsedBySave) saveHits.Add(nm);
+                if (r.UsedByMods.Count > 0)
+                    modHits.Add(nm + " (" + string.Join(", ", r.UsedByMods.ToArray()) + ")");
+            }
+            if (saveHits.Count == 0 && modHits.Count == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            if (isEn)
+            {
+                sb.AppendLine("Warning: You are disabling DLC(s) currently required by your save or enabled mods:");
+                if (saveHits.Count > 0)
+                    sb.AppendLine("• Save \"" + (deps != null ? deps.SaveName : "") + "\": " + string.Join(", ", saveHits.ToArray()));
+                if (modHits.Count > 0)
+                    sb.AppendLine("• Enabled Mods: " + string.Join("; ", modHits.ToArray()));
+                sb.Append("Continue disabling anyway?");
+            }
+            else
+            {
+                sb.AppendLine("提醒：即将关闭的 DLC 正被当前/最近存档或已启用模组依赖：");
+                if (saveHits.Count > 0)
+                    sb.AppendLine("• 存档「" + (deps != null ? deps.SaveName : "") + "」：" + string.Join("、", saveHits.ToArray()));
+                if (modHits.Count > 0)
+                    sb.AppendLine("• 已启用模组：" + string.Join("；", modHits.ToArray()));
+                sb.Append("关闭后可能导致存档或模组无法正常加载，仍要继续吗？");
+            }
+            return sb.ToString();
+        }
+
+        static List<DlcStatusRow> ParseLiveDlcList(string resp, out bool dirty, out bool inSave, out string prefsPath, DlcDependencyInfo deps)
         {
             dirty = false;
             inSave = false;
@@ -128,6 +339,30 @@ namespace ONITrainer.Features
                     {
                         string pp = p.Substring(6).Trim();
                         if (!string.IsNullOrEmpty(pp)) prefsPath = pp;
+                    }
+                    else if (p.StartsWith("saveDeps:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string raw = p.Substring(9).Trim();
+                        int eq = raw.IndexOf('=');
+                        if (eq > 0)
+                        {
+                            deps.SaveName = raw.Substring(0, eq).Trim();
+                            string[] ids = raw.Substring(eq + 1).Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                            for (int k = 0; k < ids.Length; k++) deps.SaveDlcIds.Add(ids[k].Trim());
+                        }
+                    }
+                    else if (p.StartsWith("modDeps:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string raw = p.Substring(8).Trim();
+                        string[] entries = raw.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int k = 0; k < entries.Length; k++)
+                        {
+                            int eq = entries[k].IndexOf('=');
+                            if (eq <= 0) continue;
+                            string did = entries[k].Substring(0, eq).Trim();
+                            string[] titles = entries[k].Substring(eq + 1).Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                            for (int t = 0; t < titles.Length; t++) AddModDep(deps, did, titles[t].Trim());
+                        }
                     }
                 }
             }
@@ -252,7 +487,6 @@ namespace ONITrainer.Features
                     string normalized = raw.Replace("\r\n", "\n");
                     string[] split = normalized.Split('\n');
                     for (int i = 0; i < split.Length; i++) lines.Add(split[i]);
-                    // Trim trailing empty line added by final newline so we preserve clean ending
                     while (lines.Count > 0 && lines[lines.Count - 1].Length == 0)
                         lines.RemoveAt(lines.Count - 1);
                 }
@@ -263,7 +497,6 @@ namespace ONITrainer.Features
                     lines.Add("floats:");
                 }
 
-                // Locate ints: section bounds
                 int intsStart = -1;
                 int intsEnd = lines.Count;
                 for (int i = 0; i < lines.Count; i++)
@@ -276,7 +509,6 @@ namespace ONITrainer.Features
                     }
                     else
                     {
-                        // Next top-level YAML key (no leading whitespace, ends with :)
                         if (lines[i].Length > 0 && !char.IsWhiteSpace(lines[i][0]) && t.EndsWith(":", StringComparison.Ordinal))
                         {
                             intsEnd = i;

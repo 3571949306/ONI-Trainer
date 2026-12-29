@@ -19,7 +19,7 @@ namespace ONITrainer
 
         sealed class SpawnRow
         {
-            public string Kind = "";
+            public string Kind = ""; // egg / baby / adult / seed / item
             public string Id = "";
             public string Name = "";
             public string Link = "";
@@ -27,15 +27,16 @@ namespace ONITrainer
             public float DefaultTempC = 20f;
             public float ComfortMinC = float.NaN;
             public float ComfortMaxC = float.NaN;
+            public readonly HashSet<string> SubTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
         readonly List<SpawnRow> _spawns = new List<SpawnRow>();
-        int _primaryTab; // 0=solid, 1=liquid, 2=gas, 3=critter
+        int _primaryTab; // 0=solid, 1=liquid, 2=gas, 3=critter, 4=seed, 5=item
         string _subUse = "all";
         bool _showGuide;
 
         Panel _guidePanel;
-        Button[] _navBtns = new Button[4];
+        Button[] _navBtns = new Button[6];
         FlowLayoutPanel _subBar;
         TextBox _search;
         CheckBox _chkOnlyFav;
@@ -60,8 +61,8 @@ namespace ONITrainer
             _showGuide = !TrainerSettings.ElemBrowserGuideDismissed;
 
             Text = TrainerL10n.T("物质与生物浏览器", "Matter & Critter Browser");
-            ClientSize = new Size(880, 640);
-            MinimumSize = new Size(760, 520);
+            ClientSize = new Size(920, 650);
+            MinimumSize = new Size(780, 520);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = C(BG);
             ForeColor = C(TXT);
@@ -104,12 +105,12 @@ namespace ONITrainer
         void Build()
         {
             Panel topHost = new Panel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12, 10, 12, 4), BackColor = C(BG) };
-            _guidePanel = new Panel { Dock = DockStyle.Top, Width = 856, Height = 88, BackColor = C(CARD), Visible = _showGuide, Padding = new Padding(10) };
+            _guidePanel = new Panel { Dock = DockStyle.Top, Width = 896, Height = 88, BackColor = C(CARD), Visible = _showGuide, Padding = new Padding(10) };
             Label gl = new Label
             {
                 Text = TrainerL10n.T(
-                    "使用提示：左侧选大类（固体/液体/气体/生物）；右侧列表按名称、相变温度、建议最大质量、用途标签严格对齐。\n用途标签可多选重叠，均来自游戏真实属性与烹饪配方。数据磁盘已归入「固体」分类（单堆最多 500）；生物页包含蛋/幼崽/成体，均支持自定义温度（默认落在白色虚线框格）。",
-                    "Tips: Pick Solid/Liquid/Gas/Critter on the left. Rows align strictly by Name, Phase Temp, Max Mass, and Uses.\nSub-tags are non-exclusive and derived from real game tags & recipes. Data Banks are under Solid (stack up to 500); Critters has Eggs/Babies/Adults with custom spawn temperature."),
+                    "使用提示：左侧选大类（固体/液体/气体/生物/植物与种子/物品与文物）；右侧按名称、相变/舒适温度、建议最大质量、标签对齐。\n生物页支持按产煤、产油/塑料、产金属、发光、寒霜/史前/水生细筛；物品页包含气压服、太空服、太空文物、食物、药物与数据磁盘。",
+                    "Tips: Pick Solid/Liquid/Gas/Critters/Seeds/Items on the left. Rows align by Name, Temp, Max Mass, and Tags.\nCritters supports Coal/Oil/Metal/Glow/Frosty/Prehistoric/Aquatic filters; Items includes Suits, Artifacts, Food, Medicine & Data Banks."),
                 ForeColor = C(SUB),
                 Dock = DockStyle.Fill
             };
@@ -131,64 +132,62 @@ namespace ONITrainer
             Controls.Add(body);
             body.BringToFront();
 
-            // Left rail
-            Panel rail = new Panel { Dock = DockStyle.Left, Width = 132, BackColor = C(CARD), Padding = new Padding(6) };
+            Panel rail = new Panel { Dock = DockStyle.Left, Width = 148, BackColor = C(CARD), Padding = new Padding(6) };
             string[] navNames = new string[] {
                 TrainerL10n.T("固体", "Solid"),
                 TrainerL10n.T("液体", "Liquid"),
                 TrainerL10n.T("气体", "Gas"),
-                TrainerL10n.T("生物", "Critter")
+                TrainerL10n.T("生物", "Critters"),
+                TrainerL10n.T("植物与种子", "Seeds"),
+                TrainerL10n.T("物品与文物", "Items/Art.")
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 int idx = i;
-                Button nb = MakeBtn(navNames[i], 120, 38, false);
+                Button nb = MakeBtn(navNames[i], 136, 36, false);
                 nb.TextAlign = ContentAlignment.MiddleLeft;
                 nb.Padding = new Padding(8, 0, 0, 0);
-                nb.Location = new Point(6, 8 + i * 44);
+                nb.Location = new Point(6, 8 + i * 42);
                 nb.Click += (s, e) => { _primaryTab = idx; _subUse = "all"; UpdateNavStyles(); RebuildSubChips(); RefreshList(); };
                 _navBtns[i] = nb;
                 rail.Controls.Add(nb);
             }
-            Button bTips = MakeBtn(TrainerL10n.T("? 使用提示", "? Tips"), 120, 26, false);
+            Button bTips = MakeBtn(TrainerL10n.T("? 使用提示", "? Tips"), 136, 26, false);
             bTips.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
             bTips.Location = new Point(6, rail.Height - 36);
             bTips.Click += (s, e) => { _showGuide = !_showGuide; _guidePanel.Visible = _showGuide; };
             rail.Controls.Add(bTips);
             body.Controls.Add(rail);
 
-            // Right content
             Panel right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 0, 0), BackColor = C(BG) };
             body.Controls.Add(right);
             right.BringToFront();
 
-            _subBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, WrapContents = false, AutoScroll = true, BackColor = C(BG) };
+            _subBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, WrapContents = false, AutoScroll = true, BackColor = C(BG) };
             right.Controls.Add(_subBar);
 
             Panel searchBar = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = C(BG) };
-            Label ls = new Label { Text = TrainerL10n.T("搜索", "Search"), ForeColor = C(TXT), Location = new Point(0, 8), Size = new Size(42, 20) };
-            _search = new TextBox { Location = new Point(44, 5), Size = new Size(210, 24), BackColor = C(INPUT), ForeColor = C(TXT), BorderStyle = BorderStyle.FixedSingle };
+            Label ls = new Label { Text = TrainerL10n.T("搜索", "Search"), ForeColor = C(TXT), Location = new Point(0, 8), Size = new Size(50, 20) };
+            _search = new TextBox { Location = new Point(52, 5), Size = new Size(216, 24), BackColor = C(INPUT), ForeColor = C(TXT), BorderStyle = BorderStyle.FixedSingle };
             _search.TextChanged += (s, e) => RefreshList();
-            _chkOnlyFav = new CheckBox { Text = TrainerL10n.T("只看收藏", "Fav only"), ForeColor = C(TXT), Location = new Point(268, 7), Size = new Size(92, 20) };
+            _chkOnlyFav = new CheckBox { Text = TrainerL10n.T("只看收藏", "Fav only"), ForeColor = C(TXT), Location = new Point(280, 7), Size = new Size(92, 20) };
             _chkOnlyFav.CheckedChanged += (s, e) => RefreshList();
-            _lblCount = new Label { Text = "", ForeColor = C(SUB), Location = new Point(368, 8), Size = new Size(220, 20), AutoEllipsis = true };
+            _lblCount = new Label { Text = "", ForeColor = C(SUB), Location = new Point(380, 8), Size = new Size(220, 20), AutoEllipsis = true };
             searchBar.Controls.AddRange(new Control[] { ls, _search, _chkOnlyFav, _lblCount });
             right.Controls.Add(searchBar);
             searchBar.BringToFront();
 
-            // Aligned column header
-            Panel hdr = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = C(0x162426) };
-            _lblHdr1 = new Label { Location = new Point(26, 4), Size = new Size(170, 18), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold) };
-            _lblHdr2 = new Label { Location = new Point(200, 4), Size = new Size(165, 18), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold) };
-            _lblHdr3 = new Label { Location = new Point(370, 4), Size = new Size(96, 18), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold), TextAlign = ContentAlignment.MiddleRight };
-            _lblHdr4 = new Label { Location = new Point(478, 4), Size = new Size(220, 18), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold) };
+            Panel hdr = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = C(0x162426) };
+            _lblHdr1 = new Label { Location = new Point(26, 4), Size = new Size(184, 20), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold) };
+            _lblHdr2 = new Label { Location = new Point(214, 4), Size = new Size(165, 20), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold) };
+            _lblHdr3 = new Label { Location = new Point(384, 4), Size = new Size(96, 20), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold), TextAlign = ContentAlignment.MiddleRight };
+            _lblHdr4 = new Label { Location = new Point(490, 4), Size = new Size(220, 20), ForeColor = C(SUB), Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold) };
             hdr.Controls.AddRange(new Control[] { _lblHdr1, _lblHdr2, _lblHdr3, _lblHdr4 });
             right.Controls.Add(hdr);
             hdr.BringToFront();
 
-            // Bottom footer
-            Panel footer = new Panel { Dock = DockStyle.Bottom, Height = 82, BackColor = C(CARD), Padding = new Padding(8) };
-            _lblDetail = new Label { Location = new Point(8, 6), Size = new Size(690, 20), ForeColor = C(SUB), AutoEllipsis = true };
+            Panel footer = new Panel { Dock = DockStyle.Bottom, Width = 738, Height = 82, BackColor = C(CARD), Padding = new Padding(8) };
+            _lblDetail = new Label { Location = new Point(8, 6), Size = new Size(710, 20), ForeColor = C(SUB), AutoEllipsis = true };
             footer.Controls.Add(_lblDetail);
 
             _btnFav = MakeBtn(TrainerL10n.T("☆ 收藏", "☆ Fav"), 82, 28, false);
@@ -197,15 +196,15 @@ namespace ONITrainer
             footer.Controls.Add(_btnFav);
 
             _numCount = new NumericUpDown { Location = new Point(8, 40), Size = new Size(52, 24), Minimum = 1, Maximum = 500, Value = 1, BackColor = C(INPUT), ForeColor = C(TXT), Visible = false };
-            _numTemp = new NumericUpDown { Location = new Point(70, 40), Size = new Size(62, 24), Minimum = -271, Maximum = 9726, DecimalPlaces = 1, Value = 20, BackColor = C(INPUT), ForeColor = C(TXT), Visible = false };
-            _chkTame = new CheckBox { Text = TrainerL10n.T("驯化", "Tamed"), ForeColor = C(TXT), Location = new Point(140, 42), Size = new Size(58, 20), Visible = false };
-            _cboTarget = new ComboBox { Location = new Point(204, 40), Size = new Size(118, 24), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = C(INPUT), ForeColor = C(TXT), Visible = false };
+            _numTemp = new NumericUpDown { Location = new Point(68, 40), Size = new Size(64, 24), Minimum = -271, Maximum = 9726, DecimalPlaces = 1, Value = 20, BackColor = C(INPUT), ForeColor = C(TXT), Visible = false };
+            _chkTame = new CheckBox { Text = TrainerL10n.T("驯化", "Tamed"), ForeColor = C(TXT), Location = new Point(140, 42), Size = new Size(62, 20), Visible = false };
+            _cboTarget = new ComboBox { Location = new Point(208, 40), Size = new Size(124, 24), DropDownStyle = ComboBoxStyle.DropDownList, BackColor = C(INPUT), ForeColor = C(TXT), Visible = false };
             _cboTarget.Items.AddRange(new object[] { TrainerL10n.T("选中格(虚线框)", "Selected Tile"), TrainerL10n.T("镜头中心", "Camera"), TrainerL10n.T("打印舱旁", "Printing Pod") });
             _cboTarget.SelectedIndex = 0;
-            _btnSpawnNow = MakeBtn(TrainerL10n.T("立即生成", "Spawn Now"), 90, 28, true);
-            _btnSpawnNow.Location = new Point(330, 38);
+            _btnSpawnNow = MakeBtn(TrainerL10n.T("立即生成", "Spawn Now"), 96, 28, true);
+            _btnSpawnNow.Location = new Point(340, 38);
             _btnSpawnNow.Visible = false;
-            _btnSpawnNow.Click += (s, e) => SpawnSelectedCritter();
+            _btnSpawnNow.Click += (s, e) => SpawnSelectedEntity();
             footer.Controls.AddRange(new Control[] { _numCount, _numTemp, _chkTame, _cboTarget, _btnSpawnNow });
 
             _btnOk = MakeBtn(TrainerL10n.T("确定选择", "Confirm"), 96, 28, true);
@@ -227,11 +226,11 @@ namespace ONITrainer
                 BorderStyle = BorderStyle.FixedSingle,
                 IntegralHeight = false,
                 DrawMode = DrawMode.OwnerDrawFixed,
-                ItemHeight = 24
+                ItemHeight = 26
             };
             _list.DrawItem += List_DrawItem;
             _list.SelectedIndexChanged += (s, e) => UpdateSelectionUi();
-            _list.MouseDoubleClick += (s, e) => { if (_primaryTab != 3 && _list.SelectedItem is Elem) Confirm(); };
+            _list.MouseDoubleClick += (s, e) => { if (_primaryTab <= 2 && _list.SelectedItem is Elem) Confirm(); };
             right.Controls.Add(_list);
             _list.BringToFront();
 
@@ -240,7 +239,7 @@ namespace ONITrainer
 
         void UpdateNavStyles()
         {
-            int ns = 0, nl = 0, ng = 0, nSolidItems = 0, nCritters = 0;
+            int ns = 0, nl = 0, ng = 0, nSolidItems = 0, nCritters = 0, nSeeds = 0, nItems = 0;
             for (int i = 0; i < _all.Count; i++)
             {
                 int b = _all[i].State & 3;
@@ -248,16 +247,24 @@ namespace ONITrainer
             }
             for (int i = 0; i < _spawns.Count; i++)
             {
-                if (_spawns[i].Kind == "item") nSolidItems++;
+                SpawnRow r = _spawns[i];
+                if (r.Kind == "seed") nSeeds++;
+                else if (r.Kind == "item")
+                {
+                    nItems++;
+                    if (r.SubTags.Contains("solid_item")) nSolidItems++;
+                }
                 else nCritters++;
             }
             string[] labels = new string[] {
                 TrainerL10n.F("固体 ({0})", "Solid ({0})", ns + nSolidItems),
                 TrainerL10n.F("液体 ({0})", "Liquid ({0})", nl),
                 TrainerL10n.F("气体 ({0})", "Gas ({0})", ng),
-                TrainerL10n.F("生物 ({0})", "Critter ({0})", nCritters)
+                TrainerL10n.F("生物 ({0})", "Critter ({0})", nCritters),
+                TrainerL10n.F("种子 ({0})", "Seeds ({0})", nSeeds),
+                TrainerL10n.F("物品 ({0})", "Items ({0})", nItems)
             };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 bool on = (_primaryTab == i);
                 _navBtns[i].Text = labels[i];
@@ -287,16 +294,26 @@ namespace ONITrainer
                 keys = new string[] { "all", "breathable", "fuel_power", "ind_farm", "hot_vapor" };
                 labels = new string[] { "全部", "可呼吸", "燃料/发电", "农业/工业", "高温蒸汽" };
             }
+            else if (_primaryTab == 3)
+            {
+                keys = new string[] { "all", "egg", "baby", "adult", "coal", "oil", "metal", "glow", "dlc2", "dlc4", "dlc5" };
+                labels = new string[] { "全部", "蛋", "幼崽", "成体", "产煤", "产油/塑", "产金属", "发光", "寒霜", "史前", "水生" };
+            }
+            else if (_primaryTab == 4)
+            {
+                keys = new string[] { "all", "crop", "decor", "util", "dlc" };
+                labels = new string[] { "全部", "粮食", "装饰", "实用/工业", "DLC专属" };
+            }
             else
             {
-                keys = new string[] { "all", "egg", "baby", "adult" };
-                labels = new string[] { "全部", "蛋", "幼崽", "成体" };
+                keys = new string[] { "all", "suit", "artifact", "food", "med", "special" };
+                labels = new string[] { "全部", "装备/服装", "太空文物", "食物", "药物", "特殊道具" };
             }
             for (int i = 0; i < keys.Length; i++)
             {
                 string k = keys[i];
                 bool on = string.Equals(_subUse, k, StringComparison.OrdinalIgnoreCase);
-                Button b = MakeBtn(TrainerL10n.Translate(labels[i]), 72, 24, on);
+                Button b = MakeBtn(TrainerL10n.Translate(labels[i]), 68, 24, on);
                 b.AutoSize = true;
                 b.Margin = new Padding(0, 2, 4, 2);
                 b.Click += (s, e) => { _subUse = k; RebuildSubChips(); RefreshList(); };
@@ -311,19 +328,31 @@ namespace ONITrainer
                 try
                 {
                     string err;
-                    string resp = _bridge.RunHelperCmd("SPAWNCATALOG", out err, 10000);
+                    string resp = _bridge.RunHelperCmd("SPAWNCATALOG", out err, 12000);
                     if (string.IsNullOrEmpty(resp)) return;
                     List<SpawnRow> parsed = new List<SpawnRow>();
                     foreach (string line in resp.Replace("\r\n", "\n").Split('\n'))
                     {
                         string[] f = line.Split('\t');
                         if (f.Length < 3 || line.StartsWith("OK ", StringComparison.OrdinalIgnoreCase)) continue;
-                        SpawnRow r = new SpawnRow { Kind = f[0].Trim(), Id = f[1].Trim(), Name = f[2].Trim(), Link = f.Length >= 4 ? f[3].Trim() : "", Species = f.Length >= 5 ? f[4].Trim() : "" };
+                        SpawnRow r = new SpawnRow
+                        {
+                            Kind = f[0].Trim(),
+                            Id = f[1].Trim(),
+                            Name = f[2].Trim(),
+                            Link = f.Length >= 4 ? f[3].Trim() : "",
+                            Species = f.Length >= 5 ? f[4].Trim() : ""
+                        };
                         float dt;
                         if (f.Length >= 6 && float.TryParse(f[5], NumberStyles.Float, CultureInfo.InvariantCulture, out dt)) r.DefaultTempC = dt;
                         float cLo, cHi;
                         if (f.Length >= 8 && f[6].Length > 0 && float.TryParse(f[6], NumberStyles.Float, CultureInfo.InvariantCulture, out cLo)) r.ComfortMinC = cLo;
                         if (f.Length >= 8 && f[7].Length > 0 && float.TryParse(f[7], NumberStyles.Float, CultureInfo.InvariantCulture, out cHi)) r.ComfortMaxC = cHi;
+                        if (f.Length >= 9 && f[8].Trim().Length > 0)
+                        {
+                            string[] ts = f[8].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                            for (int ti = 0; ti < ts.Length; ti++) r.SubTags.Add(ts[ti].Trim());
+                        }
                         if (r.Id.Length > 0) parsed.Add(r);
                     }
                     if (!IsDisposed && IsHandleCreated)
@@ -333,7 +362,7 @@ namespace ONITrainer
                             _spawns.Clear();
                             _spawns.AddRange(parsed);
                             UpdateNavStyles();
-                            if (_primaryTab == 0 || _primaryTab == 3) RefreshList();
+                            RefreshList();
                         }));
                     }
                 }
@@ -346,22 +375,29 @@ namespace ONITrainer
         void RefreshList()
         {
             string q = (_search.Text ?? "").Trim();
-            bool isCritter = (_primaryTab == 3);
-            _chkOnlyFav.Visible = !isCritter;
-            _btnFav.Visible = !isCritter;
-            _btnOk.Visible = !isCritter;
-            _numCount.Visible = isCritter;
-            _numTemp.Visible = isCritter;
-            _chkTame.Visible = isCritter;
-            _cboTarget.Visible = isCritter;
-            _btnSpawnNow.Visible = isCritter;
+            bool isSpawnTab = (_primaryTab >= 3);
+            _chkOnlyFav.Visible = !isSpawnTab;
+            _btnFav.Visible = !isSpawnTab;
+            _btnOk.Visible = !isSpawnTab;
+            _numCount.Visible = isSpawnTab;
+            _numTemp.Visible = isSpawnTab;
+            _chkTame.Visible = (_primaryTab == 3);
+            _cboTarget.Visible = isSpawnTab;
+            _btnSpawnNow.Visible = isSpawnTab;
 
-            if (isCritter)
+            if (_primaryTab == 3)
             {
                 _lblHdr1.Text = TrainerL10n.T("类别 / 名称", "Kind / Name");
                 _lblHdr2.Text = TrainerL10n.T("默认 / 舒适温度", "Default / Comfort");
                 _lblHdr3.Text = "";
-                _lblHdr4.Text = TrainerL10n.T("关联 / 说明", "Link / Info");
+                _lblHdr4.Text = TrainerL10n.T("标签 / 关联", "Tags / Link");
+            }
+            else if (_primaryTab >= 4)
+            {
+                _lblHdr1.Text = TrainerL10n.T("类别 / 名称", "Kind / Name");
+                _lblHdr2.Text = TrainerL10n.T("默认温度", "Default Temp");
+                _lblHdr3.Text = "";
+                _lblHdr4.Text = TrainerL10n.T("标签 / ID", "Tags / ID");
             }
             else
             {
@@ -373,13 +409,48 @@ namespace ONITrainer
 
             _list.BeginUpdate();
             _list.Items.Clear();
-            if (isCritter)
+            if (_primaryTab == 3)
             {
                 for (int i = 0; i < _spawns.Count; i++)
                 {
                     SpawnRow r = _spawns[i];
-                    if (r.Kind == "item") continue;
-                    if (_subUse != "all" && r.Kind != _subUse) continue;
+                    if (r.Kind != "egg" && r.Kind != "baby" && r.Kind != "adult") continue;
+                    if (_subUse != "all")
+                    {
+                        if (_subUse == "egg" || _subUse == "baby" || _subUse == "adult") { if (r.Kind != _subUse) continue; }
+                        else if (!r.SubTags.Contains(_subUse)) continue;
+                    }
+                    if (q.Length > 0 && r.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) < 0
+                        && r.Id.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
+                        && r.Species.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    _list.Items.Add(r);
+                }
+            }
+            else if (_primaryTab == 4)
+            {
+                for (int i = 0; i < _spawns.Count; i++)
+                {
+                    SpawnRow r = _spawns[i];
+                    if (r.Kind != "seed") continue;
+                    if (_subUse != "all")
+                    {
+                        if (_subUse == "dlc")
+                        {
+                            if (!r.SubTags.Contains("exp1") && !r.SubTags.Contains("dlc2") && !r.SubTags.Contains("dlc4") && !r.SubTags.Contains("dlc5")) continue;
+                        }
+                        else if (!r.SubTags.Contains(_subUse)) continue;
+                    }
+                    if (q.Length > 0 && r.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) < 0 && r.Id.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    _list.Items.Add(r);
+                }
+            }
+            else if (_primaryTab == 5)
+            {
+                for (int i = 0; i < _spawns.Count; i++)
+                {
+                    SpawnRow r = _spawns[i];
+                    if (r.Kind != "item") continue;
+                    if (_subUse != "all" && !r.SubTags.Contains(_subUse)) continue;
                     if (q.Length > 0 && r.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) < 0 && r.Id.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     _list.Items.Add(r);
                 }
@@ -402,7 +473,7 @@ namespace ONITrainer
                     for (int i = 0; i < _spawns.Count; i++)
                     {
                         SpawnRow sr = _spawns[i];
-                        if (sr.Kind != "item") continue;
+                        if (sr.Kind != "item" || !sr.SubTags.Contains("solid_item")) continue;
                         if (q.Length > 0 && sr.Name.IndexOf(q, StringComparison.CurrentCultureIgnoreCase) < 0
                             && sr.Id.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0
                             && "数据磁盘".IndexOf(q, StringComparison.CurrentCultureIgnoreCase) < 0
@@ -443,6 +514,33 @@ namespace ONITrainer
             return list.Count == 0 ? "其他" : string.Join(" · ", list.ToArray());
         }
 
+        static string FormatSubTags(SpawnRow sr)
+        {
+            if (sr == null || sr.SubTags.Count == 0) return sr != null ? sr.Id : "";
+            List<string> list = new List<string>();
+            foreach (string t in sr.SubTags)
+            {
+                if (t == "coal") list.Add("产煤");
+                else if (t == "oil") list.Add("产油/塑");
+                else if (t == "metal") list.Add("产金属");
+                else if (t == "glow") list.Add("发光");
+                else if (t == "food") list.Add("食物");
+                else if (t == "crop") list.Add("粮食");
+                else if (t == "decor") list.Add("装饰");
+                else if (t == "util") list.Add("实用");
+                else if (t == "suit") list.Add("装备/服");
+                else if (t == "artifact") list.Add("太空文物");
+                else if (t == "med") list.Add("药物");
+                else if (t == "special") list.Add("特殊");
+                else if (t == "exp1") list.Add("眼冒金星");
+                else if (t == "dlc2") list.Add("寒霜");
+                else if (t == "dlc3") list.Add("仿生");
+                else if (t == "dlc4") list.Add("史前");
+                else if (t == "dlc5") list.Add("水生");
+            }
+            return list.Count == 0 ? sr.Id : string.Join(" · ", list.ToArray());
+        }
+
         void List_DrawItem(object sender, DrawItemEventArgs e)
         {
             if (e.Index < 0 || e.Index >= _list.Items.Count) return;
@@ -451,52 +549,32 @@ namespace ONITrainer
             using (SolidBrush br = new SolidBrush(bg)) e.Graphics.FillRectangle(br, e.Bounds);
             if (selected) using (SolidBrush ac = new SolidBrush(C(ACC))) e.Graphics.FillRectangle(ac, e.Bounds.X, e.Bounds.Y, 3, e.Bounds.Height);
 
+            float s = DpiHelper.GetDpiScale(this);
             Font f = e.Font ?? Font;
+            int ty = e.Bounds.Y, th = e.Bounds.Height;
+            TextFormatFlags tff = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             object item = _list.Items[e.Index];
             Elem el = item as Elem;
             if (el != null)
             {
                 bool fav = FavoriteResources.Contains(el.Hash);
-                using (SolidBrush fg = new SolidBrush(selected ? Color.White : C(TXT)))
-                using (SolidBrush sb = new SolidBrush(C(SUB)))
-                using (SolidBrush ab = new SolidBrush(C(ACC)))
-                {
-                    e.Graphics.DrawString(fav ? "★" : "☆", f, fav ? ab : sb, new RectangleF(e.Bounds.X + 4, e.Bounds.Y + 3, 20, e.Bounds.Height));
-                    e.Graphics.DrawString(el.Name, f, fg, new RectangleF(e.Bounds.X + 26, e.Bounds.Y + 3, 170, e.Bounds.Height));
-                    e.Graphics.DrawString(el.PhaseRangeText(), f, sb, new RectangleF(e.Bounds.X + 200, e.Bounds.Y + 3, 165, e.Bounds.Height));
-                    StringFormat sfR = new StringFormat { Alignment = StringAlignment.Far };
-                    e.Graphics.DrawString(el.MaxMass.ToString("0.#", CultureInfo.InvariantCulture) + " kg", f, fg, new RectangleF(e.Bounds.X + 370, e.Bounds.Y + 3, 96, e.Bounds.Height), sfR);
-                    e.Graphics.DrawString(FormatUses(el), f, sb, new RectangleF(e.Bounds.X + 478, e.Bounds.Y + 3, Math.Max(60, e.Bounds.Width - 486), e.Bounds.Height));
-                }
+                TextRenderer.DrawText(e.Graphics, fav ? "★" : "☆", f, new Rectangle(e.Bounds.X + (int)Math.Round(4 * s), ty, (int)Math.Round(20 * s), th), C(fav ? ACC : SUB), tff);
+                TextRenderer.DrawText(e.Graphics, el.Name, f, new Rectangle(e.Bounds.X + (int)Math.Round(26 * s), ty, (int)Math.Round(184 * s), th), selected ? Color.White : C(TXT), tff);
+                TextRenderer.DrawText(e.Graphics, el.PhaseRangeText(), f, new Rectangle(e.Bounds.X + (int)Math.Round(214 * s), ty, (int)Math.Round(165 * s), th), C(SUB), tff);
+                TextRenderer.DrawText(e.Graphics, el.MaxMass.ToString("0.#", CultureInfo.InvariantCulture) + " kg", f, new Rectangle(e.Bounds.X + (int)Math.Round(384 * s), ty, (int)Math.Round(96 * s), th), C(TXT), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(e.Graphics, FormatUses(el), f, new Rectangle(e.Bounds.X + (int)Math.Round(490 * s), ty, Math.Max(40, e.Bounds.Width - (int)Math.Round(496 * s)), th), C(SUB), tff);
                 return;
             }
             SpawnRow sr = item as SpawnRow;
             if (sr != null)
             {
-                if (_primaryTab == 0 && sr.Kind == "item")
-                {
-                    using (SolidBrush fg = new SolidBrush(selected ? Color.White : C(TXT)))
-                    using (SolidBrush sb = new SolidBrush(C(SUB)))
-                    {
-                        e.Graphics.DrawString(sr.Name, f, fg, new RectangleF(e.Bounds.X + 26, e.Bounds.Y + 3, 170, e.Bounds.Height));
-                        e.Graphics.DrawString("— ~ —", f, sb, new RectangleF(e.Bounds.X + 200, e.Bounds.Y + 3, 165, e.Bounds.Height));
-                        StringFormat sfR = new StringFormat { Alignment = StringAlignment.Far };
-                        e.Graphics.DrawString(TrainerL10n.T("500 单位", "500 units"), f, fg, new RectangleF(e.Bounds.X + 370, e.Bounds.Y + 3, 96, e.Bounds.Height), sfR);
-                        e.Graphics.DrawString(TrainerL10n.T("研究 · 特殊固体", "Research · Special"), f, sb, new RectangleF(e.Bounds.X + 478, e.Bounds.Y + 3, Math.Max(60, e.Bounds.Width - 486), e.Bounds.Height));
-                    }
-                    return;
-                }
-                string kind = sr.Kind == "egg" ? "蛋" : (sr.Kind == "baby" ? "幼崽" : (sr.Kind == "adult" ? "成体" : "特殊固体"));
+                string kind = sr.Kind == "egg" ? "蛋" : (sr.Kind == "baby" ? "幼崽" : (sr.Kind == "adult" ? "成体" : (sr.Kind == "seed" ? "种子" : "物品")));
                 string temp = sr.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture) + "℃";
                 if (!float.IsNaN(sr.ComfortMinC) && !float.IsNaN(sr.ComfortMaxC))
                     temp += " (" + sr.ComfortMinC.ToString("0.#", CultureInfo.InvariantCulture) + "~" + sr.ComfortMaxC.ToString("0.#", CultureInfo.InvariantCulture) + ")";
-                using (SolidBrush fg = new SolidBrush(selected ? Color.White : C(TXT)))
-                using (SolidBrush sb = new SolidBrush(C(SUB)))
-                {
-                    e.Graphics.DrawString("[" + kind + "] " + sr.Name, f, fg, new RectangleF(e.Bounds.X + 8, e.Bounds.Y + 3, 188, e.Bounds.Height));
-                    e.Graphics.DrawString(temp, f, sb, new RectangleF(e.Bounds.X + 200, e.Bounds.Y + 3, 165, e.Bounds.Height));
-                    e.Graphics.DrawString(sr.Link.Length > 0 ? sr.Link : sr.Species, f, sb, new RectangleF(e.Bounds.X + 478, e.Bounds.Y + 3, Math.Max(60, e.Bounds.Width - 486), e.Bounds.Height));
-                }
+                TextRenderer.DrawText(e.Graphics, "[" + kind + "] " + sr.Name, f, new Rectangle(e.Bounds.X + (int)Math.Round(8 * s), ty, (int)Math.Round(202 * s), th), selected ? Color.White : C(TXT), tff);
+                TextRenderer.DrawText(e.Graphics, temp, f, new Rectangle(e.Bounds.X + (int)Math.Round(214 * s), ty, (int)Math.Round(165 * s), th), C(SUB), tff);
+                TextRenderer.DrawText(e.Graphics, FormatSubTags(sr), f, new Rectangle(e.Bounds.X + (int)Math.Round(490 * s), ty, Math.Max(40, e.Bounds.Width - (int)Math.Round(496 * s)), th), C(SUB), tff);
             }
         }
 
@@ -521,6 +599,7 @@ namespace ONITrainer
             SpawnRow sr = _list.SelectedItem as SpawnRow;
             if (sr != null)
             {
+                bool nonStack = sr.Kind == "item" && (sr.SubTags.Contains("suit") || sr.SubTags.Contains("artifact") || string.Equals(sr.Id, "GeneShufflerRecharge", StringComparison.OrdinalIgnoreCase));
                 _btnFav.Visible = false;
                 _btnOk.Visible = false;
                 _numCount.Visible = true;
@@ -530,12 +609,12 @@ namespace ONITrainer
                 _btnSpawnNow.Visible = true;
                 _numTemp.Value = (decimal)Math.Max(-271f, Math.Min(9726f, sr.DefaultTempC));
                 _chkTame.Enabled = (sr.Kind == "baby" || sr.Kind == "adult");
-                _numCount.Maximum = (sr.Kind == "item") ? 500 : 20;
-                _lblDetail.Text = sr.Name + " · " + sr.Id + " · 默认温度：" + sr.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture) + "℃";
+                _numCount.Maximum = (sr.Kind == "seed" || (sr.Kind == "item" && !nonStack)) ? 500 : 20;
+                _lblDetail.Text = sr.Name + " · " + sr.Id + " · 默认温度：" + sr.DefaultTempC.ToString("0.#", CultureInfo.InvariantCulture) + "℃ · " + FormatSubTags(sr);
             }
         }
 
-        void SpawnSelectedCritter()
+        void SpawnSelectedEntity()
         {
             SpawnRow sr = _list.SelectedItem as SpawnRow;
             if (sr == null || _bridge == null) return;
